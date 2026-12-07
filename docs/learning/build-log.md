@@ -279,5 +279,19 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
 - **Design change (ruling):** a worker only claims **kinds it has a handler for** (`kind = ANY($kinds)`). The plan said "kill unknown kinds", but during a rolling deploy an old instance would then kill jobs meant for the new version. It also stops parallel tests stealing each other's jobs.
 - **`TestClaimSkipsLocked`** proves two open transactions claim *different* jobs instead of the same one or waiting.
 
+### Task 5: Email templates and Brevo (`feat(notifications)`)
+- **`notifications/app`:**
+  - `EmailJob{to,toName,template,data}`. Its JSON shape is a contract, and a test pins it.
+  - `Render` uses embedded `html/template` files.
+  - `HandleEmailJob(mailer)`, which the job worker calls.
+- **Four templates:** `verify_email`, `already_registered` (the enumeration-safe reply to a duplicate signup), `reset_password`, `password_changed`.
+- **Template safety:**
+  - `html/template` **auto-escapes**: a first name of `<script>` arrives as text.
+  - `missingkey=error`: a misspelt data key fails the job (which retries and is visible) instead of sending an email with a blank link.
+- **`adapters/brevo`:**
+  - `POST /v3/smtp/email` with header `api-key`, 15s timeout.
+  - Errors report Brevo's status and code, and a test proves they **never contain the API key**.
+- **`adapters/logmail`:** a development-only mailer that prints emails. Production will refuse to start without Brevo config (Task 9).
+
 ### Next
 - Execute the M1 plan, Task 0 (primer) first.
