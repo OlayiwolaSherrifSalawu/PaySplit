@@ -182,6 +182,24 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
 - **Webhook receiver** now verifies `monnify-signature` (HMAC-SHA512 of the raw body with the Monnify secret key) as well as `x-paystack-signature`, each with its own secret.
 - **`.env.example`** gained `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY`, `MONNIFY_CONTRACT_CODE`, `MONNIFY_WALLET_ACCOUNT`, `MONNIFY_BASE_URL`.
 
+### Task 5 (part 4): Monnify sandbox results, and a pay-in blocker
+- **Worked:** login (token lasts about an hour), reserved account created and ACTIVE with two bank accounts (Wema and Sterling).
+  - Oddity to check later: the returned account name was cut short.
+- **Webhook pipeline ready:** the receiver runs on :9000 behind a cloudflared quick tunnel, so the provider can reach a laptop.
+- **Blocker:** Monnify's only way to fake a sandbox pay-in is its web simulator (websim.sdk.monnify.com). Cloudflare blocks it on both home Wi-Fi and mobile hotspot.
+  - No simulate API is documented.
+  - Even if the simulator worked, it is a manual web page. The admin pay-in feature (FR-32) needs our backend to trigger a sandbox payment itself.
+- **Alternative found:** Flutterwave payout subaccounts. In test mode `POST /v3/payout-subaccounts/:ref/fund-account` funds a subaccount through the API. Each subaccount gets its own static virtual account, and a funding webhook can be switched on. Transfers accept an `X-Scenario-Key` header to force success, failure or reversal, which is useful for testing failed payouts.
+- **Rule kept:** we do not fake webhooks ourselves. The brief requires real sandbox integrations.
+
+### Task 5 (part 5): Payments deferred; findings written
+- **Decision (user):** park the payment provider until M3, when money first has to move. Flutterwave is the leading candidate.
+  - Why this is safe: in the DDD layout the provider is only an adapter behind the `payments` ports. M1 (auth) and M2 (KYC) don't depend on it.
+- Wrote `docs/learning/M0-spike-findings.md`: one section per provider covering what worked, endpoints, response shapes, gotchas and the decision for later milestones. Personal data and account numbers are redacted.
+- Spec updated: the money model now names "the payment provider" instead of Paystack.
+- Stopped the local webhook receiver and cloudflared tunnel. Quick-tunnel URLs change on every start, so M3 will start a fresh one.
+- Still open: Dojah liveness (needs a selfie image). Will be done in M2 along with the KYC flow.
+
 ### Next
-- Task 5: sandbox spikes (Paystack DVA + simulated pay-in, Dojah BVN/NIN + liveness, Brevo email).
-- Task 6: M0 notes and quiz.
+- Task 6: M0 notes and quiz (≥80% to pass).
+- Then: merge `m0-foundations` → main, switch Render to main, write the M1 (auth) plan.
