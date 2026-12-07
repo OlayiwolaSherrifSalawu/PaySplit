@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+**/node_modules
+backend/internal/webui/dist/*
+!backend/internal/webui/dist/.gitkeep
+.superpowers
+*.pdf
+docs
