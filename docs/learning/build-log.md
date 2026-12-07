@@ -215,6 +215,21 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - The server sets only `ReadHeaderTimeout`. Add `ReadTimeout`, `WriteTimeout` and `IdleTimeout` once real handlers exist.
 - Merged `m0-foundations` → `main` and pushed. Keep-alive can now run on its schedule.
 
+## 2026-12-07: M1 Authentication
+
+### Planning
+- Render now deploys from `main`. The old `m0-foundations` branch on GitHub still needs deleting (my permissions blocked deleting it).
+- Read the PRD's auth requirements (FR-01, FR-02, FR-26, FR-29, NFR 11.1) and wrote `docs/superpowers/plans/2026-12-07-m1-auth.md`: 13 tasks, from schema to deploy to quiz.
+- **Key decisions:**
+  - Argon2id for password hashing.
+  - Opaque server-side sessions instead of JWTs, so logout and "revoke on reset" are just a `DELETE`.
+  - `__Host-` cookie with `SameSite=Strict`, plus Go's `http.CrossOriginProtection`, plus JSON-only bodies: three CSRF layers.
+  - Responses that never reveal whether an email exists.
+  - Tokens are stored hashed and single-use.
+  - Per-email rate limits counted in Postgres.
+  - Emails go through a transactional outbox and a Postgres job queue (`SKIP LOCKED`), so a Brevo outage never fails a signup.
+  - Admins share the users table with a `role`, but have separate login endpoints and pages, and are created only by CLI.
+  - An append-only audit log, enforced by a DB trigger.
+
 ### Next
-- **User action:** switch Render's deploy branch to `main`.
-- Write the M1 (auth) plan.
+- Execute the M1 plan, Task 0 (primer) first.
