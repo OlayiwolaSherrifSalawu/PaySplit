@@ -127,6 +127,27 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - **Gotcha:** GitHub runs scheduled workflows **only from the default branch**, so `keepalive.yml` starts pinging once M0 is merged into `main`. Render then switches to tracking `main`.
   - Not needed before then: Task 5's webhook spike uses a local tunnel, not Render.
 
+### Task 5 (part 1): Provider research + spike programs
+- **Research (official docs):**
+  - **Paystack:** in test mode a dedicated virtual account (DVA) is created with `preferred_bank: "test-bank"` (Nigeria only). It is funded by transferring from Paystack's **demo bank app**, which fires a `charge.success` webhook. Test and live modes have separate webhook URLs.
+    - Paystack's docs block automated fetches (Cloudflare bot check, 403), so these details come from search results.
+    - The exact demo-bank URL still has to be confirmed in a browser.
+  - **Dojah:**
+    - Sandbox base URL `https://sandbox.dojah.io`. Test NIN `70123456789`, test BVN `22222222222`, sandbox OTP `1234`.
+    - Headers: `AppId` plus `Authorization` = the secret key as-is (no `Bearer`).
+    - **Finding:** Dojah **no longer sells BVN full lookup to new API customers**. The API option is **BVN Validate** (`GET /api/v1/kyc/bvn` with first_name, last_name, dob → per-field match + confidence).
+    - NIN: `GET /api/v1/kyc/nin`. Liveness: `POST /api/v1/ml/liveness` with a Base64 selfie → `liveness_check` + `liveness_probability`.
+- **Spike code** (`backend/cmd/spike/`, throwaway by design, no tests):
+  - `webhook`: local receiver on :9000. Verifies `x-paystack-signature` = hex(HMAC-SHA512(raw body, secret)) with constant-time `hmac.Equal`. Saves each event to the gitignored `backend/spike-out/`.
+  - `paystack`: `dva` (create customer → `POST /dedicated_account`), `banks`, `resolve`, `transfer` (recipient → transfer with **our own reference**, rerun with the same reference to observe duplicate handling), `verify`, `balance`. Refuses to run unless the key starts with `sk_test_`.
+  - `dojah`: `nin`, `bvn-full`, `bvn-validate`, `liveness`.
+  - `brevo`: sends one transactional email from a verified sender.
+  - Shared helper `spikehttp` never prints header values, because they hold secret keys.
+  - Makefile `spike-*` targets load `.env`. `.env.example` lists every key name with empty values.
+- **Verified locally with a dummy key:** a correctly signed request → `signature_valid=true`. A wrong-key signature and a missing signature → `false`.
+  - The spike always replies 200 because it only observes. The product endpoint (M3) will reject invalid signatures with 401.
+  - First attempt got no response because the requests were sent before the receiver finished starting. It worked once resent.
+
 ### Next
 - Task 5: sandbox spikes (Paystack DVA + simulated pay-in, Dojah BVN/NIN + liveness, Brevo email).
 - Task 6: M0 notes and quiz.

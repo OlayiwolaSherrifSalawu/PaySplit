@@ -18,3 +18,16 @@ run: web           ## build frontend, then run the server against local Postgres
 
 docker:            ## build the production image
 	docker build -t paysplit .
+
+# ---- Sandbox spikes (throwaway). They read secrets from ./.env ----
+# Example: make spike-paystack ARGS="balance"
+ENV_LOAD := set -a; [ -f ../.env ] && . ../.env; set +a;
+.PHONY: spike-webhook spike-paystack spike-dojah spike-brevo
+spike-webhook:
+	cd backend && $(ENV_LOAD) go run ./cmd/spike/webhook
+spike-paystack:
+	cd backend && $(ENV_LOAD) go run ./cmd/spike/paystack $(ARGS)
+spike-dojah:
+	cd backend && $(ENV_LOAD) go run ./cmd/spike/dojah $(ARGS)
+spike-brevo:
+	cd backend && $(ENV_LOAD) go run ./cmd/spike/brevo $(ARGS)

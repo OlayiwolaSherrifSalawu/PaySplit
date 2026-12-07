@@ -12,3 +12,6 @@ web/dist
 node_modules/
 .superpowers/
 .DS_Store
+
+# Spike webhook dumps (may contain personal test data)
+backend/spike-out/
