@@ -231,5 +231,26 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - Admins share the users table with a `role`, but have separate login endpoints and pages, and are created only by CLI.
   - An append-only audit log, enforced by a DB trigger.
 
+### Task 1: Identity and jobs schema, sqlc (`feat(db)`)
+- **`00002_identity.sql`:**
+  - `users`: `email` is `citext UNIQUE`, so case doesn't matter; `role` has a CHECK constraint.
+  - `sessions`: stores only `token_hash`.
+  - `email_tokens`: single-use via `consumed_at`.
+  - `rate_events`.
+  - `audit_events`, with a **trigger that raises on any UPDATE or DELETE**, so history can't be rewritten even by our own bugs.
+- **`00003_jobs.sql`:** the job queue table, with a partial index on pending jobs.
+- **sqlc** generates type-safe Go from `db/queries/**.sql` into `identity/adapters/postgres/sqlcdb` and `platform/jobs/jobsdb`.
+  - Pinned with `go run …@v1.31.1`, so the tool (and its large dependency tree) never enters `go.mod` or the Docker build.
+  - CI runs `sqlc diff` to catch stale generated code.
+- **Queries that encode rules:**
+  - `CreateUser … ON CONFLICT DO NOTHING`: duplicate registrations return no row instead of an error.
+  - `ConsumeEmailToken`: one atomic `UPDATE … WHERE consumed_at IS NULL AND expires_at > now RETURNING`.
+  - `ClaimJob`: `FOR UPDATE SKIP LOCKED`.
+- **Tests** check what the *database* enforces, using raw SQL:
+  - case-insensitive unique email;
+  - append-only audit log;
+  - the role CHECK (SQLSTATE 23514).
+- New helper `platform/database/dbtest`: a migrated test pool plus unique emails, so tests never wipe shared tables.
+
 ### Next
 - Execute the M1 plan, Task 0 (primer) first.

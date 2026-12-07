@@ -1,7 +1,7 @@
 # Common commands. Run `make <target>` from the repo root.
 LOCAL_DB := postgres://paysplit:paysplit@localhost:5432/paysplit?sslmode=disable
 
-.PHONY: dev-db test web run docker
+.PHONY: dev-db test web run docker sqlc
 
 dev-db:            ## start local Postgres
 	docker compose up -d --wait db
@@ -18,6 +18,9 @@ run: web           ## build frontend, then run the server against local Postgres
 
 docker:            ## build the production image
 	docker build -t paysplit .
+
+sqlc:              ## regenerate type-safe Go from db/queries (version pinned; not a go.mod dependency)
+	cd backend && go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
 
 # ---- Sandbox spikes (throwaway). They read secrets from ./.env ----
 # Example: make spike-paystack ARGS="balance"
