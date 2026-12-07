@@ -252,5 +252,17 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - the role CHECK (SQLSTATE 23514).
 - New helper `platform/database/dbtest`: a migrated test pool plus unique emails, so tests never wipe shared tables.
 
+### Task 2: Identity domain rules (`feat(identity)`)
+- `identity/domain` is pure Go with no DB or HTTP, and it is unit-tested.
+- **`NormalizeEmail`:** trims and lowercases; uses `net/mail` but rejects `Name <a@x>` forms; max 254 characters.
+- **`ValidatePassword`:**
+  - 8–128 characters, at least one letter and one digit.
+  - Length is counted in **runes**, not bytes, so `äöü1234` is 7 characters, not 10.
+  - The 128 maximum bounds how much Argon2 work one request can force.
+- **`NewToken`:** 32 bytes from `crypto/rand` → base64url (43 characters). We store `SHA-256(raw)`.
+  - A fast hash is fine *here* because the input is truly random, unlike a password.
+- **`TokenPurpose`** with its TTL (verify 24h, reset 1h). The purpose is part of the lookup, so tokens can't be swapped between flows.
+- **`SessionPolicy.Expired`:** the absolute OR idle limit is reached ("at" the boundary counts as expired). Customers: 7d/24h. Admins: 12h/30m.
+
 ### Next
 - Execute the M1 plan, Task 0 (primer) first.
