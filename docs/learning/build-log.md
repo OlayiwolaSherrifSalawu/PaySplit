@@ -92,6 +92,11 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
 - Renamed the Go module to `github.com/OlayiwolaSherrifSalawu/PaySplit/backend` to match the GitHub remote.
 - Removed AI co-author trailers from all commits before anything was pushed. The project is authored solely by me.
 
+### Task 4 (part 2a): Pushed to GitHub, CI green
+- **What:** Pushed `m0-foundations` to the public repo, after checking there were no co-author lines and no `.env` or PDF files tracked.
+- **CI:** run 47808176413. Both jobs passed: `backend` (vet + tests, including the DB integration test against a Postgres service container) and `web` (Vitest + production build).
+- **Follow-up:** GitHub warns that `actions/checkout@v4`, `setup-go@v5` and `setup-node@v4` target the deprecated Node 20. Bump them in the next workflow change.
+
 ### Next
 - Task 4 (part 2): push the branch, create Neon and Render, verify the live URL, set `APP_URL` for keep-alive.
 - Task 5: sandbox spikes (Paystack DVA + simulated pay-in, Dojah BVN/NIN + liveness, Brevo email).
