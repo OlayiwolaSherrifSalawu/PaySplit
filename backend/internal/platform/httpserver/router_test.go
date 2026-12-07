@@ -81,6 +81,17 @@ func TestStaticAsset(t *testing.T) {
 	}
 }
 
+// After a deploy, a browser holding an old index.html may request an asset
+// hash that no longer exists. Answering with index.html (200, text/html)
+// would make the browser try to run HTML as JavaScript; a 404 is honest.
+func TestMissingAssetIs404(t *testing.T) {
+	rec := get(t, newTestRouter(nil), "/assets/index-OLDHASH.js")
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
 func TestUnknownAPIIsJSON404(t *testing.T) {
 	rec := get(t, newTestRouter(nil), "/api/nope")
 

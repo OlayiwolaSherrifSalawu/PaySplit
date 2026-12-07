@@ -35,6 +35,7 @@ Browser ──HTTPS──▶ Render edge (TLS ends here) ──HTTP──▶ our
 
 - React Router handles URLs like `/wallets/42` **in the browser**. If the user refreshes on that URL, the server gets a request for a file that doesn't exist. Answering with `index.html` lets React take over and render the right page. This is the "SPA fallback".
 - `index.html` is sent with `Cache-Control: no-cache`. It references hashed asset filenames, so a stale cached copy would point at old JavaScript after a deploy. The hashed assets themselves can be cached forever.
+- **Exception: missing files under `/assets/`** get a plain 404, not `index.html`. That folder only holds build output, so a missing hashed file (e.g. an old version after a deploy) is genuinely missing. Serving HTML there would make the browser try to run HTML as JavaScript. Added after the M0 branch review; covered by `TestMissingAssetIs404`.
 - **Exception: `/api/*`.** An unknown API path returns **JSON `{"error":"not_found"}` with status 404**, never HTML. Otherwise a typo in an API call would get a 200 with an HTML page, and the frontend would fail later trying to parse it as JSON, which is a confusing bug.
 
 ## 4. Configuration (12-factor)

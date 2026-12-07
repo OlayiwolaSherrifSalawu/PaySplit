@@ -1,5 +1,5 @@
 # Render's free plan sleeps after ~15 min without traffic, and waking takes
-# ~1 min. Pinging every 10 min keeps it warm so Paystack webhooks and demo
+# ~1 min. Pinging every 10 min keeps it warm so payment webhooks and demo
 # visitors don't hit a cold start. Set repo variable APP_URL to the Render URL.
 name: Keep alive
 on:

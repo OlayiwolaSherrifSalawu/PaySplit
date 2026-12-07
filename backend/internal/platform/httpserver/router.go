@@ -87,6 +87,12 @@ func spaHandler(static fs.FS) http.HandlerFunc {
 				files.ServeHTTP(w, r)
 				return
 			}
+			// assets/ only holds build output (JS, CSS, images), never pages.
+			// A missing one is a real 404, not a route for React Router.
+			if strings.HasPrefix(name, "assets/") {
+				http.NotFound(w, r)
+				return
+			}
 		}
 
 		index, err := fs.ReadFile(static, "index.html")

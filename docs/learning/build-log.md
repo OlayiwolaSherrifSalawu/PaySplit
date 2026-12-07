@@ -204,5 +204,17 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
 - Wrote `docs/learning/M0-notes.md`: request lifecycle, one binary and one origin, SPA fallback vs API 404, 12-factor config, migrations (advisory lock + version table), `/healthz`, graceful shutdown, distroless image, Render sleep + keep-alive, CI, DDD, spikes, plus 8 likely interview questions.
 - Quiz: 10 questions (4 why, 3 how, 3 what if), scored **8.5/10 (85%)**, gate passed. Revise: SPA fallback, ports and adapters (both summarised at the bottom of the notes).
 
+### M0 branch review and merge
+- Full suite green before merging: `go vet`, Go tests (including the real-Postgres migration test and the architecture test), web tests, web build.
+- Scanned the whole branch diff for keys, emails, account numbers and connection strings: clean. The PDFs, `.env` and `spike-out/` are not tracked.
+- **Fixed from the review:**
+  - A missing file under `/assets/` returned `index.html` with 200. It now returns a 404 (test-first: `TestMissingAssetIs404`).
+  - The keep-alive comment no longer says "Paystack".
+- **Noted, not fixed (low risk now; revisit in M1):**
+  - A panicking request is logged by chi's Recoverer, not by our structured logger.
+  - The server sets only `ReadHeaderTimeout`. Add `ReadTimeout`, `WriteTimeout` and `IdleTimeout` once real handlers exist.
+- Merged `m0-foundations` → `main` and pushed. Keep-alive can now run on its schedule.
+
 ### Next
-- Merge `m0-foundations` → main, switch Render to main, write the M1 (auth) plan.
+- **User action:** switch Render's deploy branch to `main`.
+- Write the M1 (auth) plan.
