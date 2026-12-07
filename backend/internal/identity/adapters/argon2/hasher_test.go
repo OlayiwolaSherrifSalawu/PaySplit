@@ -3,6 +3,7 @@ package argon2
 import (
 	"regexp"
 	"testing"
+	"time"
 )
 
 func TestHashVerifyRoundTrip(t *testing.T) {
@@ -66,5 +67,34 @@ func TestVerifyMalformed(t *testing.T) {
 		if _, err := Default().Verify(bad, "pw"); err == nil {
 			t.Errorf("Verify(%q) err = nil, want error", bad)
 		}
+	}
+}
+
+// Each hash allocates Memory KiB (19 MiB by default). Without a cap, a burst
+// of signups/logins could exhaust a 512 MB instance, so only MaxConcurrent
+// hashes run at once and the rest wait.
+func TestHashingConcurrencyIsCapped(t *testing.T) {
+	// Occupy every slot, as if MaxConcurrent hashes were already running.
+	for i := 0; i < MaxConcurrent; i++ {
+		slots <- struct{}{}
+	}
+	done := make(chan struct{})
+	go func() {
+		_, _ = Hasher{Memory: 1024, Time: 1, Threads: 1}.Hash("Salary2026")
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("Hash ran while all slots were taken")
+	case <-time.After(100 * time.Millisecond):
+	}
+	<-slots // free one slot: the waiting hash may now run
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Hash did not run after a slot freed")
+	}
+	for i := 1; i < MaxConcurrent; i++ {
+		<-slots
 	}
 }

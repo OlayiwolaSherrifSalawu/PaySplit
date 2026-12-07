@@ -20,6 +20,21 @@ const (
 
 var errMalformed = errors.New("argon2: malformed hash")
 
+// MaxConcurrent caps how many hashes run at once. Each one allocates Memory
+// KiB (19 MiB by default), so 4 slots bound hashing to ~76 MiB even if a
+// burst of signups or logins arrives; extra callers wait their turn instead
+// of pushing a 512 MB instance out of memory.
+const MaxConcurrent = 4
+
+var slots = make(chan struct{}, MaxConcurrent)
+
+// idKey is argon2.IDKey behind the concurrency cap.
+func idKey(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+	slots <- struct{}{}
+	defer func() { <-slots }()
+	return argon2.IDKey(password, salt, time, memory, threads, keyLen)
+}
+
 // Hasher holds the cost settings for NEW hashes. Memory is in KiB.
 type Hasher struct {
 	Memory  uint32
@@ -39,7 +54,7 @@ func (h Hasher) Hash(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := argon2.IDKey([]byte(password), salt, h.Time, h.Memory, h.Threads, keyLen)
+	key := idKey([]byte(password), salt, h.Time, h.Memory, h.Threads, keyLen)
 	b64 := base64.RawStdEncoding
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, h.Memory, h.Time, h.Threads, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
@@ -73,7 +88,7 @@ func (h Hasher) Verify(phc, password string) (bool, error) {
 	if err != nil || len(want) == 0 {
 		return false, errMalformed
 	}
-	got := argon2.IDKey([]byte(password), salt, p.Time, p.Memory, p.Threads, uint32(len(want)))
+	got := idKey([]byte(password), salt, p.Time, p.Memory, p.Threads, uint32(len(want)))
 	// Constant time: response timing can't reveal how many bytes matched.
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }

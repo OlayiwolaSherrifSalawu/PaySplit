@@ -382,5 +382,19 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
 - **Ruling:** dropped zod. With zod, the "passwords match" check is skipped while other fields have errors, so the form couldn't show every problem at once. react-hook-form's `validate` rules use shared validators that match the backend's wording.
 - **16 frontend tests** drive the real `<App/>` with a fake `fetch`. Found and fixed: Testing Library wasn't cleaning up between tests (no Vitest globals), so an explicit `cleanup()` was added in setup.
 
+### M1 branch review (self-review) and fix
+- **Important, fixed:** Argon2 allocates ~19 MiB per hash, and nothing capped how many ran at once.
+  - Register hashes before its rate check, and logins for *different* emails each hash. A burst of ~25 could push Render's 512 MB instance out of memory.
+  - **Fix:** a 4-slot semaphore around every hash (~76 MiB maximum); extra callers wait. Test `TestHashingConcurrencyIsCapped` (RED→GREEN, `-race`).
+- **Minor, deferred** (listed so they aren't forgotten):
+  - No Content-Security-Policy or HSTS header yet.
+  - Failed admin logins are audited as `auth.login_failed` without noting which door.
+  - An `already_registered` email to an admin address links to customer pages.
+  - Email-token `created_at` uses the wall clock, not the injected clock.
+  - An attacker can delay a victim's signup by a minute by spamming register for their email.
+  - The `X-Forwarded-For` first entry is client-influenced (audit only).
+
 ### Next
-- Execute the M1 plan, Task 0 (primer) first.
+- **User:** set Render env vars `APP_BASE_URL`, `BREVO_API_KEY`, `MAIL_FROM`, *before* merging (production refuses to start without them).
+- Then Task 11: push `m1-auth`, PR, merge → deploy; create the admin on Neon (`make admin`); live smoke test.
+- Then Task 12: M1 notes and quiz.
