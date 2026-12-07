@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -101,7 +102,9 @@ func TestUnknownAPIIsJSON404(t *testing.T) {
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 		t.Fatalf("Content-Type = %q, want application/json", ct)
 	}
-	if got := strings.TrimSpace(rec.Body.String()); got != `{"error":"not_found"}` {
-		t.Fatalf("body = %s", got)
+	// Every API error uses the same shape: {"error": code, "message": text}.
+	var body ErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Error != "not_found" || body.Message == "" {
+		t.Fatalf("body = %s", rec.Body)
 	}
 }

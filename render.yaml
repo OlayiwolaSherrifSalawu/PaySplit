@@ -11,3 +11,11 @@ services:
         value: production
       - key: DATABASE_URL
         sync: false # secret: set in the Render dashboard (Neon connection string)
+      - key: APP_BASE_URL
+        value: https://paysplit-5kze.onrender.com
+      - key: BREVO_API_KEY
+        sync: false # secret: set in the Render dashboard
+      - key: MAIL_FROM
+        sync: false # verified Brevo sender
+      - key: TRUSTED_PROXY_HOPS
+        sync: false # proxies appending X-Forwarded-For; measured live (unset = 0)

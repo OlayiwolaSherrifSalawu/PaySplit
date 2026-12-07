@@ -215,6 +215,207 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - The server sets only `ReadHeaderTimeout`. Add `ReadTimeout`, `WriteTimeout` and `IdleTimeout` once real handlers exist.
 - Merged `m0-foundations` → `main` and pushed. Keep-alive can now run on its schedule.
 
+## 2026-12-07: M1 Authentication
+
+### Planning
+- Render now deploys from `main`. The old `m0-foundations` branch on GitHub still needs deleting (my permissions blocked deleting it).
+- Read the PRD's auth requirements (FR-01, FR-02, FR-26, FR-29, NFR 11.1) and wrote `docs/superpowers/plans/2026-12-07-m1-auth.md`: 13 tasks, from schema to deploy to quiz.
+- **Key decisions:**
+  - Argon2id for password hashing.
+  - Opaque server-side sessions instead of JWTs, so logout and "revoke on reset" are just a `DELETE`.
+  - `__Host-` cookie with `SameSite=Strict`, plus Go's `http.CrossOriginProtection`, plus JSON-only bodies: three CSRF layers.
+  - Responses that never reveal whether an email exists.
+  - Tokens are stored hashed and single-use.
+  - Per-email rate limits counted in Postgres.
+  - Emails go through a transactional outbox and a Postgres job queue (`SKIP LOCKED`), so a Brevo outage never fails a signup.
+  - Admins share the users table with a `role`, but have separate login endpoints and pages, and are created only by CLI.
+  - An append-only audit log, enforced by a DB trigger.
+
+### Task 1: Identity and jobs schema, sqlc (`feat(db)`)
+- **`00002_identity.sql`:**
+  - `users`: `email` is `citext UNIQUE`, so case doesn't matter; `role` has a CHECK constraint.
+  - `sessions`: stores only `token_hash`.
+  - `email_tokens`: single-use via `consumed_at`.
+  - `rate_events`.
+  - `audit_events`, with a **trigger that raises on any UPDATE or DELETE**, so history can't be rewritten even by our own bugs.
+- **`00003_jobs.sql`:** the job queue table, with a partial index on pending jobs.
+- **sqlc** generates type-safe Go from `db/queries/**.sql` into `identity/adapters/postgres/sqlcdb` and `platform/jobs/jobsdb`.
+  - Pinned with `go run …@v1.31.1`, so the tool (and its large dependency tree) never enters `go.mod` or the Docker build.
+  - CI runs `sqlc diff` to catch stale generated code.
+- **Queries that encode rules:**
+  - `CreateUser … ON CONFLICT DO NOTHING`: duplicate registrations return no row instead of an error.
+  - `ConsumeEmailToken`: one atomic `UPDATE … WHERE consumed_at IS NULL AND expires_at > now RETURNING`.
+  - `ClaimJob`: `FOR UPDATE SKIP LOCKED`.
+- **Tests** check what the *database* enforces, using raw SQL:
+  - case-insensitive unique email;
+  - append-only audit log;
+  - the role CHECK (SQLSTATE 23514).
+- New helper `platform/database/dbtest`: a migrated test pool plus unique emails, so tests never wipe shared tables.
+
+### Task 2: Identity domain rules (`feat(identity)`)
+- `identity/domain` is pure Go with no DB or HTTP, and it is unit-tested.
+- **`NormalizeEmail`:** trims and lowercases; uses `net/mail` but rejects `Name <a@x>` forms; max 254 characters.
+- **`ValidatePassword`:**
+  - 8–128 characters, at least one letter and one digit.
+  - Length is counted in **runes**, not bytes, so `äöü1234` is 7 characters, not 10.
+  - The 128 maximum bounds how much Argon2 work one request can force.
+- **`NewToken`:** 32 bytes from `crypto/rand` → base64url (43 characters). We store `SHA-256(raw)`.
+  - A fast hash is fine *here* because the input is truly random, unlike a password.
+- **`TokenPurpose`** with its TTL (verify 24h, reset 1h). The purpose is part of the lookup, so tokens can't be swapped between flows.
+- **`SessionPolicy.Expired`:** the absolute OR idle limit is reached ("at" the boundary counts as expired). Customers: 7d/24h. Admins: 12h/30m.
+
+### Task 3: Argon2id hasher (`feat(identity)`)
+- `identity/adapters/argon2`: `Hash` returns a PHC string `$argon2id$v=19$m=19456,t=2,p=1$salt$hash` (16-byte random salt, 32-byte key). That's OWASP's minimum and about 30–50 ms per hash.
+- `Verify` reads the settings **from the stored string**, so raising costs later never locks out existing users. It compares with `subtle.ConstantTimeCompare`.
+  - A wrong password returns `(false, nil)`; only a corrupt hash is an error.
+- **Bug caught test-first:** a stored hash with `t=0` or `p=0` made the argon2 library **panic**. Those are now rejected as malformed.
+
+### Task 4: Postgres job queue (`feat(jobs)`)
+- **`jobs.Enqueue(ctx, tx, kind, payload)`** takes the *caller's* transaction. Test: enqueue + rollback → no job. This is the transactional outbox.
+- **`Worker.RunOnce`:**
+  - Claims one due job with `FOR UPDATE SKIP LOCKED` and runs the handler **while holding the row lock**.
+  - Success → delete. Failure → retry with exponential backoff (2s, 4s, … capped at 1h), keeping `last_error`. After 8 attempts → `dead`.
+  - If the process dies mid-job, the transaction rolls back and the job is pending again, so delivery is **at-least-once**.
+- **Design change (ruling):** a worker only claims **kinds it has a handler for** (`kind = ANY($kinds)`). The plan said "kill unknown kinds", but during a rolling deploy an old instance would then kill jobs meant for the new version. It also stops parallel tests stealing each other's jobs.
+- **`TestClaimSkipsLocked`** proves two open transactions claim *different* jobs instead of the same one or waiting.
+
+### Task 5: Email templates and Brevo (`feat(notifications)`)
+- **`notifications/app`:**
+  - `EmailJob{to,toName,template,data}`. Its JSON shape is a contract, and a test pins it.
+  - `Render` uses embedded `html/template` files.
+  - `HandleEmailJob(mailer)`, which the job worker calls.
+- **Four templates:** `verify_email`, `already_registered` (the enumeration-safe reply to a duplicate signup), `reset_password`, `password_changed`.
+- **Template safety:**
+  - `html/template` **auto-escapes**: a first name of `<script>` arrives as text.
+  - `missingkey=error`: a misspelt data key fails the job (which retries and is visible) instead of sending an email with a blank link.
+- **`adapters/brevo`:**
+  - `POST /v3/smtp/email` with header `api-key`, 15s timeout.
+  - Errors report Brevo's status and code, and a test proves they **never contain the API key**.
+- **`adapters/logmail`:** a development-only mailer that prints emails. Production will refuse to start without Brevo config (Task 9).
+
+### Task 6: Register, verify email, resend (`feat(identity)`)
+- **`identity/app` ports:**
+  - `Store` = `Tx` + `InTx(ctx, fn)`, so a use case can run several writes as one transaction without knowing it's Postgres.
+  - `PasswordHasher`.
+  - The architecture test still passes: `app` imports no pgx.
+- **`Register`:**
+  1. Validate every field at once (one `ValidationError` with all messages).
+  2. Hash the password **outside** the transaction. It's the slow part, and it runs even for duplicates so timing doesn't leak.
+  3. One transaction: rate check → `CreateUser` (`ON CONFLICT DO NOTHING`) → new user gets a token + `verify_email` job; existing user gets an `already_registered` job → audit.
+  4. Returns nil in both cases.
+- **`VerifyEmail`:** atomic consume of the token (purpose-checked, unexpired, unused) → mark verified → audit.
+- **`ResendVerification`:** rate limited for **every** email, existing or not, so a 429 can't reveal anything. It only sends if the user exists and isn't verified.
+- **Rate limiter `allow`:**
+  - 1 per minute and 5 per hour, counted in `rate_events`.
+  - Retry-after = oldest event in the window + window − now.
+  - Blocked attempts aren't recorded, so waiting always helps.
+- **`postgres.Store`:** maps sqlc rows ↔ domain types and `pgx.ErrNoRows` → `app.ErrNotFound`. Emails are enqueued with `jobs.Enqueue` on the **same transaction**.
+- **12 integration tests** against real Postgres with a controllable clock. The concurrency and rate tests ran 20× under `-race` and stayed stable.
+- **Ruling:** two simultaneous registrations of one email can't both be guaranteed to succeed, because the rate limit may turn one into a 429. The test asserts the real guarantee: never a DB error, never two users.
+
+### Task 7: Login, sessions, logout (`feat(identity)`)
+- **`Login(email, password, role)`:**
+  1. Lockout check: 5 **failed** logins per email per 15 min → 429, even with the right password.
+  2. Look up the user and Argon2-verify. An **unknown email verifies against a dummy hash** so it takes just as long.
+  3. Wrong password, unknown email or **wrong door** (an admin at the customer login or vice versa) all give the same `invalid_credentials`, and the failure is recorded and audited.
+  4. An unverified customer gets `email_not_verified`, only *after* the password checks out.
+  5. Success → random token, session row (hash only), audit `auth.login_succeeded` or `admin.login_succeeded`.
+- **`Authenticate(token)`:** hash → look up → `SessionPolicy.Expired` (absolute/idle). Expired sessions are **deleted on sight**.
+  - `last_seen_at` is touched at most once a minute, to avoid a DB write on every request.
+- **`Logout`:** deletes the row, so a copied cookie is instantly worthless. Audited.
+- The rate limiter is split into `limited` (check) and `allow` (check + record), because login records only failures.
+- **13 new tests**, including:
+  - the lockout lifting after 15 min;
+  - activity keeping a session alive past 24h total;
+  - an admin session dying after 30 min idle;
+  - logout killing the token.
+
+### Task 8: Password reset and the admin tool (`feat(identity)`)
+- **`ForgotPassword`:**
+  - Rate limited (1/min, 5/h per email).
+  - Returns nil whether or not the account exists.
+  - Sends a one-hour, single-use link. Admins get a link to `/admin/reset-password`, inside the separate admin area.
+- **`ResetPassword`:**
+  - **Validates first**, so a typo doesn't burn the single-use token.
+  - One transaction: consume the token → set the password → **delete every session for the user** (a stolen session dies) → mark the email verified (they received the email) → queue the `password_changed` notice → audit.
+- **`CreateAdmin`:** validated, verified admin; a duplicate email → `ErrEmailTaken` (Postgres unique violation 23505, mapped in the adapter). There is **no HTTP route** for it.
+- **`cmd/admin create`:**
+  - Reads the password at a **hidden prompt, twice**, never as a flag, because flags end up in shell history and `ps`.
+  - Piped stdin is accepted for automation.
+  - `make admin` uses `.env` (Neon); `make admin-local` uses Docker Postgres.
+  - Smoke-tested: created, weak password rejected, duplicate rejected.
+- **10 new tests**, including the stolen-session revocation and "a validation error doesn't burn the token".
+
+### Task 9: Auth API, CSRF, security headers, wiring (`feat(server)`, `feat(api)`)
+- **Platform:**
+  - One error shape for every response: `{"error","message","fields?"}`.
+  - `DecodeJSON` requires `application/json` (415 otherwise; also a CSRF layer), caps the body at 1 MiB (413), **rejects unknown fields** (a stray `"role":"admin"` is an error, not ignored) and allows exactly one JSON object.
+  - Security headers on every response: `nosniff`, `Referrer-Policy: no-referrer` (verify/reset URLs carry tokens), `X-Frame-Options: DENY`, COOP.
+  - **Go's `http.CrossOriginProtection`** wraps the whole router, so cross-site POSTs get a JSON 403 before any handler runs.
+  - A custom recoverer logs panics through slog with the request ID and returns a JSON 500 (fixes the M0 deferred note).
+  - Server timeouts: ReadHeader 5s, Read 15s, Write 30s, Idle 60s.
+- **Config:** `APP_BASE_URL`, `BREVO_API_KEY`, `MAIL_FROM`. **Production refuses to start** without them; the error names the variables, never their values.
+- **`identity/adapters/http`:**
+  - Endpoints: `/api/auth/{register, verify-email, resend-verification, login, logout, me, forgot-password, reset-password}` and `/api/admin/{auth/login, me}`.
+  - `Authenticate` middleware: cookie → session → `Principal` in the request context; a stale cookie is cleared.
+  - `RequireAuth` → 401, `RequireRole(admin)` → 403.
+  - 429 responses carry `Retry-After` and `retryAfterSeconds`.
+  - Session cookie: `__Host-ps_session` (Secure, HttpOnly, SameSite=Strict, Path=/) in production, `ps_session` in development.
+- **`main.go`:** identity service → mailer (Brevo, or the log mailer in development) → job worker goroutine, stopped and waited for on shutdown before the DB pool closes.
+- **13 HTTP tests:** the full flow, prod cookie flags, cross-site POST blocked (and the session survives), identical 202s for existing vs unknown emails, admin/customer door separation, reset revoking sessions.
+- **Bug found by the manual run:** tests and the dev server shared one local DB, so the dev worker started "sending" hundreds of test emails. With Brevo configured locally that would burn the quota. **Fix:** tests now use a separate `paysplit_test` database (`make dev-db` creates it).
+- Manual run with curl: register → email via worker → verify → login → me → cross-site logout blocked → logout → 401. Graceful shutdown confirmed.
+
+### Task 10: React auth pages (`feat(web)`)
+- **Pages:**
+  - Register (all field errors at once, password rules always visible), Check email, Verify email, Sign in, Forgot password, Reset password.
+  - A Dashboard shell showing the remaining onboarding steps (FR-02).
+  - A separate admin area: `/admin/login`, `/admin/forgot-password`, `/admin/reset-password`, `/admin`.
+- **`api/client.ts`:** one `fetch` wrapper. It's same-origin, so the HttpOnly cookie rides along and JS never sees it. Non-2xx → `ApiError{status, code, message, fields, retryAfterSeconds}`.
+- **Signed-in state:**
+  - `useMe` (TanStack Query) asks the **server** who is signed in; a 401 means signed out.
+  - `RequireAuth` redirects to the right sign-in page with `?next=` and sends the wrong role to its own home.
+  - It's a convenience only; the server checks every call.
+- **`safeNext`** only allows same-site paths, so `?next=https://evil.com` can't turn sign-in into an **open redirect**.
+- **Token handling:** Verify and Reset read `?token=` once, **strip it from the address bar and history** (`replaceState`), and Verify POSTs exactly once (a `useRef` guard, since StrictMode runs effects twice and the token is single-use).
+- **Accessibility:** every input has a label, and errors are linked with `aria-describedby` and marked `aria-invalid`. Alerts use `role="alert"`, progress uses `role="status"`.
+- **Ruling:** dropped zod. With zod, the "passwords match" check is skipped while other fields have errors, so the form couldn't show every problem at once. react-hook-form's `validate` rules use shared validators that match the backend's wording.
+- **16 frontend tests** drive the real `<App/>` with a fake `fetch`. Found and fixed: Testing Library wasn't cleaning up between tests (no Vitest globals), so an explicit `cleanup()` was added in setup.
+
+### M1 branch review (self-review) and fix
+- **Important, fixed:** Argon2 allocates ~19 MiB per hash, and nothing capped how many ran at once.
+  - Register hashes before its rate check, and logins for *different* emails each hash. A burst of ~25 could push Render's 512 MB instance out of memory.
+  - **Fix:** a 4-slot semaphore around every hash (~76 MiB maximum); extra callers wait. Test `TestHashingConcurrencyIsCapped` (RED→GREEN, `-race`).
+- **Minor, deferred** (listed so they aren't forgotten):
+  - No Content-Security-Policy or HSTS header yet.
+  - Failed admin logins are audited as `auth.login_failed` without noting which door.
+  - An `already_registered` email to an admin address links to customer pages.
+  - Email-token `created_at` uses the wall clock, not the injected clock.
+  - An attacker can delay a victim's signup by a minute by spamming register for their email.
+  - The `X-Forwarded-For` first entry is client-influenced (audit only).
+
+### Deferred minors fixed (user asked)
+All six minors from the branch review are fixed, test-first. Each new test failed first, then passed.
+- **CSP + HSTS** (`httpserver/security.go`):
+  - A Content-Security-Policy allows scripts, styles, fonts, images and API calls only from our own origin. If an attacker slipped a `<script>` into a page, the browser would refuse to run it.
+  - Checked: the Vite build has no inline scripts or styles and no `eval`, so the policy doesn't break our own app.
+  - HSTS ("HTTPS only, for a year") is sent only when `Production` is on, because local development is plain http.
+- **Which login page:** failed logins now audit `door: customer|admin`.
+- **Admin "already registered" email** links to `/admin/login` and `/admin/forgot-password`.
+- **Token clock:** `CreateEmailToken` takes `createdAt` from the service clock, not `time.Now()`. Every timestamp now comes from the one injected clock.
+- **Sign-up spam vs. the real owner:** the old limit was keyed only on the email, so anyone could spam someone else's address and block them for up to an hour. Now there are two levels (`Service.throttle`):
+  - **Per person** (email + client IP): 1/min, 5/h. Over the limit you get a 429, which is honest feedback for whoever is clicking.
+  - **Per inbox** (email alone): 10/h. Over the limit the request still succeeds (202), but no email goes out. A flood from many IPs can neither bomb the inbox nor lock the owner out. The audit row notes `emailSuppressed`.
+  - This applies to register, resend-verification and forgot-password.
+  - The login lockout stays keyed on email alone, on purpose. Stopping password guessing matters more than availability, and an attacker who locks someone out achieves nothing except a delay.
+- **Client IP** (`identityhttp.clientIP`):
+  - Each proxy *appends* to `X-Forwarded-For`, so only the right-hand entries are trustworthy. With `TRUSTED_PROXY_HOPS = N`, the client is the entry N places from the right.
+  - With 0 (the default), the header is ignored and the TCP peer is used. A missing, short or garbled header also falls back to the TCP peer.
+  - Render's proxy chain isn't clearly documented, so the value is measured live in Task 11 rather than guessed.
+  - Until then the per-person key falls back to "email + proxy IP", which behaves exactly like before. That's no worse than before.
+- **Remaining known limit:** there's no per-IP cap across *different* emails, so one IP can still trigger many verification emails to many addresses. Brevo's 300/day quota bounds it. To add once the IP is trustworthy.
+
 ### Next
-- **User action:** switch Render's deploy branch to `main`.
-- Write the M1 (auth) plan.
+- **User:** set Render env vars `APP_BASE_URL`, `BREVO_API_KEY`, `MAIL_FROM`, *before* merging (production refuses to start without them).
+- Then Task 11: push `m1-auth`, PR, merge → deploy; create the admin on Neon (`make admin`); live smoke test; measure `TRUSTED_PROXY_HOPS` (spoof the header, see which entry the audit log records).
+- Then Task 12: M1 notes and quiz.

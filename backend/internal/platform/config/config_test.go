@@ -46,3 +46,55 @@ func TestLoadMissingDatabaseURL(t *testing.T) {
 		t.Errorf("error %q leaks an environment value", err)
 	}
 }
+
+func TestLoadDevelopmentDefaults(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AppBaseURL != "http://localhost:5173" || cfg.IsProduction() {
+		t.Fatalf("AppBaseURL = %q, IsProduction = %v", cfg.AppBaseURL, cfg.IsProduction())
+	}
+}
+
+func TestLoadProductionRequiresBrevoAndBaseURL(t *testing.T) {
+	const secretish = "postgres://user:hunter2@db/x"
+	_, err := Load(env(map[string]string{"DATABASE_URL": secretish, "APP_ENV": "production"}))
+	if err == nil {
+		t.Fatal("production without Brevo/base URL must fail to start")
+	}
+	for _, name := range []string{"APP_BASE_URL", "BREVO_API_KEY", "MAIL_FROM"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error %q should name %s", err, name)
+		}
+	}
+	if strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("error leaks a value: %q", err)
+	}
+
+	cfg, err := Load(env(map[string]string{
+		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://paysplit.example/",
+		"BREVO_API_KEY": "k", "MAIL_FROM": "noreply@paysplit.example",
+	}))
+	if err != nil || !cfg.IsProduction() || cfg.AppBaseURL != "https://paysplit.example" {
+		t.Fatalf("cfg = %+v, %v (trailing slash should be trimmed)", cfg, err)
+	}
+}
+
+// TRUSTED_PROXY_HOPS says how many proxies in front of us append to
+// X-Forwarded-For. 0 (default) means "trust none, use the TCP peer".
+func TestLoadTrustedProxyHops(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x"}))
+	if err != nil || cfg.TrustedProxyHops != 0 {
+		t.Fatalf("default hops = %d, %v; want 0", cfg.TrustedProxyHops, err)
+	}
+	cfg, err = Load(env(map[string]string{"DATABASE_URL": "x", "TRUSTED_PROXY_HOPS": "2"}))
+	if err != nil || cfg.TrustedProxyHops != 2 {
+		t.Fatalf("hops = %d, %v; want 2", cfg.TrustedProxyHops, err)
+	}
+	for _, bad := range []string{"-1", "abc", "11"} {
+		if _, err := Load(env(map[string]string{"DATABASE_URL": "x", "TRUSTED_PROXY_HOPS": bad})); err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXY_HOPS") {
+			t.Errorf("TRUSTED_PROXY_HOPS=%q err = %v, want error naming it", bad, err)
+		}
+	}
+}

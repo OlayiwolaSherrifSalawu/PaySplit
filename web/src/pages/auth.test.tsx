@@ -1,0 +1,156 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
+import { customer, loggedOut, mockApi } from '../test/mockApi'
+
+afterEach(() => vi.unstubAllGlobals())
+
+// Render the real app at a URL, the way a browser would arrive there.
+function renderAt(path: string) {
+  window.history.pushState({}, '', path)
+  render(<App />)
+  return userEvent.setup()
+}
+
+const fill = async (user: ReturnType<typeof userEvent.setup>, label: RegExp | string, value: string) =>
+  user.type(screen.getByLabelText(label), value)
+
+describe('Register', () => {
+  it('shows every required-field message on an empty submit', async () => {
+    mockApi(loggedOut)
+    const user = renderAt('/register')
+    await user.click(await screen.findByRole('button', { name: 'Create account' }))
+    for (const msg of ['Enter your first name', 'Enter your last name', 'Enter your email address', 'Enter a password', 'Confirm your password']) {
+      expect(await screen.findByText(msg)).toBeInTheDocument()
+    }
+  })
+
+  it('always shows the password rules and enforces them', async () => {
+    mockApi(loggedOut)
+    const user = renderAt('/register')
+    expect(await screen.findByText(/At least 8 characters/)).toBeInTheDocument()
+    await fill(user, 'Password', 'abcdefgh')
+    await fill(user, 'Confirm password', 'abcdefgh-different')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByText('Include at least one letter and one digit')).toBeInTheDocument()
+    expect(screen.getByText('Passwords do not match')).toBeInTheDocument()
+  })
+
+  it('submits valid input and goes to the check-email page', async () => {
+    const calls = mockApi({ ...loggedOut, 'POST /api/auth/register': { status: 202, body: { message: 'sent' } } })
+    const user = renderAt('/register')
+    await fill(user, 'First name', 'Ada')
+    await fill(user, 'Last name', 'Obi')
+    await fill(user, 'Email address', 'ada@x.com')
+    await fill(user, 'Password', 'Salary2026')
+    await fill(user, 'Confirm password', 'Salary2026')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument()
+    expect(calls.find((c) => c.path === '/api/auth/register')?.body).toEqual({
+      firstName: 'Ada', lastName: 'Obi', email: 'ada@x.com', password: 'Salary2026', confirmPassword: 'Salary2026',
+    })
+  })
+
+  it('shows a server field error under the right input', async () => {
+    mockApi({
+      ...loggedOut,
+      'POST /api/auth/register': { status: 400, body: { error: 'validation_failed', message: 'Please fix the highlighted fields.', fields: { email: 'enter a valid email address' } } },
+    })
+    const user = renderAt('/register')
+    await fill(user, 'First name', 'Ada')
+    await fill(user, 'Last name', 'Obi')
+    await fill(user, 'Email address', 'ada@x.com')
+    await fill(user, 'Password', 'Salary2026')
+    await fill(user, 'Confirm password', 'Salary2026')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    const email = screen.getByLabelText('Email address')
+    await waitFor(() => expect(email).toHaveAccessibleDescription('enter a valid email address'))
+    expect(email).toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+describe('Login', () => {
+  it('shows a generic error on wrong credentials', async () => {
+    mockApi({ ...loggedOut, 'POST /api/auth/login': { status: 401, body: { error: 'invalid_credentials', message: 'Incorrect email or password.' } } })
+    const user = renderAt('/login')
+    await fill(user, 'Email address', 'ada@x.com')
+    await fill(user, 'Password', 'Wrong2026')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect email or password.')
+  })
+
+  it('offers to resend the verification email when the email is unverified', async () => {
+    const calls = mockApi({
+      ...loggedOut,
+      'POST /api/auth/login': { status: 403, body: { error: 'email_not_verified', message: 'Verify your email before signing in.' } },
+      'POST /api/auth/resend-verification': { status: 202, body: { message: "If that account needs verifying, we've sent a new link." } },
+    })
+    const user = renderAt('/login')
+    await fill(user, 'Email address', 'ada@x.com')
+    await fill(user, 'Password', 'Salary2026')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await user.click(await screen.findByRole('button', { name: 'Resend verification email' }))
+    expect(await screen.findByText(/we've sent a new link/)).toBeInTheDocument()
+    expect(calls.find((c) => c.path === '/api/auth/resend-verification')?.body).toEqual({ email: 'ada@x.com' })
+  })
+
+  it('tells the user how long to wait when rate limited', async () => {
+    mockApi({ ...loggedOut, 'POST /api/auth/login': { status: 429, body: { error: 'rate_limited', message: 'Too many attempts.', retryAfterSeconds: 900 } } })
+    const user = renderAt('/login')
+    await fill(user, 'Email address', 'ada@x.com')
+    await fill(user, 'Password', 'Salary2026')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 900 seconds')
+  })
+
+  it('lands on the dashboard after signing in', async () => {
+    let signedIn = false
+    mockApi({
+      'GET /api/auth/me': () => (signedIn ? { status: 200, body: { user: customer } } : loggedOut['GET /api/auth/me']),
+      'POST /api/auth/login': () => { signedIn = true; return { status: 200, body: { user: customer } } },
+    })
+    const user = renderAt('/login')
+    await fill(user, 'Email address', 'ada@x.com')
+    await fill(user, 'Password', 'Salary2026')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('heading', { name: 'Welcome, Ada' })).toBeInTheDocument()
+    expect(screen.getByText('Finish setting up your account')).toBeInTheDocument()
+  })
+})
+
+describe('VerifyEmail', () => {
+  it('posts the token once, shows success and removes the token from the URL', async () => {
+    const calls = mockApi({ ...loggedOut, 'POST /api/auth/verify-email': { status: 200, body: { message: 'Email verified. You can now sign in.' } } })
+    renderAt('/verify-email?token=tok123')
+    expect(await screen.findByText('Email verified. You can now sign in.')).toBeInTheDocument()
+    const posts = calls.filter((c) => c.path === '/api/auth/verify-email')
+    expect(posts).toEqual([{ method: 'POST', path: '/api/auth/verify-email', body: { token: 'tok123' } }])
+    expect(window.location.search).not.toContain('token')
+  })
+
+  it('explains an expired link', async () => {
+    mockApi({
+      ...loggedOut,
+      'POST /api/auth/verify-email': { status: 400, body: { error: 'invalid_or_expired_token', message: 'This link is invalid or has expired. Request a new one.' } },
+    })
+    renderAt('/verify-email?token=old')
+    expect(await screen.findByRole('alert')).toHaveTextContent('invalid or has expired')
+  })
+})
+
+describe('RequireAuth', () => {
+  it('sends a signed-out visitor from /dashboard to the sign-in page', async () => {
+    mockApi(loggedOut)
+    renderAt('/dashboard')
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/login')
+    expect(window.location.search).toBe('?next=%2Fdashboard')
+  })
+
+  it('sends a customer away from the admin area', async () => {
+    mockApi({ 'GET /api/auth/me': { status: 200, body: { user: customer } } })
+    renderAt('/admin')
+    expect(await screen.findByRole('heading', { name: 'Welcome, Ada' })).toBeInTheDocument()
+  })
+})
