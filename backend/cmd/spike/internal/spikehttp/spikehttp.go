@@ -18,6 +18,16 @@ var client = &http.Client{Timeout: 30 * time.Second}
 // pretty-printed response, and returns the decoded JSON (nil if not JSON).
 // Header values are never printed, because they carry secret keys.
 func Do(method, url string, headers map[string]string, body any) (map[string]any, int) {
+	return do(method, url, headers, body, true)
+}
+
+// DoSilent is Do without printing the response body — for calls whose
+// response contains a secret (e.g. a login that returns an access token).
+func DoSilent(method, url string, headers map[string]string, body any) (map[string]any, int) {
+	return do(method, url, headers, body, false)
+}
+
+func do(method, url string, headers map[string]string, body any, printBody bool) (map[string]any, int) {
 	var reader io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -38,6 +48,10 @@ func Do(method, url string, headers map[string]string, body any) (map[string]any
 
 	fmt.Printf("\n%s %s -> %d\n", method, url, res.StatusCode)
 	var out map[string]any
+	if !printBody {
+		_ = json.Unmarshal(raw, &out)
+		return out, res.StatusCode
+	}
 	if json.Unmarshal(raw, &out) == nil {
 		pretty, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Println(string(pretty))

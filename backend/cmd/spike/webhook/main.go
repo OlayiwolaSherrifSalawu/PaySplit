@@ -1,4 +1,4 @@
-// Spike: receive Paystack test webhooks locally and verify their signature.
+// Spike: receive Paystack or Monnify test webhooks locally and verify their signature.
 //
 // Run:   make spike-webhook            (listens on :9000)
 // Then:  cloudflared tunnel --url http://localhost:9000
@@ -25,7 +25,8 @@ import (
 )
 
 func main() {
-	secret := spikehttp.Env("PAYSTACK_SECRET_KEY")
+	paystackSecret := spikehttp.EnvOr("PAYSTACK_SECRET_KEY", "")
+	monnifySecret := spikehttp.EnvOr("MONNIFY_SECRET_KEY", "")
 	outDir := "spike-out"
 	spikehttp.Must(os.MkdirAll(outDir, 0o700))
 
@@ -36,25 +37,31 @@ func main() {
 			return
 		}
 
-		// Paystack signs the RAW body: hex(HMAC-SHA512(body, secret key)).
+		// Both providers sign the RAW body: hex(HMAC-SHA512(body, secret key)).
 		// We must hash the exact bytes received, before any JSON parsing.
-		mac := hmac.New(sha512.New, []byte(secret))
+		provider, header, key := "paystack", "x-paystack-signature", paystackSecret
+		if r.Header.Get("monnify-signature") != "" {
+			provider, header, key = "monnify", "monnify-signature", monnifySecret
+		}
+		mac := hmac.New(sha512.New, []byte(key))
 		mac.Write(body)
 		expected := hex.EncodeToString(mac.Sum(nil))
-		got := r.Header.Get("x-paystack-signature")
+		got := r.Header.Get(header)
 		// hmac.Equal compares in constant time, so an attacker can't learn the
 		// correct signature byte by byte from response timings.
-		valid := hmac.Equal([]byte(expected), []byte(got))
+		valid := key != "" && hmac.Equal([]byte(expected), []byte(got))
 
 		var evt struct {
-			Event string `json:"event"`
+			Event     string `json:"event"`     // Paystack
+			EventType string `json:"eventType"` // Monnify
 		}
 		_ = json.Unmarshal(body, &evt)
+		event := evt.Event + evt.EventType
 
-		name := fmt.Sprintf("%s_%s.json", time.Now().Format("150405.000"), evt.Event)
+		name := fmt.Sprintf("%s_%s_%s.json", time.Now().Format("150405.000"), provider, event)
 		_ = os.WriteFile(filepath.Join(outDir, name), body, 0o600)
 
-		log.Printf("event=%q signature_valid=%v bytes=%d saved=%s", evt.Event, valid, len(body), name)
+		log.Printf("provider=%s event=%q signature_valid=%v bytes=%d saved=%s", provider, event, valid, len(body), name)
 		var pretty map[string]any
 		if json.Unmarshal(body, &pretty) == nil {
 			b, _ := json.MarshalIndent(pretty, "", "  ")

@@ -31,3 +31,6 @@ spike-dojah:
 	cd backend && $(ENV_LOAD) go run ./cmd/spike/dojah $(ARGS)
 spike-brevo:
 	cd backend && $(ENV_LOAD) go run ./cmd/spike/brevo $(ARGS)
+.PHONY: spike-monnify
+spike-monnify:
+	cd backend && $(ENV_LOAD) go run ./cmd/spike/monnify $(ARGS)

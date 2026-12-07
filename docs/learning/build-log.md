@@ -163,6 +163,25 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - **Flutterwave:** NGN virtual accounts, but no documented way to simulate an inbound transfer. Its transfers support an `X-Scenario-Key` header to simulate success, failure or reversal, which is useful for testing failure handling.
 - **Why the DDD structure helps here:** the `payments` context hides providers behind ports (`PayInGateway`, `PayoutGateway`). Switching or mixing providers touches one adapter, not the domain.
 
+### Task 5 (part 3): Switched to Monnify; Monnify spike written
+- **Decision:** Monnify (sandbox) for **both** pay-ins and payouts.
+  - Why both: PaySplit holds funds in one pooled provider balance, so money that arrives via one provider can't be paid out via another.
+  - Paystack is shelved because DVAs are `feature_unavailable` for this business.
+- **Docs:** Monnify's developer site also blocks automated fetches (403). The spike is written from prior knowledge of Monnify's API, and **the sandbox's real responses confirm or correct each endpoint**. That is the point of a spike.
+- **`cmd/spike/monnify`** subcommands:
+  - `login`: Basic auth with base64(apiKey:secretKey) → bearer token. The token is **never printed** (new `spikehttp.DoSilent`).
+  - `reserve` / `get`: v2 reserved accounts. Monnify requires a **BVN or NIN**, so in PaySplit the account is created *after* KYC.
+  - `banks`, `validate` (account-name lookup), `wallet` (balance).
+  - `disburse`: single transfer with **our own reference**. Rerun it with the same reference to observe duplicate handling.
+  - `status` (by reference), `otp` (in case the sandbox requires authorising transfers).
+  - Refuses to run unless the base URL is the sandbox.
+- **Money boundary:** PaySplit stores int64 **kobo**; Monnify takes **naira decimals**.
+  - `koboToNaira` uses integer math only (`kobo/100`, `kobo%100`), and `json.Number` sends the value as a JSON number with no float in between.
+  - Checked: 100050 → `1000.50`, 5 → `0.05`, 60000000 → `600000.00`, -250 → `-2.50`.
+  - Side lesson: `0.1+0.2` printed `0.3` because Go evaluates **constant** expressions exactly at compile time. With runtime float64 variables it's `0.30000000000000004`.
+- **Webhook receiver** now verifies `monnify-signature` (HMAC-SHA512 of the raw body with the Monnify secret key) as well as `x-paystack-signature`, each with its own secret.
+- **`.env.example`** gained `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY`, `MONNIFY_CONTRACT_CODE`, `MONNIFY_WALLET_ACCOUNT`, `MONNIFY_BASE_URL`.
+
 ### Next
 - Task 5: sandbox spikes (Paystack DVA + simulated pay-in, Dojah BVN/NIN + liveness, Brevo email).
 - Task 6: M0 notes and quiz.
