@@ -10,9 +10,19 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/argon2"
+	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/postgres"
+	identityapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/brevo"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/logmail"
+	notifyapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/config"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/database"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/httpserver"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/jobs"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/webui"
 )
 
@@ -51,16 +61,46 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("database ready")
 
+	// Identity: users, sessions, email tokens.
+	identity, err := identityapp.NewService(postgres.NewStore(pool), argon2.Default(), time.Now, cfg.AppBaseURL)
+	if err != nil {
+		return err
+	}
+	identityHTTP := identityhttp.NewHandler(identity, identityhttp.CookieConfigFor(cfg.IsProduction()), logger)
+
+	// Email: Brevo when configured (config.Load guarantees it in production),
+	// otherwise the development log mailer.
+	var mailer notifyapp.Mailer = logmail.Mailer{Logger: logger}
+	if cfg.BrevoAPIKey != "" {
+		mailer = brevo.Mailer{APIKey: cfg.BrevoAPIKey, FromEmail: cfg.MailFrom, FromName: "PaySplit"}
+	}
+	logger.Info("mailer ready", "brevo", cfg.BrevoAPIKey != "")
+
+	// Background worker: sends queued emails (and later, money jobs).
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	worker := &jobs.Worker{Pool: pool, Logger: logger, Handlers: map[string]jobs.Handler{
+		notifyapp.KindEmailSend: notifyapp.HandleEmailJob(mailer),
+	}}
+	workerDone := make(chan struct{})
+	go func() { worker.Run(workerCtx); close(workerDone) }()
+	// On any exit, stop the worker and wait for its current job to finish
+	// (or roll back) before the deferred pool.Close runs.
+	defer func() { stopWorker(); <-workerDone }()
+
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: httpserver.NewRouter(httpserver.Deps{
 			DB:     pool,
 			Static: webui.Dist(),
 			Logger: logger,
+			Mount:  func(api chi.Router) { identityHTTP.Mount(api) },
 		}),
 		// Without this, a client that sends headers very slowly can hold a
 		// connection open forever (the "Slowloris" attack).
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second, // whole request, body included
+		WriteTimeout:      30 * time.Second, // generating the response
+		IdleTimeout:       60 * time.Second, // keep-alive connections
 	}
 
 	serveErr := make(chan error, 1)

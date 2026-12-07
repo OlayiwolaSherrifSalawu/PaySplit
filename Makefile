@@ -1,13 +1,17 @@
 # Common commands. Run `make <target>` from the repo root.
 LOCAL_DB := postgres://paysplit:paysplit@localhost:5432/paysplit?sslmode=disable
+# Tests get their own database so their queued emails never reach the dev
+# server's worker (which would try to send them).
+TEST_DB  := postgres://paysplit:paysplit@localhost:5432/paysplit_test?sslmode=disable
 
 .PHONY: dev-db test web run docker sqlc admin admin-local
 
-dev-db:            ## start local Postgres
+dev-db:            ## start local Postgres (dev + test databases)
 	docker compose up -d --wait db
+	docker compose exec -T db sh -c 'psql -U paysplit -tAc "SELECT 1 FROM pg_database WHERE datname='"'"'paysplit_test'"'"'" | grep -q 1 || createdb -U paysplit paysplit_test'
 
 test:              ## all tests (Go incl. DB integration, then web)
-	cd backend && TEST_DATABASE_URL='$(LOCAL_DB)' go test -count=1 ./...
+	cd backend && TEST_DATABASE_URL='$(TEST_DB)' go test -count=1 ./...
 	cd web && npm test
 
 web:               ## build the frontend into the Go embed directory

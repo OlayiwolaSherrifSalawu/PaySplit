@@ -346,5 +346,25 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - Smoke-tested: created, weak password rejected, duplicate rejected.
 - **10 new tests**, including the stolen-session revocation and "a validation error doesn't burn the token".
 
+### Task 9: Auth API, CSRF, security headers, wiring (`feat(server)`, `feat(api)`)
+- **Platform:**
+  - One error shape for every response: `{"error","message","fields?"}`.
+  - `DecodeJSON` requires `application/json` (415 otherwise; also a CSRF layer), caps the body at 1 MiB (413), **rejects unknown fields** (a stray `"role":"admin"` is an error, not ignored) and allows exactly one JSON object.
+  - Security headers on every response: `nosniff`, `Referrer-Policy: no-referrer` (verify/reset URLs carry tokens), `X-Frame-Options: DENY`, COOP.
+  - **Go's `http.CrossOriginProtection`** wraps the whole router, so cross-site POSTs get a JSON 403 before any handler runs.
+  - A custom recoverer logs panics through slog with the request ID and returns a JSON 500 (fixes the M0 deferred note).
+  - Server timeouts: ReadHeader 5s, Read 15s, Write 30s, Idle 60s.
+- **Config:** `APP_BASE_URL`, `BREVO_API_KEY`, `MAIL_FROM`. **Production refuses to start** without them; the error names the variables, never their values.
+- **`identity/adapters/http`:**
+  - Endpoints: `/api/auth/{register, verify-email, resend-verification, login, logout, me, forgot-password, reset-password}` and `/api/admin/{auth/login, me}`.
+  - `Authenticate` middleware: cookie → session → `Principal` in the request context; a stale cookie is cleared.
+  - `RequireAuth` → 401, `RequireRole(admin)` → 403.
+  - 429 responses carry `Retry-After` and `retryAfterSeconds`.
+  - Session cookie: `__Host-ps_session` (Secure, HttpOnly, SameSite=Strict, Path=/) in production, `ps_session` in development.
+- **`main.go`:** identity service → mailer (Brevo, or the log mailer in development) → job worker goroutine, stopped and waited for on shutdown before the DB pool closes.
+- **13 HTTP tests:** the full flow, prod cookie flags, cross-site POST blocked (and the session survives), identical 202s for existing vs unknown emails, admin/customer door separation, reset revoking sessions.
+- **Bug found by the manual run:** tests and the dev server shared one local DB, so the dev worker started "sending" hundreds of test emails. With Brevo configured locally that would burn the quota. **Fix:** tests now use a separate `paysplit_test` database (`make dev-db` creates it).
+- Manual run with curl: register → email via worker → verify → login → me → cross-site logout blocked → logout → 401. Graceful shutdown confirmed.
+
 ### Next
 - Execute the M1 plan, Task 0 (primer) first.
