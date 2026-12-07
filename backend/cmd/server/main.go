@@ -2,31 +2,87 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
+	"github.com/JesuYiwola/paysplit/backend/internal/config"
+	"github.com/JesuYiwola/paysplit/backend/internal/database"
 	"github.com/JesuYiwola/paysplit/backend/internal/httpapi"
 	"github.com/JesuYiwola/paysplit/backend/internal/webui"
 )
 
-// noDB is a temporary stand-in until Task 2 wires the real Postgres pool.
-type noDB struct{}
-
-func (noDB) Ping(context.Context) error { return nil }
-
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-
-	handler := httpapi.NewRouter(httpapi.Deps{
-		DB:     noDB{},
-		Static: webui.Dist(),
-		Logger: logger,
-	})
-
-	logger.Info("listening", "addr", ":8080")
-	if err := http.ListenAndServe(":8080", handler); err != nil {
-		logger.Error("server stopped", "err", err)
+	if err := run(logger); err != nil {
+		logger.Error("fatal", "err", err)
 		os.Exit(1)
 	}
+}
+
+// run holds the real startup sequence. Returning an error (instead of calling
+// os.Exit deep inside) lets deferred cleanup like pool.Close() actually run.
+func run(logger *slog.Logger) error {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+
+	// ctx is cancelled when Render (or Ctrl-C) asks us to stop.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	startCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	pool, err := database.Connect(startCtx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	// Fail fast: never serve traffic against a schema the code doesn't expect.
+	if err := database.Migrate(startCtx, pool); err != nil {
+		return err
+	}
+	logger.Info("database ready")
+
+	srv := &http.Server{
+		Addr: ":" + cfg.Port,
+		Handler: httpapi.NewRouter(httpapi.Deps{
+			DB:     pool,
+			Static: webui.Dist(),
+			Logger: logger,
+		}),
+		// Without this, a client that sends headers very slowly can hold a
+		// connection open forever (the "Slowloris" attack).
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		logger.Info("listening", "addr", srv.Addr, "env", cfg.AppEnv)
+		serveErr <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+		// Graceful shutdown: stop accepting new requests, let in-flight ones
+		// finish (up to 10s). Matters once requests are moving money.
+		logger.Info("shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
