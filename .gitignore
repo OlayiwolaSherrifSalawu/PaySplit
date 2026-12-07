@@ -1,0 +1,17 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Built frontend (embedded into the Go binary at build time)
+backend/internal/platform/webui/dist/*
+!backend/internal/platform/webui/dist/.gitkeep
+web/dist
+
+# Dependencies / tooling
+node_modules/
+.superpowers/
+.DS_Store
+
+# Spike webhook dumps (may contain personal test data)
+backend/spike-out/

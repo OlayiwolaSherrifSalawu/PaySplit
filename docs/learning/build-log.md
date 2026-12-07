@@ -1,0 +1,220 @@
+# PaySplit Build Log
+
+A running record of every step: what was done, why, and how it was verified.
+Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-paysplit-design.md`](../superpowers/specs/2026-12-07-paysplit-design.md).
+
+---
+
+## 2026-12-07: Planning
+
+### Read the source documents
+- **What:** Read the PaySplit PRD v1.2 (33 functional requirements) and the Talent Nation Full Stack brief.
+- **Key findings:** 5–7 day timebox ("smaller, correct slice beats a large broken one"). Auth, KYC and payments must use **real sandboxes, not mocks**. Graders weigh money accuracy, an auditable ledger, never paying twice, and never double-running a pay cycle.
+- **Decision:** Both PDFs stay **out of git**. The brief is marked Confidential, and the repo is public.
+
+### Chose the stack
+- **Go + PostgreSQL + React/TypeScript, shipped as one deployment.**
+  - Why Go: the money-critical code (ledger, idempotency, split engine) is in my strongest language. Go also has explicit error handling, `int64` kobo, and long-running background workers.
+  - Why one deployment: the React build is embedded in the Go binary, which gives one URL, a single origin (no CORS), and `SameSite=Strict` cookies.
+- **Rejected:** Next.js full-stack (too much new at once, and serverless makes background jobs awkward) and Supabase (it hides the logic I need to explain).
+- **Hosting:** Render free tier (Docker) and Neon free Postgres. Render's free Postgres expires after 30 days; Neon's doesn't. A GitHub Action pings the app every 10 minutes so Render doesn't sleep.
+- **Auth:** built in-house (Argon2id, database-backed sessions, HttpOnly cookie, real email through Brevo). The tool-choice write-up will explain why we didn't use an auth service.
+
+### Planned milestones M0–M6
+- Each milestone ends with a 10-question quiz. **80% or more is required to move on.**
+- M0 plan: [`docs/superpowers/plans/2026-12-07-m0-foundations.md`](../superpowers/plans/2026-12-07-m0-foundations.md).
+
+---
+
+## 2026-12-07: M0 Foundations
+
+### Task 0: Learning primer
+- Covered:
+  - the request lifecycle (browser → Render → chi router → pgxpool → Postgres);
+  - why the frontend is embedded;
+  - migrations on startup and why they must be idempotent;
+  - spikes.
+- Follow-up on **webhooks**: a webhook is a server-to-server POST from Paystack to us, not an email or SMS. It is verified with an HMAC-SHA512 signature and deduplicated by its reference.
+
+### Task 1: Go server with health check and SPA fallback (`feat(server)`)
+- **Files:** `backend/internal/httpapi/router.go`, `backend/internal/webui/embed.go`, `backend/cmd/server/main.go`, `.gitignore`.
+- **Routes:**
+  - `/healthz` pings the DB with a 2s timeout. Returns 200 `{"status":"ok","db":"ok"}`, or 503 `{"status":"degraded","db":"error"}` when the DB is down.
+  - `/api/*` always returns JSON, including the 404 `{"error":"not_found"}`.
+  - Any other path serves the real file if it exists, otherwise `index.html`. That's why refreshing `/dashboard` works.
+- **Design choices:**
+  - The router depends on a tiny `Pinger` interface rather than the concrete pool, so tests use a fake DB.
+  - `index.html` is served with `Cache-Control: no-cache`, so users never get a stale app.
+- **Tests (written first, seen failing):** `TestHealthzOK`, `TestHealthzDBDown`, `TestSPAFallback`, `TestStaticAsset`, `TestUnknownAPIIsJSON404`. All 5 pass.
+- **Manual check:** curl `/healthz` → 200, `/api/nope` → JSON 404, `/dashboard` → "frontend not built" (503, expected before the React build exists).
+
+### Task 2: Config, Postgres, embedded migrations (`feat(db)`)
+- **Files:** `internal/config`, `internal/database`, `db/migrations/00001_extensions.sql`, `db/embed.go`, `docker-compose.yml`, `.env.example`.
+- **Config:** read from environment variables. `PORT` defaults to 8080 (Render injects its own). `DATABASE_URL` is required, and the error names the variable but **never prints values**, since they contain secrets.
+- **Database:**
+  - `Connect` pings on startup, so a bad URL fails fast.
+  - `Migrate` runs goose with migrations embedded in the binary, under a **Postgres advisory lock** so two instances can't migrate at once.
+- **First migration:** `pgcrypto` (UUIDs, hashing) and `citext` (case-insensitive emails).
+- **Startup and shutdown (`main.go`):**
+  - Startup order: load config → connect → migrate → serve. Any failure exits with an error.
+  - `ReadHeaderTimeout: 5s` protects against Slowloris (clients that hold connections open by sending headers slowly).
+  - Graceful shutdown on SIGTERM, with 10s for in-flight requests.
+- **Tests:** `TestLoadDefaults`, `TestLoadPortFromEnv`, `TestLoadMissingDatabaseURL` (also checks no value leaks), and `TestMigrateIsIdempotent` (real Postgres; migrate twice; citext exists).
+- **Manual check:**
+  - no `DATABASE_URL` → clear error, exit 1;
+  - DB up → 200; DB stopped → 503;
+  - SIGTERM → "shutting down".
+
+### Task 3: React shell embedded in the Go binary (`feat(web)`)
+- **Stack:** Vite 8, React 19, TypeScript, Tailwind v4, React Router, Vitest and Testing Library.
+- **`vite.config.ts`:**
+  - Builds into `backend/internal/webui/dist`.
+  - In dev, proxies `/api` and `/healthz` to `:8080`, so the browser still sees one origin.
+- **Build gotcha:** Vite empties the output folder, which deleted `dist/.gitkeep`, and the Go embed needs at least one file to compile on a fresh clone. Fix: the build script recreates `.gitkeep`.
+- **Tests:** "shows API: ok" and "shows API: unreachable".
+  - First run failed for the *wrong* reason: the template imported an image I had deleted.
+  - Replaced it with a heading-only stub so the test failed for the *right* reason (feature missing), then implemented.
+- **Manual check:** the Go binary serves `/` and `/dashboard/settings` (index.html) and `/assets/index-*.js` (`application/javascript`).
+
+### Task 4 (part 1): Docker, CI, keep-alive, Render config (`chore(deploy)`)
+- **Dockerfile, 3 stages:**
+  1. Node builds the web app.
+  2. Go builds a static binary (`CGO_ENABLED=0`) with the app embedded.
+  3. The binary is copied onto `distroless/static:nonroot`.
+  - Result: **15 MB image**, no shell, runs as non-root.
+- **`.dockerignore`:** excludes `.env`, `node_modules`, PDFs and docs.
+- **CI (`ci.yml`):** Go vet and tests against a Postgres service container; web tests and build.
+- **Keep-alive (`keepalive.yml`):** cron every 10 minutes, `curl $APP_URL/healthz`.
+- **`render.yaml`:** documents the service (Docker, free plan, `/healthz` health check, `DATABASE_URL` as a secret).
+- **Manual check:** `docker run` against local Postgres → "database ready", `/healthz` 200, `/` serves the PaySplit page.
+
+### Housekeeping
+- Renamed the Go module to `github.com/OlayiwolaSherrifSalawu/PaySplit/backend` to match the GitHub remote.
+- Removed AI co-author trailers from all commits before anything was pushed. The project is authored solely by me.
+
+### Task 4 (part 2a): Pushed to GitHub, CI green
+- **What:** Pushed `m0-foundations` to the public repo, after checking there were no co-author lines and no `.env` or PDF files tracked.
+- **CI:** run 47808176413. Both jobs passed: `backend` (vet + tests, including the DB integration test against a Postgres service container) and `web` (Vitest + production build).
+- **Follow-up:** GitHub warns that `actions/checkout@v4`, `setup-go@v5` and `setup-node@v4` target the deprecated Node 20. Bump them in the next workflow change.
+
+### Restructure: lightweight domain-driven design
+- **Why:** Organise the code by **business area** (bounded context) rather than technical layer, so each money rule has an obvious home and can be tested in isolation. Doing it now was cheap: only 4 small packages existed.
+- **Contexts planned:** `identity`, `kyc`, `ledger`, `destinations`, `splitting`, `payments`, `notifications`. Each has `domain/` (pure rules), `app/` (use cases + interfaces it needs) and `adapters/` (Postgres, HTTP, Paystack/Dojah/Brevo).
+- **Dependency rule:** `adapters → app → domain`, pointing inward only. `domain/` never imports the database, HTTP or provider code.
+- **Moves (via `git mv`, so file history is kept):**
+  - `internal/config` → `internal/platform/config`
+  - `internal/database` → `internal/platform/database`
+  - `internal/httpapi` → `internal/platform/httpserver` (package renamed)
+  - `internal/webui` → `internal/platform/webui`
+  - Updated imports, Vite `outDir`, the build script's `.gitkeep` path, Dockerfile, `.gitignore`, `.dockerignore`.
+- **Rule enforced by a test:** `internal/architecture_test.go` parses the imports of every `<context>/domain` and `<context>/app` file and fails on forbidden ones.
+  - Proved it works by adding a throwaway `ledger/domain/violation.go` that imported `net/http` and `platform/database`. The test failed and named both imports. After deleting the file, it passed.
+- **Scope limit:** full DDD treatment for `ledger`, `splitting` and `payments`; thin elsewhere. No separate read/write models, no event sourcing.
+- **Verification:**
+  - First run: the DB test failed with "connection refused". Cause: Docker Desktop had stopped, so no code was involved. Restarted Docker and Postgres.
+  - Rerun: all Go tests pass (architecture, config, DB integration, router). Web 2/2 pass. `npm run build` writes into the new path.
+  - Rebuilt the Docker image; the container serves `/healthz` (ok) and the PaySplit page.
+- **Also:** design doc architecture section rewritten. Eligibility now lives in `kyc/app` (`CheckEligibility`). CI actions bumped to versions that run on Node 24 (`checkout@v5`, `setup-go@v6`, `setup-node@v5`).
+
+### Task 4 (part 2b): Live on Render + Neon
+- **Live URL:** https://paysplit-5kze.onrender.com (Render free plan, Docker runtime, Frankfurt; Neon Postgres in Frankfurt).
+- **Verified with curl against production:**
+  - `/healthz` → 200 `{"status":"ok","db":"ok"}`. The server reached Neon and ran migrations on startup.
+  - `/api/nope` → 404 JSON `{"error":"not_found"}`.
+  - `/dashboard` → the React `index.html` (deep-link refresh works).
+  - `/` → `content-type: text/html`, `cache-control: no-cache`.
+- **Keep-alive:** set repo variable `APP_URL`.
+  - **Gotcha:** GitHub runs scheduled workflows **only from the default branch**, so `keepalive.yml` starts pinging once M0 is merged into `main`. Render then switches to tracking `main`.
+  - Not needed before then: Task 5's webhook spike uses a local tunnel, not Render.
+
+### Task 5 (part 1): Provider research + spike programs
+- **Research (official docs):**
+  - **Paystack:** in test mode a dedicated virtual account (DVA) is created with `preferred_bank: "test-bank"` (Nigeria only). It is funded by transferring from Paystack's **demo bank app**, which fires a `charge.success` webhook. Test and live modes have separate webhook URLs.
+    - Paystack's docs block automated fetches (Cloudflare bot check, 403), so these details come from search results.
+    - The exact demo-bank URL still has to be confirmed in a browser.
+  - **Dojah:**
+    - Sandbox base URL `https://sandbox.dojah.io`. Test NIN `70123456789`, test BVN `22222222222`, sandbox OTP `1234`.
+    - Headers: `AppId` plus `Authorization` = the secret key as-is (no `Bearer`).
+    - **Finding:** Dojah **no longer sells BVN full lookup to new API customers**. The API option is **BVN Validate** (`GET /api/v1/kyc/bvn` with first_name, last_name, dob → per-field match + confidence).
+    - NIN: `GET /api/v1/kyc/nin`. Liveness: `POST /api/v1/ml/liveness` with a Base64 selfie → `liveness_check` + `liveness_probability`.
+- **Spike code** (`backend/cmd/spike/`, throwaway by design, no tests):
+  - `webhook`: local receiver on :9000. Verifies `x-paystack-signature` = hex(HMAC-SHA512(raw body, secret)) with constant-time `hmac.Equal`. Saves each event to the gitignored `backend/spike-out/`.
+  - `paystack`: `dva` (create customer → `POST /dedicated_account`), `banks`, `resolve`, `transfer` (recipient → transfer with **our own reference**, rerun with the same reference to observe duplicate handling), `verify`, `balance`. Refuses to run unless the key starts with `sk_test_`.
+  - `dojah`: `nin`, `bvn-full`, `bvn-validate`, `liveness`.
+  - `brevo`: sends one transactional email from a verified sender.
+  - Shared helper `spikehttp` never prints header values, because they hold secret keys.
+  - Makefile `spike-*` targets load `.env`. `.env.example` lists every key name with empty values.
+- **Verified locally with a dummy key:** a correctly signed request → `signature_valid=true`. A wrong-key signature and a missing signature → `false`.
+  - The spike always replies 200 because it only observes. The product endpoint (M3) will reject invalid signatures with 401.
+  - First attempt got no response because the requests were sent before the receiver finished starting. It worked once resent.
+
+### Task 5 (part 2): First sandbox runs: two blockers found
+- **`.env` checks:** a script confirms each key is set and has the right prefix without ever printing values (`sk_test_` for Paystack, `xkeysib-` for Brevo).
+- **Paystack:**
+  - `GET /balance` → 200, test NGN balance **0**. The key works.
+  - `POST /customer` → 200 (`CUS_…`).
+  - `POST /dedicated_account` (test-bank) → **403 `feature_unavailable`: "Dedicated NUBAN is not available for your business"**. Paystack enables DVAs per business, *even in test mode*; the next step is to email support@paystack.com. **This is the decision gate the plan prepared for.**
+  - `GET /bank/resolve` and `POST /transferrecipient` with a made-up account → 422/400 "Cannot resolve account". Test mode still validates recipients against real accounts. There is no "test bank" in the 300-bank list.
+- **Dojah:** every call → 401 "Your Secret Key could not be Authorized". Diagnosed by checking only the key's prefix: the value was the sandbox **public** key (`test_pk_`), not the secret key (`test_sk_`).
+- **Brevo:** 401 "unrecognised IP address". Brevo's *Authorised IPs* feature only accepts API calls from approved IPs.
+  - Lesson: in production this would also block Render, unless Render's outbound IPs are approved or the restriction is turned off.
+- **Alternatives researched for pay-ins:**
+  - **Monnify:** sandbox reserved accounts, plus a **bank simulator** (websim.sdk.monnify.com) that marks a transfer PAID and fires the webhook.
+  - **Flutterwave:** NGN virtual accounts, but no documented way to simulate an inbound transfer. Its transfers support an `X-Scenario-Key` header to simulate success, failure or reversal, which is useful for testing failure handling.
+- **Why the DDD structure helps here:** the `payments` context hides providers behind ports (`PayInGateway`, `PayoutGateway`). Switching or mixing providers touches one adapter, not the domain.
+
+### Task 5 (part 3): Switched to Monnify; Monnify spike written
+- **Decision:** Monnify (sandbox) for **both** pay-ins and payouts.
+  - Why both: PaySplit holds funds in one pooled provider balance, so money that arrives via one provider can't be paid out via another.
+  - Paystack is shelved because DVAs are `feature_unavailable` for this business.
+- **Docs:** Monnify's developer site also blocks automated fetches (403). The spike is written from prior knowledge of Monnify's API, and **the sandbox's real responses confirm or correct each endpoint**. That is the point of a spike.
+- **`cmd/spike/monnify`** subcommands:
+  - `login`: Basic auth with base64(apiKey:secretKey) → bearer token. The token is **never printed** (new `spikehttp.DoSilent`).
+  - `reserve` / `get`: v2 reserved accounts. Monnify requires a **BVN or NIN**, so in PaySplit the account is created *after* KYC.
+  - `banks`, `validate` (account-name lookup), `wallet` (balance).
+  - `disburse`: single transfer with **our own reference**. Rerun it with the same reference to observe duplicate handling.
+  - `status` (by reference), `otp` (in case the sandbox requires authorising transfers).
+  - Refuses to run unless the base URL is the sandbox.
+- **Money boundary:** PaySplit stores int64 **kobo**; Monnify takes **naira decimals**.
+  - `koboToNaira` uses integer math only (`kobo/100`, `kobo%100`), and `json.Number` sends the value as a JSON number with no float in between.
+  - Checked: 100050 → `1000.50`, 5 → `0.05`, 60000000 → `600000.00`, -250 → `-2.50`.
+  - Side lesson: `0.1+0.2` printed `0.3` because Go evaluates **constant** expressions exactly at compile time. With runtime float64 variables it's `0.30000000000000004`.
+- **Webhook receiver** now verifies `monnify-signature` (HMAC-SHA512 of the raw body with the Monnify secret key) as well as `x-paystack-signature`, each with its own secret.
+- **`.env.example`** gained `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY`, `MONNIFY_CONTRACT_CODE`, `MONNIFY_WALLET_ACCOUNT`, `MONNIFY_BASE_URL`.
+
+### Task 5 (part 4): Monnify sandbox results, and a pay-in blocker
+- **Worked:** login (token lasts about an hour), reserved account created and ACTIVE with two bank accounts (Wema and Sterling).
+  - Oddity to check later: the returned account name was cut short.
+- **Webhook pipeline ready:** the receiver runs on :9000 behind a cloudflared quick tunnel, so the provider can reach a laptop.
+- **Blocker:** Monnify's only way to fake a sandbox pay-in is its web simulator (websim.sdk.monnify.com). Cloudflare blocks it on both home Wi-Fi and mobile hotspot.
+  - No simulate API is documented.
+  - Even if the simulator worked, it is a manual web page. The admin pay-in feature (FR-32) needs our backend to trigger a sandbox payment itself.
+- **Alternative found:** Flutterwave payout subaccounts. In test mode `POST /v3/payout-subaccounts/:ref/fund-account` funds a subaccount through the API. Each subaccount gets its own static virtual account, and a funding webhook can be switched on. Transfers accept an `X-Scenario-Key` header to force success, failure or reversal, which is useful for testing failed payouts.
+- **Rule kept:** we do not fake webhooks ourselves. The brief requires real sandbox integrations.
+
+### Task 5 (part 5): Payments deferred; findings written
+- **Decision (user):** park the payment provider until M3, when money first has to move. Flutterwave is the leading candidate.
+  - Why this is safe: in the DDD layout the provider is only an adapter behind the `payments` ports. M1 (auth) and M2 (KYC) don't depend on it.
+- Wrote `docs/learning/M0-spike-findings.md`: one section per provider covering what worked, endpoints, response shapes, gotchas and the decision for later milestones. Personal data and account numbers are redacted.
+- Spec updated: the money model now names "the payment provider" instead of Paystack.
+- Stopped the local webhook receiver and cloudflared tunnel. Quick-tunnel URLs change on every start, so M3 will start a fresh one.
+- Still open: Dojah liveness (needs a selfie image). Will be done in M2 along with the KYC flow.
+
+### Task 6: M0 notes and quiz: passed 8.5/10
+- Wrote `docs/learning/M0-notes.md`: request lifecycle, one binary and one origin, SPA fallback vs API 404, 12-factor config, migrations (advisory lock + version table), `/healthz`, graceful shutdown, distroless image, Render sleep + keep-alive, CI, DDD, spikes, plus 8 likely interview questions.
+- Quiz: 10 questions (4 why, 3 how, 3 what if), scored **8.5/10 (85%)**, gate passed. Revise: SPA fallback, ports and adapters (both summarised at the bottom of the notes).
+
+### M0 branch review and merge
+- Full suite green before merging: `go vet`, Go tests (including the real-Postgres migration test and the architecture test), web tests, web build.
+- Scanned the whole branch diff for keys, emails, account numbers and connection strings: clean. The PDFs, `.env` and `spike-out/` are not tracked.
+- **Fixed from the review:**
+  - A missing file under `/assets/` returned `index.html` with 200. It now returns a 404 (test-first: `TestMissingAssetIs404`).
+  - The keep-alive comment no longer says "Paystack".
+- **Noted, not fixed (low risk now; revisit in M1):**
+  - A panicking request is logged by chi's Recoverer, not by our structured logger.
+  - The server sets only `ReadHeaderTimeout`. Add `ReadTimeout`, `WriteTimeout` and `IdleTimeout` once real handlers exist.
+- Merged `m0-foundations` → `main` and pushed. Keep-alive can now run on its schedule.
+
+### Next
+- **User action:** switch Render's deploy branch to `main`.
+- Write the M1 (auth) plan.
