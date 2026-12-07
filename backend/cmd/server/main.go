@@ -66,7 +66,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	identityHTTP := identityhttp.NewHandler(identity, identityhttp.CookieConfigFor(cfg.IsProduction()), logger)
+	identityHTTP := identityhttp.NewHandler(identity, identityhttp.CookieConfigFor(cfg.IsProduction()), logger, cfg.TrustedProxyHops)
 
 	// Email: Brevo when configured (config.Load guarantees it in production),
 	// otherwise the development log mailer.
@@ -90,10 +90,11 @@ func run(logger *slog.Logger) error {
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: httpserver.NewRouter(httpserver.Deps{
-			DB:     pool,
-			Static: webui.Dist(),
-			Logger: logger,
-			Mount:  func(api chi.Router) { identityHTTP.Mount(api) },
+			DB:         pool,
+			Static:     webui.Dist(),
+			Logger:     logger,
+			Mount:      func(api chi.Router) { identityHTTP.Mount(api) },
+			Production: cfg.IsProduction(),
 		}),
 		// Without this, a client that sends headers very slowly can hold a
 		// connection open forever (the "Slowloris" attack).

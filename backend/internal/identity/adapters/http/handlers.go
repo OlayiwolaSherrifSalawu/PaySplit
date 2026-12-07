@@ -15,13 +15,14 @@ import (
 )
 
 type Handler struct {
-	svc    *app.Service
-	cookie CookieConfig
-	log    *slog.Logger
+	svc       *app.Service
+	cookie    CookieConfig
+	log       *slog.Logger
+	proxyHops int // trusted proxies in front of us (see clientIP)
 }
 
-func NewHandler(svc *app.Service, cookie CookieConfig, log *slog.Logger) *Handler {
-	return &Handler{svc: svc, cookie: cookie, log: log}
+func NewHandler(svc *app.Service, cookie CookieConfig, log *slog.Logger, proxyHops int) *Handler {
+	return &Handler{svc: svc, cookie: cookie, log: log, proxyHops: proxyHops}
 }
 
 // Mount registers the session middleware and the identity routes on /api.
@@ -82,7 +83,7 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := h.svc.Register(r.Context(), app.RegisterInput{FirstName: in.FirstName, LastName: in.LastName,
-		Email: in.Email, Password: in.Password, ConfirmPassword: in.ConfirmPassword}, requestMeta(r))
+		Email: in.Email, Password: in.Password, ConfirmPassword: in.ConfirmPassword}, h.requestMeta(r))
 	if err != nil {
 		h.writeErr(w, r, err)
 		return
@@ -97,7 +98,7 @@ func (h *Handler) verifyEmail(w http.ResponseWriter, r *http.Request) {
 	if !httpserver.DecodeJSON(w, r, &in) {
 		return
 	}
-	if err := h.svc.VerifyEmail(r.Context(), in.Token, requestMeta(r)); err != nil {
+	if err := h.svc.VerifyEmail(r.Context(), in.Token, h.requestMeta(r)); err != nil {
 		h.writeErr(w, r, err)
 		return
 	}
@@ -111,7 +112,7 @@ func (h *Handler) resendVerification(w http.ResponseWriter, r *http.Request) {
 	if !httpserver.DecodeJSON(w, r, &in) {
 		return
 	}
-	if err := h.svc.ResendVerification(r.Context(), in.Email, requestMeta(r)); err != nil {
+	if err := h.svc.ResendVerification(r.Context(), in.Email, h.requestMeta(r)); err != nil {
 		h.writeErr(w, r, err)
 		return
 	}
@@ -127,7 +128,7 @@ func (h *Handler) login(role domain.Role) http.HandlerFunc {
 		if !httpserver.DecodeJSON(w, r, &in) {
 			return
 		}
-		raw, sess, user, err := h.svc.Login(r.Context(), in.Email, in.Password, role, requestMeta(r))
+		raw, sess, user, err := h.svc.Login(r.Context(), in.Email, in.Password, role, h.requestMeta(r))
 		if err != nil {
 			h.writeErr(w, r, err)
 			return
@@ -139,7 +140,7 @@ func (h *Handler) login(role domain.Role) http.HandlerFunc {
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
-	if err := h.svc.Logout(r.Context(), p.Session.ID, p.User, requestMeta(r)); err != nil {
+	if err := h.svc.Logout(r.Context(), p.Session.ID, p.User, h.requestMeta(r)); err != nil {
 		h.writeErr(w, r, err)
 		return
 	}
@@ -159,7 +160,7 @@ func (h *Handler) forgotPassword(w http.ResponseWriter, r *http.Request) {
 	if !httpserver.DecodeJSON(w, r, &in) {
 		return
 	}
-	if err := h.svc.ForgotPassword(r.Context(), in.Email, requestMeta(r)); err != nil {
+	if err := h.svc.ForgotPassword(r.Context(), in.Email, h.requestMeta(r)); err != nil {
 		h.writeErr(w, r, err)
 		return
 	}
@@ -175,7 +176,7 @@ func (h *Handler) resetPassword(w http.ResponseWriter, r *http.Request) {
 	if !httpserver.DecodeJSON(w, r, &in) {
 		return
 	}
-	if err := h.svc.ResetPassword(r.Context(), in.Token, in.Password, in.ConfirmPassword, requestMeta(r)); err != nil {
+	if err := h.svc.ResetPassword(r.Context(), in.Token, in.Password, in.ConfirmPassword, h.requestMeta(r)); err != nil {
 		h.writeErr(w, r, err)
 		return
 	}

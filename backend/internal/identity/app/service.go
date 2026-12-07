@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -29,8 +30,38 @@ type window struct {
 	limit  int
 }
 
-// emailWindows limits actions that send email: 1 per minute, 5 per hour.
-var emailWindows = []window{{time.Minute, 1}, {time.Hour, 5}}
+// personWindows limit one person (an email from one IP) on actions that
+// send email: 1 per minute, 5 per hour.
+var personWindows = []window{{time.Minute, 1}, {time.Hour, 5}}
+
+// inboxWindows cap how many of those requests one address gets from
+// everyone combined: 10 per hour.
+var inboxWindows = []window{{time.Hour, 10}}
+
+// throttle applies both limits to an action that emails `email`:
+//
+//   - Per person (email + client IP): over the limit is a RateLimitedError,
+//     honest feedback to whoever is clicking "resend" twice.
+//   - Per inbox (email alone): over the limit the request still succeeds,
+//     but send is false and no email goes out. A flood from many IPs can
+//     neither bomb the inbox nor lock the real owner out with 429s.
+//
+// Before this split, the only key was the email, so anyone could spam
+// sign-up with someone else's address and block that person for an hour.
+func (s *Service) throttle(ctx context.Context, tx Tx, action, email, ip string) (send bool, err error) {
+	if err := s.allow(ctx, tx, action, email+"|"+ip, personWindows); err != nil {
+		return false, err
+	}
+	var rl RateLimitedError
+	switch err := s.allow(ctx, tx, action+":inbox", email, inboxWindows); {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &rl):
+		return false, nil
+	default:
+		return false, err
+	}
+}
 
 // allow enforces rate limits for (action, key) and records the event when
 // allowed. Blocked attempts are not recorded, so waiting always helps.

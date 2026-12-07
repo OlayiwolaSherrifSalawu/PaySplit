@@ -80,3 +80,21 @@ func TestLoadProductionRequiresBrevoAndBaseURL(t *testing.T) {
 		t.Fatalf("cfg = %+v, %v (trailing slash should be trimmed)", cfg, err)
 	}
 }
+
+// TRUSTED_PROXY_HOPS says how many proxies in front of us append to
+// X-Forwarded-For. 0 (default) means "trust none, use the TCP peer".
+func TestLoadTrustedProxyHops(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x"}))
+	if err != nil || cfg.TrustedProxyHops != 0 {
+		t.Fatalf("default hops = %d, %v; want 0", cfg.TrustedProxyHops, err)
+	}
+	cfg, err = Load(env(map[string]string{"DATABASE_URL": "x", "TRUSTED_PROXY_HOPS": "2"}))
+	if err != nil || cfg.TrustedProxyHops != 2 {
+		t.Fatalf("hops = %d, %v; want 2", cfg.TrustedProxyHops, err)
+	}
+	for _, bad := range []string{"-1", "abc", "11"} {
+		if _, err := Load(env(map[string]string{"DATABASE_URL": "x", "TRUSTED_PROXY_HOPS": bad})); err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXY_HOPS") {
+			t.Errorf("TRUSTED_PROXY_HOPS=%q err = %v, want error naming it", bad, err)
+		}
+	}
+}

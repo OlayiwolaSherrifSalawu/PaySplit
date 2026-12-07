@@ -30,6 +30,8 @@ type Deps struct {
 	Logger *slog.Logger
 	// Mount registers the bounded contexts' JSON routes under /api.
 	Mount func(api chi.Router)
+	// Production turns on HTTPS-only headers (HSTS).
+	Production bool
 }
 
 // NewRouter builds the HTTP handler for the whole application.
@@ -38,7 +40,7 @@ func NewRouter(d Deps) http.Handler {
 	r.Use(middleware.RequestID)    // tag each request so log lines can be correlated
 	r.Use(requestLogger(d.Logger)) // outside the recoverer, so panics are logged as 500s too
 	r.Use(recoverer(d.Logger))     // a panic in one handler becomes a 500, not a crashed server
-	r.Use(securityHeaders)
+	r.Use(securityHeaders(d.Production))
 
 	r.Get("/healthz", healthz(d.DB))
 

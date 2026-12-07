@@ -42,7 +42,7 @@ type Tx interface {
 	MarkEmailVerified(ctx context.Context, id uuid.UUID, at time.Time) error
 	SetPassword(ctx context.Context, id uuid.UUID, phc string, at time.Time) error
 
-	CreateEmailToken(ctx context.Context, userID uuid.UUID, purpose domain.TokenPurpose, hash []byte, expiresAt time.Time) error
+	CreateEmailToken(ctx context.Context, userID uuid.UUID, purpose domain.TokenPurpose, hash []byte, createdAt, expiresAt time.Time) error
 	// ConsumeEmailToken atomically marks an unexpired, unused token as used
 	// and returns its user, or ErrNotFound.
 	ConsumeEmailToken(ctx context.Context, hash []byte, purpose domain.TokenPurpose, now time.Time) (uuid.UUID, error)

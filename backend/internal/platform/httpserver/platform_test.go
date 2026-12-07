@@ -26,6 +26,27 @@ func TestSecurityHeaders(t *testing.T) {
 				t.Errorf("%s: %s = %q, want %q", path, k, got, want)
 			}
 		}
+		csp := rec.Header().Get("Content-Security-Policy")
+		for _, d := range []string{"default-src 'self'", "script-src 'self'", "object-src 'none'", "frame-ancestors 'none'"} {
+			if !strings.Contains(csp, d) {
+				t.Errorf("%s: CSP %q lacks %q", path, csp, d)
+			}
+		}
+		if hsts := rec.Header().Get("Strict-Transport-Security"); hsts != "" {
+			t.Errorf("%s: HSTS %q sent outside production", path, hsts)
+		}
+	}
+}
+
+// HSTS tells browsers "only ever use HTTPS here". It's production-only:
+// local development runs on plain http://localhost.
+func TestHSTSInProduction(t *testing.T) {
+	h := NewRouter(Deps{
+		DB: fakePinger{}, Static: fstest.MapFS{"index.html": {Data: []byte("<html></html>")}},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Production: true,
+	})
+	if got := get(t, h, "/").Header().Get("Strict-Transport-Security"); got != "max-age=31536000; includeSubDomains" {
+		t.Fatalf("HSTS = %q", got)
 	}
 }
 

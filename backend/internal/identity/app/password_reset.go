@@ -16,7 +16,8 @@ func (s *Service) ForgotPassword(ctx context.Context, rawEmail string, meta Requ
 	}
 	now := s.Now()
 	return s.Store.InTx(ctx, func(tx Tx) error {
-		if err := s.allow(ctx, tx, "forgot_password", email, emailWindows); err != nil {
+		send, err := s.throttle(ctx, tx, "forgot_password", email, meta.IP)
+		if err != nil || !send {
 			return err
 		}
 		user, _, err := tx.UserByEmail(ctx, email)
@@ -31,7 +32,7 @@ func (s *Service) ForgotPassword(ctx context.Context, rawEmail string, meta Requ
 			return err
 		}
 		purpose := domain.PurposeResetPassword
-		if err := tx.CreateEmailToken(ctx, user.ID, purpose, hash, now.Add(purpose.TTL())); err != nil {
+		if err := tx.CreateEmailToken(ctx, user.ID, purpose, hash, now, now.Add(purpose.TTL())); err != nil {
 			return err
 		}
 		page := "/reset-password"

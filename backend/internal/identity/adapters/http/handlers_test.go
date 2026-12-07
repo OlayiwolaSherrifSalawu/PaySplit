@@ -40,7 +40,7 @@ func newAPI(t *testing.T, production bool) *testAPI {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ih := identityhttp.NewHandler(svc, identityhttp.CookieConfigFor(production), logger)
+	ih := identityhttp.NewHandler(svc, identityhttp.CookieConfigFor(production), logger, 0)
 	h := httpserver.NewRouter(httpserver.Deps{
 		DB: pool, Static: fstest.MapFS{"index.html": {Data: []byte("<html></html>")}}, Logger: logger,
 		Mount: func(api chi.Router) { ih.Mount(api) },

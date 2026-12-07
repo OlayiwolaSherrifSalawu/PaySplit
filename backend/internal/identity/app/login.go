@@ -47,7 +47,7 @@ func (s *Service) Login(ctx context.Context, rawEmail, password string, want dom
 		return "", Session{}, domain.User{}, err
 	}
 	if !found || !ok || user.Role != want {
-		return "", Session{}, domain.User{}, s.recordFailedLogin(ctx, email, meta, now)
+		return "", Session{}, domain.User{}, s.recordFailedLogin(ctx, email, want, meta, now)
 	}
 	if want == domain.RoleCustomer && !user.EmailVerified() {
 		return "", Session{}, domain.User{}, ErrEmailNotVerified
@@ -82,13 +82,15 @@ func (s *Service) Login(ctx context.Context, rawEmail, password string, want dom
 
 // recordFailedLogin counts the failure toward the lockout and audits it,
 // then returns the one generic error every failure gets.
-func (s *Service) recordFailedLogin(ctx context.Context, email string, meta RequestMeta, now time.Time) error {
+// door is the login page used (customer or admin), so the audit log shows
+// attempts on the admin page separately.
+func (s *Service) recordFailedLogin(ctx context.Context, email string, door domain.Role, meta RequestMeta, now time.Time) error {
 	err := s.Store.InTx(ctx, func(tx Tx) error {
 		if err := tx.RecordRateEvent(ctx, "login_failed", email, now); err != nil {
 			return err
 		}
 		return tx.Audit(ctx, AuditEvent{Action: "auth.login_failed", Meta: meta, At: now,
-			Metadata: map[string]any{"email": email}})
+			Metadata: map[string]any{"email": email, "door": string(door)}})
 	})
 	if err != nil {
 		return err

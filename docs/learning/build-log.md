@@ -394,7 +394,28 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - An attacker can delay a victim's signup by a minute by spamming register for their email.
   - The `X-Forwarded-For` first entry is client-influenced (audit only).
 
+### Deferred minors fixed (user asked)
+All six minors from the branch review are fixed, test-first. Each new test failed first, then passed.
+- **CSP + HSTS** (`httpserver/security.go`):
+  - A Content-Security-Policy allows scripts, styles, fonts, images and API calls only from our own origin. If an attacker slipped a `<script>` into a page, the browser would refuse to run it.
+  - Checked: the Vite build has no inline scripts or styles and no `eval`, so the policy doesn't break our own app.
+  - HSTS ("HTTPS only, for a year") is sent only when `Production` is on, because local development is plain http.
+- **Which login page:** failed logins now audit `door: customer|admin`.
+- **Admin "already registered" email** links to `/admin/login` and `/admin/forgot-password`.
+- **Token clock:** `CreateEmailToken` takes `createdAt` from the service clock, not `time.Now()`. Every timestamp now comes from the one injected clock.
+- **Sign-up spam vs. the real owner:** the old limit was keyed only on the email, so anyone could spam someone else's address and block them for up to an hour. Now there are two levels (`Service.throttle`):
+  - **Per person** (email + client IP): 1/min, 5/h. Over the limit you get a 429, which is honest feedback for whoever is clicking.
+  - **Per inbox** (email alone): 10/h. Over the limit the request still succeeds (202), but no email goes out. A flood from many IPs can neither bomb the inbox nor lock the owner out. The audit row notes `emailSuppressed`.
+  - This applies to register, resend-verification and forgot-password.
+  - The login lockout stays keyed on email alone, on purpose. Stopping password guessing matters more than availability, and an attacker who locks someone out achieves nothing except a delay.
+- **Client IP** (`identityhttp.clientIP`):
+  - Each proxy *appends* to `X-Forwarded-For`, so only the right-hand entries are trustworthy. With `TRUSTED_PROXY_HOPS = N`, the client is the entry N places from the right.
+  - With 0 (the default), the header is ignored and the TCP peer is used. A missing, short or garbled header also falls back to the TCP peer.
+  - Render's proxy chain isn't clearly documented, so the value is measured live in Task 11 rather than guessed.
+  - Until then the per-person key falls back to "email + proxy IP", which behaves exactly like before. That's no worse than before.
+- **Remaining known limit:** there's no per-IP cap across *different* emails, so one IP can still trigger many verification emails to many addresses. Brevo's 300/day quota bounds it. To add once the IP is trustworthy.
+
 ### Next
 - **User:** set Render env vars `APP_BASE_URL`, `BREVO_API_KEY`, `MAIL_FROM`, *before* merging (production refuses to start without them).
-- Then Task 11: push `m1-auth`, PR, merge → deploy; create the admin on Neon (`make admin`); live smoke test.
+- Then Task 11: push `m1-auth`, PR, merge → deploy; create the admin on Neon (`make admin`); live smoke test; measure `TRUSTED_PROXY_HOPS` (spoof the header, see which entry the audit log records).
 - Then Task 12: M1 notes and quiz.

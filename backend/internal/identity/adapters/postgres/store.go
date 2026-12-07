@@ -128,9 +128,9 @@ func (t *tx) SetPassword(ctx context.Context, id uuid.UUID, phc string, at time.
 	return t.q.UpdatePasswordHash(ctx, sqlcdb.UpdatePasswordHashParams{ID: id, PasswordHash: phc, UpdatedAt: at})
 }
 
-func (t *tx) CreateEmailToken(ctx context.Context, userID uuid.UUID, purpose domain.TokenPurpose, hash []byte, expiresAt time.Time) error {
+func (t *tx) CreateEmailToken(ctx context.Context, userID uuid.UUID, purpose domain.TokenPurpose, hash []byte, createdAt, expiresAt time.Time) error {
 	return t.q.CreateEmailToken(ctx, sqlcdb.CreateEmailTokenParams{
-		UserID: userID, Purpose: string(purpose), TokenHash: hash, ExpiresAt: expiresAt, CreatedAt: time.Now(),
+		UserID: userID, Purpose: string(purpose), TokenHash: hash, ExpiresAt: expiresAt, CreatedAt: createdAt,
 	})
 }
 

@@ -81,20 +81,45 @@ func RequireRole(role domain.Role) func(http.Handler) http.Handler {
 	}
 }
 
-// requestMeta extracts who-and-where for the audit log. X-Forwarded-For is
-// set by Render's proxy; its first entry can be influenced by the client, so
-// it's recorded for auditing only and never used for security decisions.
-func requestMeta(r *http.Request) app.RequestMeta {
-	ip := ""
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		ip = strings.TrimSpace(strings.Split(xff, ",")[0])
-	}
-	if ip == "" {
-		ip, _, _ = net.SplitHostPort(r.RemoteAddr)
-	}
+// requestMeta extracts who-and-where for the audit log and rate limits.
+func (h *Handler) requestMeta(r *http.Request) app.RequestMeta {
+	ip := clientIP(r, h.proxyHops)
 	ua := r.UserAgent()
 	if len(ua) > 300 {
 		ua = ua[:300]
 	}
 	return app.RequestMeta{IP: ip, UserAgent: ua}
+}
+
+// clientIP returns the caller's IP address.
+//
+// Each proxy in front of us appends the address it received the request
+// from to X-Forwarded-For. Anything to the left of those entries was
+// written by the client and can be faked. So with `hops` trusted proxies,
+// the client is the entry `hops` places from the right. With hops = 0 (no
+// trusted proxy), the header is ignored and the TCP peer is used.
+// If the header is missing, too short or garbled, fall back to the TCP peer
+// rather than trust anything the client wrote.
+func clientIP(r *http.Request, hops int) string {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		peer = r.RemoteAddr
+	}
+	if hops <= 0 {
+		return peer
+	}
+	var entries []string
+	for _, line := range r.Header.Values("X-Forwarded-For") {
+		for _, e := range strings.Split(line, ",") {
+			entries = append(entries, strings.TrimSpace(e))
+		}
+	}
+	if len(entries) < hops {
+		return peer
+	}
+	ip := net.ParseIP(entries[len(entries)-hops])
+	if ip == nil {
+		return peer
+	}
+	return ip.String()
 }

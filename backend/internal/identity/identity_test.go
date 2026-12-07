@@ -262,7 +262,7 @@ func TestTokenPurposeIsolation(t *testing.T) {
 	u, _, _ := e.store.UserByEmail(ctx, email)
 
 	raw, hash, _ := domain.NewToken()
-	if err := e.store.CreateEmailToken(ctx, u.ID, domain.PurposeResetPassword, hash, e.clock.Now().Add(time.Hour)); err != nil {
+	if err := e.store.CreateEmailToken(ctx, u.ID, domain.PurposeResetPassword, hash, e.clock.Now(), e.clock.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.svc.VerifyEmail(ctx, raw, meta); !errors.Is(err, app.ErrInvalidOrExpiredToken) {

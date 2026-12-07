@@ -17,3 +17,5 @@ services:
         sync: false # secret: set in the Render dashboard
       - key: MAIL_FROM
         sync: false # verified Brevo sender
+      - key: TRUSTED_PROXY_HOPS
+        sync: false # proxies appending X-Forwarded-For; measured live (unset = 0)
