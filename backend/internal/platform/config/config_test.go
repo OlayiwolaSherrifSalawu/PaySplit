@@ -46,3 +46,37 @@ func TestLoadMissingDatabaseURL(t *testing.T) {
 		t.Errorf("error %q leaks an environment value", err)
 	}
 }
+
+func TestLoadDevelopmentDefaults(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AppBaseURL != "http://localhost:5173" || cfg.IsProduction() {
+		t.Fatalf("AppBaseURL = %q, IsProduction = %v", cfg.AppBaseURL, cfg.IsProduction())
+	}
+}
+
+func TestLoadProductionRequiresBrevoAndBaseURL(t *testing.T) {
+	const secretish = "postgres://user:hunter2@db/x"
+	_, err := Load(env(map[string]string{"DATABASE_URL": secretish, "APP_ENV": "production"}))
+	if err == nil {
+		t.Fatal("production without Brevo/base URL must fail to start")
+	}
+	for _, name := range []string{"APP_BASE_URL", "BREVO_API_KEY", "MAIL_FROM"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error %q should name %s", err, name)
+		}
+	}
+	if strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("error leaks a value: %q", err)
+	}
+
+	cfg, err := Load(env(map[string]string{
+		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://paysplit.example/",
+		"BREVO_API_KEY": "k", "MAIL_FROM": "noreply@paysplit.example",
+	}))
+	if err != nil || !cfg.IsProduction() || cfg.AppBaseURL != "https://paysplit.example" {
+		t.Fatalf("cfg = %+v, %v (trailing slash should be trimmed)", cfg, err)
+	}
+}

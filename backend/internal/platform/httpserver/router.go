@@ -4,7 +4,6 @@ package httpserver
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -29,14 +28,17 @@ type Deps struct {
 	DB     Pinger
 	Static fs.FS // the built React app (index.html + assets/)
 	Logger *slog.Logger
+	// Mount registers the bounded contexts' JSON routes under /api.
+	Mount func(api chi.Router)
 }
 
 // NewRouter builds the HTTP handler for the whole application.
 func NewRouter(d Deps) http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID) // tag each request so log lines can be correlated
-	r.Use(middleware.Recoverer) // a panic in one handler becomes a 500, not a crashed server
-	r.Use(requestLogger(d.Logger))
+	r.Use(middleware.RequestID)    // tag each request so log lines can be correlated
+	r.Use(requestLogger(d.Logger)) // outside the recoverer, so panics are logged as 500s too
+	r.Use(recoverer(d.Logger))     // a panic in one handler becomes a 500, not a crashed server
+	r.Use(securityHeaders)
 
 	r.Get("/healthz", healthz(d.DB))
 
@@ -44,14 +46,17 @@ func NewRouter(d Deps) http.Handler {
 	// an unknown API path would fall through to index.html and the frontend
 	// would try to parse HTML as JSON.
 	r.Route("/api", func(api chi.Router) {
+		if d.Mount != nil {
+			d.Mount(api)
+		}
 		api.NotFound(func(w http.ResponseWriter, _ *http.Request) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+			WriteError(w, http.StatusNotFound, "not_found", "No such API endpoint.", nil)
 		})
 	})
 
 	// Any other path belongs to the React app.
 	r.NotFound(spaHandler(d.Static))
-	return r
+	return crossOriginProtection(r)
 }
 
 func healthz(db Pinger) http.HandlerFunc {
@@ -61,10 +66,10 @@ func healthz(db Pinger) http.HandlerFunc {
 		defer cancel()
 
 		if err := db.Ping(ctx); err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, healthBody{Status: "degraded", DB: "error"})
+			WriteJSON(w, http.StatusServiceUnavailable, healthBody{Status: "degraded", DB: "error"})
 			return
 		}
-		writeJSON(w, http.StatusOK, healthBody{Status: "ok", DB: "ok"})
+		WriteJSON(w, http.StatusOK, healthBody{Status: "ok", DB: "ok"})
 	}
 }
 
@@ -110,12 +115,6 @@ func spaHandler(static fs.FS) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(index)
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }
 
 // requestLogger logs one structured line per request after it finishes.
