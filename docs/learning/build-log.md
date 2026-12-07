@@ -148,6 +148,21 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - The spike always replies 200 because it only observes. The product endpoint (M3) will reject invalid signatures with 401.
   - First attempt got no response because the requests were sent before the receiver finished starting. It worked once resent.
 
+### Task 5 (part 2): First sandbox runs: two blockers found
+- **`.env` checks:** a script confirms each key is set and has the right prefix without ever printing values (`sk_test_` for Paystack, `xkeysib-` for Brevo).
+- **Paystack:**
+  - `GET /balance` → 200, test NGN balance **0**. The key works.
+  - `POST /customer` → 200 (`CUS_…`).
+  - `POST /dedicated_account` (test-bank) → **403 `feature_unavailable`: "Dedicated NUBAN is not available for your business"**. Paystack enables DVAs per business, *even in test mode*; the next step is to email support@paystack.com. **This is the decision gate the plan prepared for.**
+  - `GET /bank/resolve` and `POST /transferrecipient` with a made-up account → 422/400 "Cannot resolve account". Test mode still validates recipients against real accounts. There is no "test bank" in the 300-bank list.
+- **Dojah:** every call → 401 "Your Secret Key could not be Authorized". Diagnosed by checking only the key's prefix: the value was the sandbox **public** key (`test_pk_`), not the secret key (`test_sk_`).
+- **Brevo:** 401 "unrecognised IP address". Brevo's *Authorised IPs* feature only accepts API calls from approved IPs.
+  - Lesson: in production this would also block Render, unless Render's outbound IPs are approved or the restriction is turned off.
+- **Alternatives researched for pay-ins:**
+  - **Monnify:** sandbox reserved accounts, plus a **bank simulator** (websim.sdk.monnify.com) that marks a transfer PAID and fires the webhook.
+  - **Flutterwave:** NGN virtual accounts, but no documented way to simulate an inbound transfer. Its transfers support an `X-Scenario-Key` header to simulate success, failure or reversal, which is useful for testing failure handling.
+- **Why the DDD structure helps here:** the `payments` context hides providers behind ports (`PayInGateway`, `PayoutGateway`). Switching or mixing providers touches one adapter, not the domain.
+
 ### Next
 - Task 5: sandbox spikes (Paystack DVA + simulated pay-in, Dojah BVN/NIN + liveness, Brevo email).
 - Task 6: M0 notes and quiz.
