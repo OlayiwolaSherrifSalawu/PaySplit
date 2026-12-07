@@ -293,5 +293,25 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - Errors report Brevo's status and code, and a test proves they **never contain the API key**.
 - **`adapters/logmail`:** a development-only mailer that prints emails. Production will refuse to start without Brevo config (Task 9).
 
+### Task 6: Register, verify email, resend (`feat(identity)`)
+- **`identity/app` ports:**
+  - `Store` = `Tx` + `InTx(ctx, fn)`, so a use case can run several writes as one transaction without knowing it's Postgres.
+  - `PasswordHasher`.
+  - The architecture test still passes: `app` imports no pgx.
+- **`Register`:**
+  1. Validate every field at once (one `ValidationError` with all messages).
+  2. Hash the password **outside** the transaction. It's the slow part, and it runs even for duplicates so timing doesn't leak.
+  3. One transaction: rate check → `CreateUser` (`ON CONFLICT DO NOTHING`) → new user gets a token + `verify_email` job; existing user gets an `already_registered` job → audit.
+  4. Returns nil in both cases.
+- **`VerifyEmail`:** atomic consume of the token (purpose-checked, unexpired, unused) → mark verified → audit.
+- **`ResendVerification`:** rate limited for **every** email, existing or not, so a 429 can't reveal anything. It only sends if the user exists and isn't verified.
+- **Rate limiter `allow`:**
+  - 1 per minute and 5 per hour, counted in `rate_events`.
+  - Retry-after = oldest event in the window + window − now.
+  - Blocked attempts aren't recorded, so waiting always helps.
+- **`postgres.Store`:** maps sqlc rows ↔ domain types and `pgx.ErrNoRows` → `app.ErrNotFound`. Emails are enqueued with `jobs.Enqueue` on the **same transaction**.
+- **12 integration tests** against real Postgres with a controllable clock. The concurrency and rate tests ran 20× under `-race` and stayed stable.
+- **Ruling:** two simultaneous registrations of one email can't both be guaranteed to succeed, because the rate limit may turn one into a 429. The test asserts the real guarantee: never a DB error, never two users.
+
 ### Next
 - Execute the M1 plan, Task 0 (primer) first.
