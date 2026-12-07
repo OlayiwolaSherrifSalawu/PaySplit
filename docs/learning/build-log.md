@@ -200,6 +200,9 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
 - Stopped the local webhook receiver and cloudflared tunnel. Quick-tunnel URLs change on every start, so M3 will start a fresh one.
 - Still open: Dojah liveness (needs a selfie image). Will be done in M2 along with the KYC flow.
 
+### Task 6: M0 notes and quiz: passed 8.5/10
+- Wrote `docs/learning/M0-notes.md`: request lifecycle, one binary and one origin, SPA fallback vs API 404, 12-factor config, migrations (advisory lock + version table), `/healthz`, graceful shutdown, distroless image, Render sleep + keep-alive, CI, DDD, spikes, plus 8 likely interview questions.
+- Quiz: 10 questions (4 why, 3 how, 3 what if), scored **8.5/10 (85%)**, gate passed. Revise: SPA fallback, ports and adapters (both summarised at the bottom of the notes).
+
 ### Next
-- Task 6: M0 notes and quiz (≥80% to pass).
-- Then: merge `m0-foundations` → main, switch Render to main, write the M1 (auth) plan.
+- Merge `m0-foundations` → main, switch Render to main, write the M1 (auth) plan.
