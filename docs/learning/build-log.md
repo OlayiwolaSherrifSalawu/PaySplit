@@ -116,7 +116,17 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - Rebuilt the Docker image; the container serves `/healthz` (ok) and the PaySplit page.
 - **Also:** design doc architecture section rewritten. Eligibility now lives in `kyc/app` (`CheckEligibility`). CI actions bumped to versions that run on Node 24 (`checkout@v5`, `setup-go@v6`, `setup-node@v5`).
 
+### Task 4 (part 2b): Live on Render + Neon
+- **Live URL:** https://paysplit-5kze.onrender.com (Render free plan, Docker runtime, Frankfurt; Neon Postgres in Frankfurt).
+- **Verified with curl against production:**
+  - `/healthz` → 200 `{"status":"ok","db":"ok"}`. The server reached Neon and ran migrations on startup.
+  - `/api/nope` → 404 JSON `{"error":"not_found"}`.
+  - `/dashboard` → the React `index.html` (deep-link refresh works).
+  - `/` → `content-type: text/html`, `cache-control: no-cache`.
+- **Keep-alive:** set repo variable `APP_URL`.
+  - **Gotcha:** GitHub runs scheduled workflows **only from the default branch**, so `keepalive.yml` starts pinging once M0 is merged into `main`. Render then switches to tracking `main`.
+  - Not needed before then: Task 5's webhook spike uses a local tunnel, not Render.
+
 ### Next
-- Task 4 (part 2): push the branch, create Neon and Render, verify the live URL, set `APP_URL` for keep-alive.
 - Task 5: sandbox spikes (Paystack DVA + simulated pay-in, Dojah BVN/NIN + liveness, Brevo email).
 - Task 6: M0 notes and quiz.
