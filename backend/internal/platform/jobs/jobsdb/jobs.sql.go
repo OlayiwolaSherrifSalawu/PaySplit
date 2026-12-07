@@ -13,11 +13,16 @@ import (
 const claimJob = `-- name: ClaimJob :one
 SELECT id, kind, payload, attempts, max_attempts
 FROM jobs
-WHERE status = 'pending' AND run_at <= $1
+WHERE status = 'pending' AND run_at <= $1 AND kind = ANY($2::text[])
 ORDER BY run_at
 FOR UPDATE SKIP LOCKED
 LIMIT 1
 `
+
+type ClaimJobParams struct {
+	Now   time.Time
+	Kinds []string
+}
 
 type ClaimJobRow struct {
 	ID          int64
@@ -29,8 +34,10 @@ type ClaimJobRow struct {
 
 // FOR UPDATE locks the row for this transaction; SKIP LOCKED makes other
 // workers skip it instead of waiting, so no job runs twice at once.
-func (q *Queries) ClaimJob(ctx context.Context, now time.Time) (ClaimJobRow, error) {
-	row := q.db.QueryRow(ctx, claimJob, now)
+// A worker only claims kinds it has a handler for, so during a rolling
+// deploy an old instance never grabs a job only the new version can run.
+func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (ClaimJobRow, error) {
+	row := q.db.QueryRow(ctx, claimJob, arg.Now, arg.Kinds)
 	var i ClaimJobRow
 	err := row.Scan(
 		&i.ID,

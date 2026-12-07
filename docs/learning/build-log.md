@@ -270,5 +270,14 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - A wrong password returns `(false, nil)`; only a corrupt hash is an error.
 - **Bug caught test-first:** a stored hash with `t=0` or `p=0` made the argon2 library **panic**. Those are now rejected as malformed.
 
+### Task 4: Postgres job queue (`feat(jobs)`)
+- **`jobs.Enqueue(ctx, tx, kind, payload)`** takes the *caller's* transaction. Test: enqueue + rollback → no job. This is the transactional outbox.
+- **`Worker.RunOnce`:**
+  - Claims one due job with `FOR UPDATE SKIP LOCKED` and runs the handler **while holding the row lock**.
+  - Success → delete. Failure → retry with exponential backoff (2s, 4s, … capped at 1h), keeping `last_error`. After 8 attempts → `dead`.
+  - If the process dies mid-job, the transaction rolls back and the job is pending again, so delivery is **at-least-once**.
+- **Design change (ruling):** a worker only claims **kinds it has a handler for** (`kind = ANY($kinds)`). The plan said "kill unknown kinds", but during a rolling deploy an old instance would then kill jobs meant for the new version. It also stops parallel tests stealing each other's jobs.
+- **`TestClaimSkipsLocked`** proves two open transactions claim *different* jobs instead of the same one or waiting.
+
 ### Next
 - Execute the M1 plan, Task 0 (primer) first.
