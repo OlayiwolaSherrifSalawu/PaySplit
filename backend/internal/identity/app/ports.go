@@ -16,6 +16,9 @@ import (
 // ErrNotFound is returned by store lookups that match nothing.
 var ErrNotFound = errors.New("not found")
 
+// ErrEmailTaken is returned by CreateAdmin when the email already exists.
+var ErrEmailTaken = errors.New("email already registered")
+
 type PasswordHasher interface {
 	Hash(password string) (string, error)
 	Verify(phc, password string) (bool, error)
@@ -32,6 +35,8 @@ type Tx interface {
 	// CreateUser returns created=false (and the existing user) when the
 	// email is already registered. It never fails on a duplicate.
 	CreateUser(ctx context.Context, u NewUser) (user domain.User, created bool, err error)
+	// CreateAdmin inserts a verified admin, or returns ErrEmailTaken.
+	CreateAdmin(ctx context.Context, u NewUser) (domain.User, error)
 	UserByEmail(ctx context.Context, email string) (domain.User, string, error) // user, password PHC
 	UserByID(ctx context.Context, id uuid.UUID) (domain.User, error)
 	MarkEmailVerified(ctx context.Context, id uuid.UUID, at time.Time) error

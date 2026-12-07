@@ -1,7 +1,7 @@
 # Common commands. Run `make <target>` from the repo root.
 LOCAL_DB := postgres://paysplit:paysplit@localhost:5432/paysplit?sslmode=disable
 
-.PHONY: dev-db test web run docker sqlc
+.PHONY: dev-db test web run docker sqlc admin admin-local
 
 dev-db:            ## start local Postgres
 	docker compose up -d --wait db
@@ -21,6 +21,13 @@ docker:            ## build the production image
 
 sqlc:              ## regenerate type-safe Go from db/queries (version pinned; not a go.mod dependency)
 	cd backend && go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
+
+# Create an administrator (password is prompted, never a flag).
+# Example: make admin ARGS="create -email ops@example.com -first Ada -last Obi"
+admin:             ## uses DATABASE_URL from ./.env (e.g. Neon)
+	cd backend && set -a; [ -f ../.env ] && . ../.env; set +a; go run ./cmd/admin $(ARGS)
+admin-local:       ## uses the local docker Postgres
+	cd backend && DATABASE_URL='$(LOCAL_DB)' go run ./cmd/admin $(ARGS)
 
 # ---- Sandbox spikes (throwaway). They read secrets from ./.env ----
 # Example: make spike-paystack ARGS="balance"

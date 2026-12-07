@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/postgres/sqlcdb"
@@ -87,6 +88,20 @@ func (t *tx) CreateUser(ctx context.Context, u app.NewUser) (domain.User, bool, 
 		return domain.User{}, false, err
 	}
 	return toUser(row), true, nil
+}
+
+func (t *tx) CreateAdmin(ctx context.Context, u app.NewUser) (domain.User, error) {
+	row, err := t.q.CreateAdmin(ctx, sqlcdb.CreateAdminParams{
+		FirstName: u.FirstName, LastName: u.LastName, Email: u.Email, PasswordHash: u.PasswordHash, EmailVerifiedAt: &u.At,
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation on email
+		return domain.User{}, app.ErrEmailTaken
+	}
+	if err != nil {
+		return domain.User{}, err
+	}
+	return toUser(row), nil
 }
 
 func (t *tx) UserByEmail(ctx context.Context, email string) (domain.User, string, error) {

@@ -330,5 +330,21 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
   - an admin session dying after 30 min idle;
   - logout killing the token.
 
+### Task 8: Password reset and the admin tool (`feat(identity)`)
+- **`ForgotPassword`:**
+  - Rate limited (1/min, 5/h per email).
+  - Returns nil whether or not the account exists.
+  - Sends a one-hour, single-use link. Admins get a link to `/admin/reset-password`, inside the separate admin area.
+- **`ResetPassword`:**
+  - **Validates first**, so a typo doesn't burn the single-use token.
+  - One transaction: consume the token → set the password → **delete every session for the user** (a stolen session dies) → mark the email verified (they received the email) → queue the `password_changed` notice → audit.
+- **`CreateAdmin`:** validated, verified admin; a duplicate email → `ErrEmailTaken` (Postgres unique violation 23505, mapped in the adapter). There is **no HTTP route** for it.
+- **`cmd/admin create`:**
+  - Reads the password at a **hidden prompt, twice**, never as a flag, because flags end up in shell history and `ps`.
+  - Piped stdin is accepted for automation.
+  - `make admin` uses `.env` (Neon); `make admin-local` uses Docker Postgres.
+  - Smoke-tested: created, weak password rejected, duplicate rejected.
+- **10 new tests**, including the stolen-session revocation and "a validation error doesn't burn the token".
+
 ### Next
 - Execute the M1 plan, Task 0 (primer) first.
