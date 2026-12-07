@@ -1,4 +1,4 @@
-// Shape of GET /healthz — must match healthBody in backend/internal/httpapi/router.go.
+// Shape of GET /healthz — must match healthBody in backend/internal/platform/httpserver/router.go.
 export type Health = {
   status: 'ok' | 'degraded'
   db: 'ok' | 'error'

@@ -97,6 +97,25 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
 - **CI:** run 47808176413. Both jobs passed: `backend` (vet + tests, including the DB integration test against a Postgres service container) and `web` (Vitest + production build).
 - **Follow-up:** GitHub warns that `actions/checkout@v4`, `setup-go@v5` and `setup-node@v4` target the deprecated Node 20. Bump them in the next workflow change.
 
+### Restructure: lightweight domain-driven design
+- **Why:** Organise the code by **business area** (bounded context) rather than technical layer, so each money rule has an obvious home and can be tested in isolation. Doing it now was cheap: only 4 small packages existed.
+- **Contexts planned:** `identity`, `kyc`, `ledger`, `destinations`, `splitting`, `payments`, `notifications`. Each has `domain/` (pure rules), `app/` (use cases + interfaces it needs) and `adapters/` (Postgres, HTTP, Paystack/Dojah/Brevo).
+- **Dependency rule:** `adapters → app → domain`, pointing inward only. `domain/` never imports the database, HTTP or provider code.
+- **Moves (via `git mv`, so file history is kept):**
+  - `internal/config` → `internal/platform/config`
+  - `internal/database` → `internal/platform/database`
+  - `internal/httpapi` → `internal/platform/httpserver` (package renamed)
+  - `internal/webui` → `internal/platform/webui`
+  - Updated imports, Vite `outDir`, the build script's `.gitkeep` path, Dockerfile, `.gitignore`, `.dockerignore`.
+- **Rule enforced by a test:** `internal/architecture_test.go` parses the imports of every `<context>/domain` and `<context>/app` file and fails on forbidden ones.
+  - Proved it works by adding a throwaway `ledger/domain/violation.go` that imported `net/http` and `platform/database`. The test failed and named both imports. After deleting the file, it passed.
+- **Scope limit:** full DDD treatment for `ledger`, `splitting` and `payments`; thin elsewhere. No separate read/write models, no event sourcing.
+- **Verification:**
+  - First run: the DB test failed with "connection refused". Cause: Docker Desktop had stopped, so no code was involved. Restarted Docker and Postgres.
+  - Rerun: all Go tests pass (architecture, config, DB integration, router). Web 2/2 pass. `npm run build` writes into the new path.
+  - Rebuilt the Docker image; the container serves `/healthz` (ok) and the PaySplit page.
+- **Also:** design doc architecture section rewritten. Eligibility now lives in `kyc/app` (`CheckEligibility`). CI actions bumped to versions that run on Node 24 (`checkout@v5`, `setup-go@v6`, `setup-node@v5`).
+
 ### Next
 - Task 4 (part 2): push the branch, create Neon and Render, verify the live URL, set `APP_URL` for keep-alive.
 - Task 5: sandbox spikes (Paystack DVA + simulated pay-in, Dojah BVN/NIN + liveness, Brevo email).

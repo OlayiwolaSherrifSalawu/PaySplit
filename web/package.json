@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build && node -e \"require('fs').writeFileSync('../backend/internal/webui/dist/.gitkeep','')\"",
+    "build": "tsc -b && vite build && node -e \"require('fs').writeFileSync('../backend/internal/platform/webui/dist/.gitkeep','')\"",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run"

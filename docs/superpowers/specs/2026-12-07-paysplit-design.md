@@ -26,31 +26,52 @@ Rejected: Next.js full-stack (too much new at once, and background jobs are awkw
 - **B. Next.js on Vercel.** One language, smooth hosting. Cost: learning TS, React, Next.js and an ORM at the same time, and Vercel's free plan limits background jobs.
 - **C. Supabase + React.** Fastest. Rejected because it hides the auth and ledger logic the interview will ask about.
 
-## Architecture
+## Architecture: lightweight domain-driven design
+
+The code is organised by **bounded context** (a business area), not by technical layer. Each context owns its own words, rules and database tables.
+
+| Context | Owns | Key invariants |
+|---|---|---|
+| `identity` | users, sessions, email verification, admins, audit log | unique email; tokens expire; admins are separate from customers |
+| `kyc` | verification attempts, KYC status, eligibility | Approved only when every required check has passed; eligibility is decided only here |
+| `ledger` | accounts, journal entries, postings, balances | each entry's postings sum to 0; amounts are int64 kobo; history is never overwritten |
+| `destinations` | wallets (with target), beneficiaries | one split rule per destination; removing a destination keeps its history |
+| `splitting` | split rules, executions, the split algorithm | priority order; skip a rule rather than partially fill it; never allocate the same money twice |
+| `payments` | salary accounts (DVA), pay-ins, transfers, provider webhooks | idempotent references; finished statuses never move backwards |
+| `notifications` | email outbox, in-app notifications | never notify twice for the same event |
 
 ```
 paysplit/
   backend/
-    cmd/server/main.go           # HTTP server + background worker in one process
+    cmd/server/main.go           # composition root: builds adapters, injects them into app services
     internal/
-      httpapi/                   # chi router, middleware (auth, CSRF, eligibility, rate limit)
-      auth/                      # register, verify email, login, sessions, password reset
-      kyc/                       # Dojah client, KYC status state machine
-      eligibility/               # one place that decides "can this user do X?"
-      payments/paystack/         # DVA, resolve account, transfers, webhook signature check
-      ledger/                    # double-entry postings, balance queries, invariants
-      wallets/ beneficiaries/ rules/
-      split/                     # pure split algorithm + executor
-      jobs/                      # Postgres job queue (FOR UPDATE SKIP LOCKED)
-      notify/                    # in-app notifications + email outbox (Brevo)
-      admin/
-    db/migrations/ (goose)   db/queries/ (sqlc)   sqlc.yaml
+      architecture_test.go       # enforces the dependency rule below
+      platform/                  # shared technical plumbing, no business rules
+        config/  database/  httpserver/ (router, middleware)  webui/ (embedded React)  jobs/ (Postgres queue)
+      <context>/                 # identity, kyc, ledger, destinations, splitting, payments, notifications
+        domain/                  # entities, value objects, invariants. Pure Go only.
+        app/                     # use cases; declares the ports (interfaces) it needs, e.g. EntryRepository, TransferGateway
+        adapters/
+          postgres/              # implements repository ports (sqlc)
+          http/                  # JSON handlers that call app/
+          paystack/ dojah/ brevo/   # provider adapters (anti-corruption layer), where relevant
+    db/migrations/ (goose)   db/queries/<context>/ (sqlc)   sqlc.yaml
   web/                           # Vite + React + TS, React Router, TanStack Query, react-hook-form + zod, Tailwind
-  Dockerfile                     # node build → go build (embed web/dist) → distroless
+  Dockerfile                     # node build → go build (embeds web build) → distroless
   render.yaml  .github/workflows/{ci.yml,keepalive.yml}
-  docs/learning/M<n>-notes.md    # per-milestone learning notes + quiz results
-  docs/superpowers/specs/2026-12-07-paysplit-design.md
+  docs/learning/build-log.md  docs/learning/M<n>-notes.md
 ```
+
+**Dependency rule:** `adapters → app → domain`, pointing inward only.
+- `domain/` imports no database, HTTP, framework, provider, `platform`, `app` or `adapters` code.
+- `app/` never imports `adapters/`.
+- `internal/architecture_test.go` enforces this in CI.
+
+**How far we take DDD:** we go as far as it pays and no further.
+- `ledger`, `splitting` and `payments` get the full domain/app/adapters treatment, because the money invariants live there.
+- Simpler contexts (`notifications`, admin read views) may stay thin.
+- No separate read and write models, and no event sourcing.
+- Contexts talk to each other through `app/` interfaces called in-process, or through the jobs queue. They never reach into another context's tables.
 
 **Go libraries:** chi, pgx/v5, sqlc, goose, `golang.org/x/crypto/argon2`, `log/slog`. Keep it minimal.
 
@@ -72,7 +93,7 @@ paysplit/
 Take the active rules ordered by `(priority ASC, created_at ASC)`, with `base = original salary` and `available = unallocated`. For each rule: compute `requested` (a fixed amount, or `base*bps/10000` rounded down). If `requested <= available`, post the allocation and decrease `available`. Otherwise record **Skipped — Insufficient Funds** with the requested and available amounts. The overall status is Successful, Partially Completed, Failed or Pending. Whatever is left stays in the salary account. Written as a **pure function** so it can be fully unit tested.
 
 ### Eligibility (FR-06)
-A single `eligibility.Check(user, action)` is called by backend middleware on every restricted route: activating a rule, Run Now, transfers and moving money out of a wallet. Before KYC approval, configuration-only actions are allowed. The frontend just shows the reason the backend returns.
+A single eligibility check in the `kyc` context (`kyc/app`, `CheckEligibility(user, action)`) is called by backend middleware on every restricted route: activating a rule, Run Now, transfers and moving money out of a wallet. Before KYC approval, configuration-only actions are allowed. The frontend just shows the reason the backend returns.
 
 ## Scope for 3–5 days
 

@@ -2,8 +2,8 @@
 .env
 .env.*
 **/node_modules
-backend/internal/webui/dist/*
-!backend/internal/webui/dist/.gitkeep
+backend/internal/platform/webui/dist/*
+!backend/internal/platform/webui/dist/.gitkeep
 .superpowers
 *.pdf
 docs

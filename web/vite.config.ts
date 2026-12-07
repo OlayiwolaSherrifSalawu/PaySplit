@@ -5,8 +5,8 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
-    // Build straight into the Go package that embeds it (backend/internal/webui).
-    outDir: '../backend/internal/webui/dist',
+    // Build straight into the Go package that embeds it (backend/internal/platform/webui).
+    outDir: '../backend/internal/platform/webui/dist',
     emptyOutDir: true,
   },
   server: {

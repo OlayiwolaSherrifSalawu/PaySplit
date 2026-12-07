@@ -1,6 +1,6 @@
-// Package httpapi wires every HTTP route PaySplit serves: health checks,
+// Package httpserver wires every HTTP route PaySplit serves: health checks,
 // the JSON API under /api, and the embedded React app for everything else.
-package httpapi
+package httpserver
 
 import (
 	"context"

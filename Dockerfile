@@ -7,8 +7,8 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
-# vite.config.ts writes to ../backend/internal/webui/dist
-RUN mkdir -p ../backend/internal/webui/dist && npm run build
+# vite.config.ts writes to ../backend/internal/platform/webui/dist
+RUN mkdir -p ../backend/internal/platform/webui/dist && npm run build
 
 # ---- 2. Backend ----
 FROM golang:1.27-alpine AS build
@@ -16,7 +16,7 @@ WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-COPY --from=web /src/backend/internal/webui/dist ./internal/webui/dist
+COPY --from=web /src/backend/internal/platform/webui/dist ./internal/platform/webui/dist
 # CGO off => a fully static binary that runs on a distroless base with no libc.
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /server ./cmd/server
 

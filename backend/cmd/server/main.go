@@ -10,10 +10,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/config"
-	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/database"
-	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/httpapi"
-	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/webui"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/config"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/database"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/httpserver"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/webui"
 )
 
 func main() {
@@ -53,7 +53,7 @@ func run(logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
-		Handler: httpapi.NewRouter(httpapi.Deps{
+		Handler: httpserver.NewRouter(httpserver.Deps{
 			DB:     pool,
 			Static: webui.Dist(),
 			Logger: logger,

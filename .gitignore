@@ -4,8 +4,8 @@
 !.env.example
 
 # Built frontend (embedded into the Go binary at build time)
-backend/internal/webui/dist/*
-!backend/internal/webui/dist/.gitkeep
+backend/internal/platform/webui/dist/*
+!backend/internal/platform/webui/dist/.gitkeep
 web/dist
 
 # Dependencies / tooling
