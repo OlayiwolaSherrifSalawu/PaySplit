@@ -366,5 +366,21 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
 - **Bug found by the manual run:** tests and the dev server shared one local DB, so the dev worker started "sending" hundreds of test emails. With Brevo configured locally that would burn the quota. **Fix:** tests now use a separate `paysplit_test` database (`make dev-db` creates it).
 - Manual run with curl: register → email via worker → verify → login → me → cross-site logout blocked → logout → 401. Graceful shutdown confirmed.
 
+### Task 10: React auth pages (`feat(web)`)
+- **Pages:**
+  - Register (all field errors at once, password rules always visible), Check email, Verify email, Sign in, Forgot password, Reset password.
+  - A Dashboard shell showing the remaining onboarding steps (FR-02).
+  - A separate admin area: `/admin/login`, `/admin/forgot-password`, `/admin/reset-password`, `/admin`.
+- **`api/client.ts`:** one `fetch` wrapper. It's same-origin, so the HttpOnly cookie rides along and JS never sees it. Non-2xx → `ApiError{status, code, message, fields, retryAfterSeconds}`.
+- **Signed-in state:**
+  - `useMe` (TanStack Query) asks the **server** who is signed in; a 401 means signed out.
+  - `RequireAuth` redirects to the right sign-in page with `?next=` and sends the wrong role to its own home.
+  - It's a convenience only; the server checks every call.
+- **`safeNext`** only allows same-site paths, so `?next=https://evil.com` can't turn sign-in into an **open redirect**.
+- **Token handling:** Verify and Reset read `?token=` once, **strip it from the address bar and history** (`replaceState`), and Verify POSTs exactly once (a `useRef` guard, since StrictMode runs effects twice and the token is single-use).
+- **Accessibility:** every input has a label, and errors are linked with `aria-describedby` and marked `aria-invalid`. Alerts use `role="alert"`, progress uses `role="status"`.
+- **Ruling:** dropped zod. With zod, the "passwords match" check is skipped while other fields have errors, so the form couldn't show every problem at once. react-hook-form's `validate` rules use shared validators that match the backend's wording.
+- **16 frontend tests** drive the real `<App/>` with a fake `fetch`. Found and fixed: Testing Library wasn't cleaning up between tests (no Vitest globals), so an explicit `cleanup()` was added in setup.
+
 ### Next
 - Execute the M1 plan, Task 0 (primer) first.

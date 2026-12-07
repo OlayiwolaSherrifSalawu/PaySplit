@@ -1,39 +1,42 @@
-import { useEffect, useState } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router'
-import { fetchHealth } from './api/health'
-
-function Home() {
-  const [apiStatus, setApiStatus] = useState<string>('checking…')
-
-  useEffect(() => {
-    let cancelled = false // ignore the result if the component unmounted meanwhile
-    fetchHealth()
-      .then((h) => !cancelled && setApiStatus(h.status))
-      .catch(() => !cancelled && setApiStatus('unreachable'))
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  return (
-    <main className="min-h-screen grid place-items-center bg-slate-50">
-      <div className="text-center">
-        <h1 className="text-4xl font-bold text-slate-900">PaySplit</h1>
-        <p className="mt-2 text-slate-600" role="status">
-          API: {apiStatus}
-        </p>
-      </div>
-    </main>
-  )
-}
+import { useState } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { RequireAuth } from './auth/RequireAuth'
+import Register from './pages/Register'
+import CheckEmail from './pages/CheckEmail'
+import VerifyEmail from './pages/VerifyEmail'
+import Login from './pages/Login'
+import ForgotPassword from './pages/ForgotPassword'
+import ResetPassword from './pages/ResetPassword'
+import Dashboard from './pages/Dashboard'
+import AdminHome from './pages/admin/AdminHome'
+import NotFound from './pages/NotFound'
 
 export default function App() {
+  // One cache per app instance (and per test render).
+  const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
   return (
-    <BrowserRouter>
-      <Routes>
-        {/* Unknown paths also render Home for now; real pages arrive in later milestones. */}
-        <Route path="*" element={<Home />} />
-      </Routes>
-    </BrowserRouter>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/check-email" element={<CheckEmail />} />
+          <Route path="/verify-email" element={<VerifyEmail />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/dashboard" element={<RequireAuth role="customer"><Dashboard /></RequireAuth>} />
+
+          {/* The admin area is separate: its own sign-in, reset pages and role check. */}
+          <Route path="/admin/login" element={<Login admin />} />
+          <Route path="/admin/forgot-password" element={<ForgotPassword admin />} />
+          <Route path="/admin/reset-password" element={<ResetPassword admin />} />
+          <Route path="/admin" element={<RequireAuth role="admin"><AdminHome /></RequireAuth>} />
+
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </BrowserRouter>
+    </QueryClientProvider>
   )
 }
