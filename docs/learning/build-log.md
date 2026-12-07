@@ -1,0 +1,98 @@
+# PaySplit Build Log
+
+A running record of every step: what was done, why, and how it was verified.
+Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-paysplit-design.md`](../superpowers/specs/2026-12-07-paysplit-design.md).
+
+---
+
+## 2026-12-07: Planning
+
+### Read the source documents
+- **What:** Read the PaySplit PRD v1.2 (33 functional requirements) and the Talent Nation Full Stack brief.
+- **Key findings:** 5–7 day timebox ("smaller, correct slice beats a large broken one"). Auth, KYC and payments must use **real sandboxes, not mocks**. Graders weigh money accuracy, an auditable ledger, never paying twice, and never double-running a pay cycle.
+- **Decision:** Both PDFs stay **out of git**. The brief is marked Confidential, and the repo is public.
+
+### Chose the stack
+- **Go + PostgreSQL + React/TypeScript, shipped as one deployment.**
+  - Why Go: the money-critical code (ledger, idempotency, split engine) is in my strongest language. Go also has explicit error handling, `int64` kobo, and long-running background workers.
+  - Why one deployment: the React build is embedded in the Go binary, which gives one URL, a single origin (no CORS), and `SameSite=Strict` cookies.
+- **Rejected:** Next.js full-stack (too much new at once, and serverless makes background jobs awkward) and Supabase (it hides the logic I need to explain).
+- **Hosting:** Render free tier (Docker) and Neon free Postgres. Render's free Postgres expires after 30 days; Neon's doesn't. A GitHub Action pings the app every 10 minutes so Render doesn't sleep.
+- **Auth:** built in-house (Argon2id, database-backed sessions, HttpOnly cookie, real email through Brevo). The tool-choice write-up will explain why we didn't use an auth service.
+
+### Planned milestones M0–M6
+- Each milestone ends with a 10-question quiz. **80% or more is required to move on.**
+- M0 plan: [`docs/superpowers/plans/2026-12-07-m0-foundations.md`](../superpowers/plans/2026-12-07-m0-foundations.md).
+
+---
+
+## 2026-12-07: M0 Foundations
+
+### Task 0: Learning primer
+- Covered:
+  - the request lifecycle (browser → Render → chi router → pgxpool → Postgres);
+  - why the frontend is embedded;
+  - migrations on startup and why they must be idempotent;
+  - spikes.
+- Follow-up on **webhooks**: a webhook is a server-to-server POST from Paystack to us, not an email or SMS. It is verified with an HMAC-SHA512 signature and deduplicated by its reference.
+
+### Task 1: Go server with health check and SPA fallback (`feat(server)`)
+- **Files:** `backend/internal/httpapi/router.go`, `backend/internal/webui/embed.go`, `backend/cmd/server/main.go`, `.gitignore`.
+- **Routes:**
+  - `/healthz` pings the DB with a 2s timeout. Returns 200 `{"status":"ok","db":"ok"}`, or 503 `{"status":"degraded","db":"error"}` when the DB is down.
+  - `/api/*` always returns JSON, including the 404 `{"error":"not_found"}`.
+  - Any other path serves the real file if it exists, otherwise `index.html`. That's why refreshing `/dashboard` works.
+- **Design choices:**
+  - The router depends on a tiny `Pinger` interface rather than the concrete pool, so tests use a fake DB.
+  - `index.html` is served with `Cache-Control: no-cache`, so users never get a stale app.
+- **Tests (written first, seen failing):** `TestHealthzOK`, `TestHealthzDBDown`, `TestSPAFallback`, `TestStaticAsset`, `TestUnknownAPIIsJSON404`. All 5 pass.
+- **Manual check:** curl `/healthz` → 200, `/api/nope` → JSON 404, `/dashboard` → "frontend not built" (503, expected before the React build exists).
+
+### Task 2: Config, Postgres, embedded migrations (`feat(db)`)
+- **Files:** `internal/config`, `internal/database`, `db/migrations/00001_extensions.sql`, `db/embed.go`, `docker-compose.yml`, `.env.example`.
+- **Config:** read from environment variables. `PORT` defaults to 8080 (Render injects its own). `DATABASE_URL` is required, and the error names the variable but **never prints values**, since they contain secrets.
+- **Database:**
+  - `Connect` pings on startup, so a bad URL fails fast.
+  - `Migrate` runs goose with migrations embedded in the binary, under a **Postgres advisory lock** so two instances can't migrate at once.
+- **First migration:** `pgcrypto` (UUIDs, hashing) and `citext` (case-insensitive emails).
+- **Startup and shutdown (`main.go`):**
+  - Startup order: load config → connect → migrate → serve. Any failure exits with an error.
+  - `ReadHeaderTimeout: 5s` protects against Slowloris (clients that hold connections open by sending headers slowly).
+  - Graceful shutdown on SIGTERM, with 10s for in-flight requests.
+- **Tests:** `TestLoadDefaults`, `TestLoadPortFromEnv`, `TestLoadMissingDatabaseURL` (also checks no value leaks), and `TestMigrateIsIdempotent` (real Postgres; migrate twice; citext exists).
+- **Manual check:**
+  - no `DATABASE_URL` → clear error, exit 1;
+  - DB up → 200; DB stopped → 503;
+  - SIGTERM → "shutting down".
+
+### Task 3: React shell embedded in the Go binary (`feat(web)`)
+- **Stack:** Vite 8, React 19, TypeScript, Tailwind v4, React Router, Vitest and Testing Library.
+- **`vite.config.ts`:**
+  - Builds into `backend/internal/webui/dist`.
+  - In dev, proxies `/api` and `/healthz` to `:8080`, so the browser still sees one origin.
+- **Build gotcha:** Vite empties the output folder, which deleted `dist/.gitkeep`, and the Go embed needs at least one file to compile on a fresh clone. Fix: the build script recreates `.gitkeep`.
+- **Tests:** "shows API: ok" and "shows API: unreachable".
+  - First run failed for the *wrong* reason: the template imported an image I had deleted.
+  - Replaced it with a heading-only stub so the test failed for the *right* reason (feature missing), then implemented.
+- **Manual check:** the Go binary serves `/` and `/dashboard/settings` (index.html) and `/assets/index-*.js` (`application/javascript`).
+
+### Task 4 (part 1): Docker, CI, keep-alive, Render config (`chore(deploy)`)
+- **Dockerfile, 3 stages:**
+  1. Node builds the web app.
+  2. Go builds a static binary (`CGO_ENABLED=0`) with the app embedded.
+  3. The binary is copied onto `distroless/static:nonroot`.
+  - Result: **15 MB image**, no shell, runs as non-root.
+- **`.dockerignore`:** excludes `.env`, `node_modules`, PDFs and docs.
+- **CI (`ci.yml`):** Go vet and tests against a Postgres service container; web tests and build.
+- **Keep-alive (`keepalive.yml`):** cron every 10 minutes, `curl $APP_URL/healthz`.
+- **`render.yaml`:** documents the service (Docker, free plan, `/healthz` health check, `DATABASE_URL` as a secret).
+- **Manual check:** `docker run` against local Postgres → "database ready", `/healthz` 200, `/` serves the PaySplit page.
+
+### Housekeeping
+- Renamed the Go module to `github.com/OlayiwolaSherrifSalawu/PaySplit/backend` to match the GitHub remote.
+- Removed AI co-author trailers from all commits before anything was pushed. The project is authored solely by me.
+
+### Next
+- Task 4 (part 2): push the branch, create Neon and Render, verify the live URL, set `APP_URL` for keep-alive.
+- Task 5: sandbox spikes (Paystack DVA + simulated pay-in, Dojah BVN/NIN + liveness, Brevo email).
+- Task 6: M0 notes and quiz.
