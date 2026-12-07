@@ -37,6 +37,14 @@ var emailWindows = []window{{time.Minute, 1}, {time.Hour, 5}}
 // Known limit: count-then-insert isn't atomic, so a burst of simultaneous
 // requests can slightly exceed the limit. That's fine for abuse protection.
 func (s *Service) allow(ctx context.Context, tx Tx, action, key string, windows []window) error {
+	if err := s.limited(ctx, tx, action, key, windows); err != nil {
+		return err
+	}
+	return tx.RecordRateEvent(ctx, action, key, s.Now())
+}
+
+// limited returns RateLimitedError if any window is full, without recording.
+func (s *Service) limited(ctx context.Context, tx Tx, action, key string, windows []window) error {
 	now := s.Now()
 	for _, w := range windows {
 		since := now.Add(-w.length)
@@ -52,5 +60,5 @@ func (s *Service) allow(ctx context.Context, tx Tx, action, key string, windows 
 			return RateLimitedError{RetryAfter: oldest.Add(w.length).Sub(now)}
 		}
 	}
-	return tx.RecordRateEvent(ctx, action, key, now)
+	return nil
 }

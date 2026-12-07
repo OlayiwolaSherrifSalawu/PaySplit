@@ -147,7 +147,9 @@ func (t *tx) TouchSession(ctx context.Context, id uuid.UUID, at time.Time) error
 	return t.q.TouchSession(ctx, sqlcdb.TouchSessionParams{ID: id, LastSeenAt: at})
 }
 
-func (t *tx) DeleteSession(ctx context.Context, id uuid.UUID) error { return t.q.DeleteSession(ctx, id) }
+func (t *tx) DeleteSession(ctx context.Context, id uuid.UUID) error {
+	return t.q.DeleteSession(ctx, id)
+}
 
 func (t *tx) DeleteUserSessions(ctx context.Context, userID uuid.UUID) error {
 	return t.q.DeleteUserSessions(ctx, userID)

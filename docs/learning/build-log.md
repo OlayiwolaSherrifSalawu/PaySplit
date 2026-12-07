@@ -313,5 +313,22 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
 - **12 integration tests** against real Postgres with a controllable clock. The concurrency and rate tests ran 20× under `-race` and stayed stable.
 - **Ruling:** two simultaneous registrations of one email can't both be guaranteed to succeed, because the rate limit may turn one into a 429. The test asserts the real guarantee: never a DB error, never two users.
 
+### Task 7: Login, sessions, logout (`feat(identity)`)
+- **`Login(email, password, role)`:**
+  1. Lockout check: 5 **failed** logins per email per 15 min → 429, even with the right password.
+  2. Look up the user and Argon2-verify. An **unknown email verifies against a dummy hash** so it takes just as long.
+  3. Wrong password, unknown email or **wrong door** (an admin at the customer login or vice versa) all give the same `invalid_credentials`, and the failure is recorded and audited.
+  4. An unverified customer gets `email_not_verified`, only *after* the password checks out.
+  5. Success → random token, session row (hash only), audit `auth.login_succeeded` or `admin.login_succeeded`.
+- **`Authenticate(token)`:** hash → look up → `SessionPolicy.Expired` (absolute/idle). Expired sessions are **deleted on sight**.
+  - `last_seen_at` is touched at most once a minute, to avoid a DB write on every request.
+- **`Logout`:** deletes the row, so a copied cookie is instantly worthless. Audited.
+- The rate limiter is split into `limited` (check) and `allow` (check + record), because login records only failures.
+- **13 new tests**, including:
+  - the lockout lifting after 15 min;
+  - activity keeping a session alive past 24h total;
+  - an admin session dying after 30 min idle;
+  - logout killing the token.
+
 ### Next
 - Execute the M1 plan, Task 0 (primer) first.
