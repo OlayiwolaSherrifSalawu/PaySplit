@@ -1,4 +1,4 @@
-module github.com/JesuYiwola/paysplit/backend
+module github.com/OlayiwolaSherrifSalawu/PaySplit/backend
 
 go 1.27.4
 

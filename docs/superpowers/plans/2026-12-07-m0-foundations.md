@@ -15,7 +15,7 @@
 - One deployment: the Go binary serves both API and React app from the same origin.
 - Free tools only; real sandboxes, no mocks for Paystack/Dojah/Brevo.
 - Secrets live only in `.env` (gitignored) locally and Render env vars in prod; `.env.example` lists names with empty values. Never log secret values.
-- Go module path: `github.com/JesuYiwola/paysplit/backend`.
+- Go module path: `github.com/OlayiwolaSherrifSalawu/PaySplit/backend`.
 - `PORT` from env (Render sets it), default `8080`. `DATABASE_URL` required.
 - Every milestone ends with `docs/learning/M<n>-notes.md` and a 10-question quiz (4 why / 3 how / 3 what-if); proceed only at ≥ 80%.
 

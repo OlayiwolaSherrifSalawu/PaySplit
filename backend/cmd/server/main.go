@@ -10,10 +10,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/JesuYiwola/paysplit/backend/internal/config"
-	"github.com/JesuYiwola/paysplit/backend/internal/database"
-	"github.com/JesuYiwola/paysplit/backend/internal/httpapi"
-	"github.com/JesuYiwola/paysplit/backend/internal/webui"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/config"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/database"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/httpapi"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/webui"
 )
 
 func main() {

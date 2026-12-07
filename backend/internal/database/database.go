@@ -11,7 +11,7 @@ import (
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
 
-	"github.com/JesuYiwola/paysplit/backend/db"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/db"
 )
 
 // Connect opens a pgx connection pool and verifies it with a ping, so a
