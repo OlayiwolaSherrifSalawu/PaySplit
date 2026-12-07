@@ -264,5 +264,11 @@ Newest entries at the bottom. Design: [`docs/superpowers/specs/2026-12-07-payspl
 - **`TokenPurpose`** with its TTL (verify 24h, reset 1h). The purpose is part of the lookup, so tokens can't be swapped between flows.
 - **`SessionPolicy.Expired`:** the absolute OR idle limit is reached ("at" the boundary counts as expired). Customers: 7d/24h. Admins: 12h/30m.
 
+### Task 3: Argon2id hasher (`feat(identity)`)
+- `identity/adapters/argon2`: `Hash` returns a PHC string `$argon2id$v=19$m=19456,t=2,p=1$salt$hash` (16-byte random salt, 32-byte key). That's OWASP's minimum and about 30–50 ms per hash.
+- `Verify` reads the settings **from the stored string**, so raising costs later never locks out existing users. It compares with `subtle.ConstantTimeCompare`.
+  - A wrong password returns `(false, nil)`; only a corrupt hash is an error.
+- **Bug caught test-first:** a stored hash with `t=0` or `p=0` made the argon2 library **panic**. Those are now rejected as malformed.
+
 ### Next
 - Execute the M1 plan, Task 0 (primer) first.
