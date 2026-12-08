@@ -443,5 +443,18 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 ### M1 quiz: passed 8.5/10
 - The results and revision topics (role-check trace; `SKIP LOCKED` and at-least-once delivery) are in `M1-notes.md`.
 
+### M2 design (2026-12-08)
+- **Decisions:**
+  - Identity must match the **registered name and date of birth** (real KYC).
+  - Selfie: **we capture one camera frame, and Dojah checks passive liveness and face match.**
+  - Active liveness via Dojah's widget stays a possible later adapter. Our own head-turn prompts were rejected: the browser can't be trusted to check them.
+- **Spike** (added `nin-selfie` and `bvn-selfie` to `cmd/spike/dojah`, using the sandbox's own synthetic ID photo as the "selfie"):
+  - The sandbox is **canned**: liveness 98 and face match 99.9 even for a non-face image, and BVN validate is all-true even for a wrong name or date of birth.
+  - The sandbox identities differ by endpoint, so name and date of birth are compared at the identity step only.
+  - Date formats differ (`1982-01-01` vs `28-Jun-2000`).
+  - **Consequence:** failure paths are proved with a fake provider in tests. The live demo uses John Musa / NIN 70123456789 / 1982-01-01.
+- **Design doc:** `docs/superpowers/specs/2026-12-08-m2-onboarding-kyc-design.md`.
+
 ### Next
-- M2: onboarding and KYC (Dojah BVN/NIN + liveness, the KYC state machine, eligibility). It starts with a brainstorm, then a plan.
+- User reviews the M2 design doc, then the M2 plan.
+- **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
