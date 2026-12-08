@@ -18,6 +18,14 @@ function renderAt(path: string) {
 const signedIn = { 'GET /api/auth/me': { status: 200, body: { user: customer } } }
 const kyc = (status: string) => ({ 'GET /api/kyc': { status: 200, body: { status, nextStep: status === 'approved' ? 'done' : 'identity', country: 'NG', phone: '', idType: '', idLast4: '', failureReason: '', attemptsLeft: 3 } } })
 const unsetSalary = { 'GET /api/salary-schedule': { status: 200, body: { day: 0, nextExpectedDate: '' } } }
+const prefs = (salaryEmail = true) => ({
+  channels: ['email'],
+  events: [
+    { event: 'salary_received', label: 'Salary received', required: false, channels: { email: salaryEmail } },
+    { event: 'split_summary', label: 'Split summary', required: false, channels: { email: true } },
+    { event: 'transfer_failed', label: 'Failed transfers (always on)', required: true, channels: { email: true } },
+  ],
+})
 
 describe('Settings', () => {
   it('settings changes the password and shows confirmation', async () => {
@@ -95,5 +103,44 @@ describe('Settings', () => {
     mockApi({ ...loggedOut, 'POST /api/auth/me/close': { status: 204 } }) // the session is gone once it closes
     await user.click(submit)
     await waitFor(() => expect(window.location.pathname).toBe('/login'))
+  })
+
+  it('toggles salary received email off with a PUT', async () => {
+    const calls = mockApi({
+      ...signedIn, ...kyc('in_progress'), ...unsetSalary,
+      'GET /api/notification-preferences': { status: 200, body: prefs() },
+      'PUT /api/notification-preferences': { status: 200, body: prefs(false) },
+    })
+    const user = renderAt('/settings')
+    const section = await screen.findByRole('region', { name: 'Notifications' })
+    const box = await within(section).findByRole('checkbox', { name: 'Salary received by email' })
+    expect(box).toBeChecked()
+    await user.click(box)
+    await waitFor(() => expect(box).not.toBeChecked())
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ event: 'salary_received', channel: 'email', enabled: false })
+  })
+
+  it('failed transfers row is locked on', async () => {
+    mockApi({ ...signedIn, ...kyc('in_progress'), ...unsetSalary, 'GET /api/notification-preferences': { status: 200, body: prefs() } })
+    renderAt('/settings')
+    const section = await screen.findByRole('region', { name: 'Notifications' })
+    const box = await within(section).findByRole('checkbox', { name: 'Failed transfers (always on) by email' })
+    expect(box).toBeChecked()
+    expect(box).toBeDisabled()
+    expect(within(section).getByText("Always on: you need to know when money doesn't arrive.")).toBeInTheDocument()
+  })
+
+  it('a failed toggle puts the old value back', async () => {
+    mockApi({
+      ...signedIn, ...kyc('in_progress'), ...unsetSalary,
+      'GET /api/notification-preferences': { status: 200, body: prefs() },
+      'PUT /api/notification-preferences': { status: 500, body: { error: 'internal_error', message: 'Something went wrong. Please try again.' } },
+    })
+    const user = renderAt('/settings')
+    const section = await screen.findByRole('region', { name: 'Notifications' })
+    const box = await within(section).findByRole('checkbox', { name: 'Salary received by email' })
+    await user.click(box)
+    expect(await within(section).findByText('Something went wrong. Please try again.')).toBeInTheDocument()
+    expect(box).toBeChecked()
   })
 })

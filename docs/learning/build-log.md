@@ -1248,3 +1248,10 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - **Where the figures come from:** reporting (`ActiveCustomers`, `MonthlyFigures`, query `monthly.sql`). Notifications declares a `MonthlySource` port; `main` adapts reporting's types into it, so neither context imports the other.
   - The architecture test rejected `notifications/app` importing `platform/jobs`, so `EnsureMonthlyJob` lives in the postgres adapter and the app keeps the pure `NextMonthlyRun`.
 - **Tests:** `TestKycApprovalNotifies`, `TestWelcomeAfterVerify`, `TestMonthlySummaryOncePerMonth`, `TestEnsureMonthlyJobIdempotent`, `TestMonthlyFigures` (reporting), `TestRenderNoticeTemplates`; `TestNotifyKindMatches` now covers kyc too. `TestResendForVerifiedUserSendsNothing` now counts verification emails only (the welcome is a different email). All failed first. A mutation check (always welcoming) made `TestWelcomeAfterVerify` fail.
+
+### M5 Task 11: notification preferences in Settings (FR-24)
+- **Settings → Notifications:** a table with one row per notice and one checkbox per channel the server says it can deliver (only email today; browser and SMS columns appear by themselves once Tasks 13–14 switch them on). The copy says plainly that every notice always shows in PaySplit.
+- **Required rows** (failed transfers, verification results) show checked, disabled boxes and the reason: "Always on: you need to know when money doesn't arrive." / "Always on: it says whether you can use PaySplit." The server refuses them anyway (409); the UI just doesn't offer it.
+- **Optimistic toggle:** the box changes at once by writing the new value into the TanStack Query cache. The PUT's answer then replaces the cache; if the PUT fails, the saved "before" copy goes back and the error shows.
+- **Accessible names:** each checkbox is labelled "{notice} by {channel}", e.g. "Salary received by email". The row header is a `<th scope="row">`.
+- **Tests:** `toggles salary received email off with a PUT`, `failed transfers row is locked on`, `a failed toggle puts the old value back`. All failed first.
