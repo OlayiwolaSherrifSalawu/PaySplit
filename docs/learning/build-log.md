@@ -415,7 +415,33 @@ All six minors from the branch review are fixed, test-first. Each new test faile
   - Until then the per-person key falls back to "email + proxy IP", which behaves exactly like before. That's no worse than before.
 - **Remaining known limit:** there's no per-IP cap across *different* emails, so one IP can still trigger many verification emails to many addresses. Brevo's 300/day quota bounds it. To add once the IP is trustworthy.
 
+### M1 Task 11: deployed and smoke-tested live (2026-12-08)
+- **Merge:** PR #1 (`m1-auth` → `main`) merged after CI passed (backend + web).
+- **Deploy hiccups:**
+  1. Render was still building the old `m0-foundations` branch. Switched the service's branch to `main`.
+  2. The first `main` deploy refused to start: `config: missing required environment variables: APP_BASE_URL`. The service was created by hand, so `render.yaml` values aren't applied; added it in the dashboard. Because the new version refused to start, Render kept the old one serving: the fail-fast config did its job.
+- **Automated live checks:**
+  - `/healthz` ok; CSP, HSTS and X-Frame-Options headers present.
+  - `/api/auth/me` and `/api/admin/me` return 401 when signed out.
+  - A cross-site POST gets 403; a deep link (`/register`) serves the app.
+- **Manual live checks (user, real inbox):**
+  - Register → Brevo verification email arrived → verify → login → dashboard → sign out → `/dashboard` redirects to login.
+  - Admin created on Neon with `cmd/admin`. The Neon URL was entered at a hidden `read -s` prompt, so it never reached the screen, shell history or chat.
+  - Admin login works. The admin email at the customer login gets the generic invalid error. A customer gets 403 on `/api/admin/me`.
+- **`TRUSTED_PROXY_HOPS` measured, not guessed.** Each probe was a failed login with a made-up email and a fake `X-Forwarded-For: 192.0.2.123`. We read the IP the audit row recorded:
+
+  | Hops | Recorded | Meaning |
+  |---|---|---|
+  | 1 | `10.195.187.199` | Render's internal balancer |
+  | 2 | `162.158.111.180` | Cloudflare (162.158.0.0/15) |
+  | 3 | the user's real IP ✅ | the client |
+
+  - The chain is `fake, client, Cloudflare, Render-internal`, so **`TRUSTED_PROXY_HOPS=3`** is set in Render.
+  - With 1, every user would have shared one Render address. With 2, they'd have shared Cloudflare addresses. Either way the per-person rate limit would have been useless.
+  - **If Render ever changes its proxy chain, re-measure** (the procedure is in `M1-notes.md`).
+
+### M1 quiz: passed 8.5/10
+- The results and revision topics (role-check trace; `SKIP LOCKED` and at-least-once delivery) are in `M1-notes.md`.
+
 ### Next
-- **User:** set Render env vars `APP_BASE_URL`, `BREVO_API_KEY`, `MAIL_FROM`, *before* merging (production refuses to start without them).
-- Then Task 11: push `m1-auth`, PR, merge → deploy; create the admin on Neon (`make admin`); live smoke test; measure `TRUSTED_PROXY_HOPS` (spoof the header, see which entry the audit log records).
-- Then Task 12: M1 notes and quiz.
+- M2: onboarding and KYC (Dojah BVN/NIN + liveness, the KYC state machine, eligibility). It starts with a brainstorm, then a plan.
