@@ -127,10 +127,6 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("payouts", "simulated", payments.SimulatePayouts)
 	paymentsHTTP := paymentshttp.NewHandler(payments, logger, paymentshttp.AdminDeps{
-		FindCustomer: func(ctx context.Context, email string) (uuid.UUID, error) {
-			u, err := identity.CustomerByEmail(ctx, email)
-			return u.ID, err
-		},
 		Eligible: func(ctx context.Context, id uuid.UUID) (bool, error) {
 			d, err := kyc.CheckEligibility(ctx, id, kycapp.ActionReceiveSalary)
 			return d.Allowed, err

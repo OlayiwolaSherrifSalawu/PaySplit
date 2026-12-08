@@ -107,6 +107,9 @@ type Store interface {
 	AdminUsers(ctx context.Context, query string, offset int) ([]UserRecord, int, error)
 	AdminUser(ctx context.Context, id uuid.UUID) (UserDetailRecord, error) // ErrNotFound unless a customer
 	AdminSalaryPayments(ctx context.Context, q SalaryQuery) ([]SalaryRecord, int, error)
+	AdminPayIns(ctx context.Context, limit int) ([]PayInRecord, error)
+	AdminPayIn(ctx context.Context, id uuid.UUID) (PayInRecord, error) // ErrNotFound
+	RunLines(ctx context.Context, executionID uuid.UUID) ([]RunLineRecord, error)
 }
 
 type Service struct {

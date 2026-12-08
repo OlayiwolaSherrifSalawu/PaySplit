@@ -75,3 +75,39 @@ FROM rows
 WHERE sqlc.narg(split_status)::text IS NULL OR split_status = sqlc.narg(split_status)
 ORDER BY paid_at DESC, id
 LIMIT 25 OFFSET @row_offset::int;
+
+-- name: AdminPayIns :many
+-- FR-32: the pay-ins admins have sent, newest first. salary_payment_id is
+-- set once the provider's confirmation recorded the salary.
+SELECT p.id, a.email::text AS admin, p.user_id, (u.first_name || ' ' || u.last_name)::text AS customer,
+       p.amount_kobo, p.reference, p.outcome, p.created_at, sp.id AS salary_payment_id
+FROM admin_pay_ins p
+JOIN users a ON a.id = p.admin_id
+JOIN users u ON u.id = p.user_id
+LEFT JOIN salary_payments sp ON sp.provider_reference = p.reference
+ORDER BY p.created_at DESC, p.id
+LIMIT @row_limit::int;
+
+-- name: AdminPayIn :one
+-- One pay-in with the automatic split its salary triggered, if it ran.
+SELECT p.id, a.email::text AS admin, p.user_id, (u.first_name || ' ' || u.last_name)::text AS customer,
+       p.amount_kobo, p.reference, p.outcome, p.created_at, sp.id AS salary_payment_id,
+       x.id AS execution_id, COALESCE(x.base_kobo, 0)::bigint AS base_kobo,
+       COALESCE(x.available_kobo, 0)::bigint AS available_kobo, COALESCE(x.allocated_kobo, 0)::bigint AS allocated_kobo
+FROM admin_pay_ins p
+JOIN users a ON a.id = p.admin_id
+JOIN users u ON u.id = p.user_id
+LEFT JOIN salary_payments sp ON sp.provider_reference = p.reference
+LEFT JOIN split_executions x ON x.salary_payment_id = sp.id AND x.trigger = 'auto'
+WHERE p.id = @id::uuid;
+
+-- name: RunLines :many
+-- An execution's lines in the order they ran, with the priority as it was
+-- then (or the rule's, for lines from before the snapshot).
+SELECT COALESCE(l.priority, r.priority)::int AS priority, l.destination_label, l.requested_kobo, l.allocated_kobo, l.outcome,
+       COALESCE(t.status, '')::text AS transfer_status
+FROM split_lines l
+JOIN split_rules r ON r.id = l.rule_id
+LEFT JOIN transfers t ON t.split_line_id = l.id
+WHERE l.execution_id = @execution_id::uuid
+ORDER BY l.position;

@@ -23,13 +23,11 @@ type Handler struct {
 	admin AdminDeps
 }
 
-// AdminDeps is what the pay-in route needs from other contexts, passed in
-// by main so payments doesn't depend on identity or KYC internals.
+// AdminDeps is what the pay-in route needs from another context, passed in
+// by main so payments doesn't depend on KYC internals.
 type AdminDeps struct {
-	// FindCustomer returns the customer's ID, or an error when no customer
-	// has that email (any error is answered 404).
-	FindCustomer func(ctx context.Context, email string) (uuid.UUID, error)
 	// Eligible is the KYC eligibility check for receiving salary (FR-06).
+	// An unknown user, or an admin, is simply not eligible.
 	Eligible func(ctx context.Context, userID uuid.UUID) (bool, error)
 }
 

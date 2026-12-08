@@ -201,3 +201,42 @@ func (s *Store) AdminSalaryPayments(ctx context.Context, q app.SalaryQuery) ([]a
 	}
 	return out, total, nil
 }
+
+func (s *Store) AdminPayIns(ctx context.Context, limit int) ([]app.PayInRecord, error) {
+	rows, err := s.q.AdminPayIns(ctx, int32(limit))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]app.PayInRecord, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, app.PayInRecord{ID: r.ID, UserID: r.UserID, Admin: r.Admin, Customer: r.Customer, Reference: r.Reference,
+			Outcome: r.Outcome, AmountKobo: r.AmountKobo, CreatedAt: r.CreatedAt, SalaryPaymentID: r.SalaryPaymentID})
+	}
+	return out, nil
+}
+
+func (s *Store) AdminPayIn(ctx context.Context, id uuid.UUID) (app.PayInRecord, error) {
+	r, err := s.q.AdminPayIn(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return app.PayInRecord{}, app.ErrNotFound
+	}
+	if err != nil {
+		return app.PayInRecord{}, err
+	}
+	return app.PayInRecord{ID: r.ID, UserID: r.UserID, Admin: r.Admin, Customer: r.Customer, Reference: r.Reference,
+		Outcome: r.Outcome, AmountKobo: r.AmountKobo, CreatedAt: r.CreatedAt, SalaryPaymentID: r.SalaryPaymentID,
+		ExecutionID: r.ExecutionID, BaseKobo: r.BaseKobo, AvailableKobo: r.AvailableKobo, Allocated: r.AllocatedKobo}, nil
+}
+
+func (s *Store) RunLines(ctx context.Context, executionID uuid.UUID) ([]app.RunLineRecord, error) {
+	rows, err := s.q.RunLines(ctx, executionID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]app.RunLineRecord, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, app.RunLineRecord{Priority: int(r.Priority), Destination: r.DestinationLabel, Outcome: r.Outcome,
+			Requested: r.RequestedKobo, Allocated: r.AllocatedKobo, TransferStatus: r.TransferStatus})
+	}
+	return out, nil
+}

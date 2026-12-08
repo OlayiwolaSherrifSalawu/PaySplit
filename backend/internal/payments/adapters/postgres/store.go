@@ -164,6 +164,10 @@ func (s *Store) RecordAttempt(ctx context.Context, id uuid.UUID, at time.Time) e
 	return s.q.RecordAttempt(ctx, paymentsdb.RecordAttemptParams{ID: id, LastAttemptAt: &at})
 }
 
+func (s *Store) RecordPayIn(ctx context.Context, adminID, userID uuid.UUID, amountKobo int64, reference string, outcome app.Outcome) (uuid.UUID, error) {
+	return s.q.InsertPayIn(ctx, paymentsdb.InsertPayInParams{AdminID: adminID, UserID: userID, AmountKobo: amountKobo, Reference: reference, Outcome: string(outcome)})
+}
+
 func (s *Store) RecordAttemptError(ctx context.Context, id uuid.UUID, summary string) error {
 	return s.q.RecordAttemptError(ctx, paymentsdb.RecordAttemptErrorParams{ID: id, LastError: summary})
 }

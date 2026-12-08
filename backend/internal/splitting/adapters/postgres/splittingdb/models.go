@@ -10,6 +10,16 @@ import (
 	"github.com/google/uuid"
 )
 
+type AdminPayIn struct {
+	ID         uuid.UUID
+	AdminID    uuid.UUID
+	UserID     uuid.UUID
+	AmountKobo int64
+	Reference  string
+	Outcome    string
+	CreatedAt  time.Time
+}
+
 type AuditEvent struct {
 	ID          int64
 	ActorUserID *uuid.UUID

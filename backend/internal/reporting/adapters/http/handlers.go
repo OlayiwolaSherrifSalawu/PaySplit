@@ -54,6 +54,8 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Get("/admin/users", h.adminUsers)
 		r.Get("/admin/users/{id}", h.adminUser)
 		r.Get("/admin/salary-payments", h.adminSalaryPayments)
+		r.Get("/admin/pay-ins", h.adminPayIns)
+		r.Get("/admin/pay-ins/{id}", h.adminPayIn)
 	})
 }
 

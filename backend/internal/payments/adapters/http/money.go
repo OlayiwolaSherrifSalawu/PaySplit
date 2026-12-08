@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
 	paymentsapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/httpserver"
@@ -63,16 +65,16 @@ func (h *Handler) salaryAccount(w http.ResponseWriter, r *http.Request) {
 // customer who passed KYC and already has a salary account.
 func (h *Handler) payIn(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Email  string `json:"email"`
+		UserID string `json:"userId"`
 		Amount string `json:"amount"`
 	}
 	if !httpserver.DecodeJSON(w, r, &body) {
 		return
 	}
-	userID, err := h.admin.FindCustomer(r.Context(), body.Email)
+	userID, err := uuid.Parse(body.UserID)
 	if err != nil {
-		httpserver.WriteError(w, http.StatusNotFound, "customer_not_found", "No customer has that email.",
-			map[string]string{"email": "No customer has that email"})
+		httpserver.WriteError(w, http.StatusBadRequest, "validation_failed", "Please fix the highlighted fields.",
+			map[string]string{"userId": "Choose a customer from the list"})
 		return
 	}
 	ok, err := h.admin.Eligible(r.Context(), userID)
@@ -84,12 +86,12 @@ func (h *Handler) payIn(w http.ResponseWriter, r *http.Request) {
 		httpserver.WriteError(w, http.StatusForbidden, "kyc_required", "This customer hasn't finished identity verification.", nil)
 		return
 	}
-	res, err := h.svc.PayIn(r.Context(), userID, body.Amount)
+	admin, _ := identityhttp.PrincipalFrom(r.Context())
+	res, err := h.svc.PayIn(r.Context(), admin.User.ID, userID, body.Amount)
 	var ve paymentsapp.ValidationError
 	switch {
 	case err == nil:
-		admin, _ := identityhttp.PrincipalFrom(r.Context())
-		h.log.Info("admin pay-in", "admin", admin.User.ID, "customer", userID, "reference", res.Reference, "outcome", res.Outcome)
+		h.log.Info("admin pay-in", "admin", admin.User.ID, "customer", userID, "run", res.ID, "reference", res.Reference, "outcome", res.Outcome)
 		httpserver.WriteJSON(w, http.StatusOK, res)
 	case errors.As(err, &ve):
 		httpserver.WriteError(w, http.StatusBadRequest, "validation_failed", "Please fix the highlighted fields.", ve.Fields)

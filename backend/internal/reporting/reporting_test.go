@@ -837,3 +837,60 @@ func TestAdminSalaryPaymentsFilter(t *testing.T) {
 		t.Fatal("an unknown split status should be refused")
 	}
 }
+
+// FR-32: the admin follows a pay-in: was the salary confirmed, and what did
+// the automatic split do with it, rule by rule.
+func TestPayInRunView(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u, _ := e.person(t, "approved", true)
+	var admin uuid.UUID
+	if err := e.pool.QueryRow(ctx, `INSERT INTO users (first_name, last_name, email, password_hash, role) VALUES ('Ad','Min',$1,'x','admin') RETURNING id`,
+		dbtest.UniqueEmail(t)).Scan(&admin); err != nil {
+		t.Fatal(err)
+	}
+	e.rule(t, u, splitapp.RuleInput{Name: "Rent", DestinationType: "wallet", DestinationID: e.wallet(t, u, "Rent"), AmountKind: "fixed", Amount: "30000", Priority: 1})
+	res, err := e.pay.PayIn(ctx, admin, u, "100000")
+	if err != nil || res.Outcome != payapp.OutcomeCredited {
+		t.Fatalf("pay-in = %+v, %v", res, err)
+	}
+
+	before, err := e.svc.AdminPayIn(ctx, res.ID)
+	if err != nil || !before.SalaryConfirmed || before.Split != nil || before.UserID != u || before.Amount != "100,000.00" || before.Outcome != "credited" {
+		t.Fatalf("before the split = %+v, %v", before, err)
+	}
+	var payment uuid.UUID
+	if err := e.pool.QueryRow(ctx, `SELECT id FROM salary_payments WHERE provider_reference = $1`, res.Reference).Scan(&payment); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(map[string]any{"userId": u.String(), "salaryPaymentId": payment.String(), "amountKobo": 10000000})
+	if err := e.split.HandleAutoSplit(ctx, payload); err != nil {
+		t.Fatal(err)
+	}
+	v, err := e.svc.AdminPayIn(ctx, res.ID)
+	if err != nil || v.Split == nil {
+		t.Fatalf("after the split = %+v, %v", v, err)
+	}
+	if v.Split.Status != "successful" || v.Split.Allocated != "30,000.00" || v.Split.Remaining != "70,000.00" || len(v.Split.Lines) != 1 ||
+		v.Split.Lines[0].Priority != 1 || v.Split.Lines[0].Destination != "Rent" || v.Split.Lines[0].Outcome != "allocated" {
+		t.Fatalf("split = %+v", v.Split)
+	}
+
+	// A pay-in the provider never confirmed: no salary, so no split.
+	var lost uuid.UUID
+	if err := e.pool.QueryRow(ctx, `INSERT INTO admin_pay_ins (admin_id, user_id, amount_kobo, reference, outcome) VALUES ($1, $2, 5000, $3, 'credited') RETURNING id`,
+		admin, u, "SIM-"+uuid.NewString()).Scan(&lost); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := e.svc.AdminPayIn(ctx, lost); err != nil || v.SalaryConfirmed || v.Split != nil {
+		t.Fatalf("unconfirmed = %+v, %v", v, err)
+	}
+	// Other packages record pay-ins in the same database, so look for ours.
+	runs, err := e.svc.AdminPayIns(ctx, 20)
+	if err != nil || !slices.ContainsFunc(runs, func(r app.PayInRunView) bool { return r.ID == lost && r.Split == nil }) {
+		t.Fatalf("runs = %+v, %v", runs, err)
+	}
+	if _, err := e.svc.AdminPayIn(ctx, uuid.New()); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("unknown run: %v", err)
+	}
+}

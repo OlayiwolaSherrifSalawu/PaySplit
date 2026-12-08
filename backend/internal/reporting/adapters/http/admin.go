@@ -83,3 +83,21 @@ func (h *Handler) adminSalaryPayments(w http.ResponseWriter, r *http.Request) {
 	v, err := h.svc.AdminSalaryPayments(r.Context(), f)
 	h.reply(w, r, v, err)
 }
+
+// recentPayIns is how many runs the admin home lists.
+const recentPayIns = 20
+
+func (h *Handler) adminPayIns(w http.ResponseWriter, r *http.Request) {
+	v, err := h.svc.AdminPayIns(r.Context(), recentPayIns)
+	h.reply(w, r, map[string]any{"runs": v}, err)
+}
+
+func (h *Handler) adminPayIn(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		h.reply(w, r, nil, err)
+		return
+	}
+	v, err := h.svc.AdminPayIn(r.Context(), id)
+	h.reply(w, r, v, err)
+}

@@ -124,6 +124,31 @@ func (q *Queries) GetVirtualAccountByRef(ctx context.Context, accountReference s
 	return i, err
 }
 
+const insertPayIn = `-- name: InsertPayIn :one
+INSERT INTO admin_pay_ins (admin_id, user_id, amount_kobo, reference, outcome) VALUES ($1, $2, $3, $4, $5) RETURNING id
+`
+
+type InsertPayInParams struct {
+	AdminID    uuid.UUID
+	UserID     uuid.UUID
+	AmountKobo int64
+	Reference  string
+	Outcome    string
+}
+
+func (q *Queries) InsertPayIn(ctx context.Context, arg InsertPayInParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertPayIn,
+		arg.AdminID,
+		arg.UserID,
+		arg.AmountKobo,
+		arg.Reference,
+		arg.Outcome,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertSalaryPayment = `-- name: InsertSalaryPayment :one
 INSERT INTO salary_payments (user_id, provider, provider_reference, amount_kobo, paid_at, entry_id)
 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id

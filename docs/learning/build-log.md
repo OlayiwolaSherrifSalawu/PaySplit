@@ -1130,3 +1130,25 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - `TestAdminUserMasksAccounts`, `TestAdminViewIsAudited`, `TestAdminRoutesForbidCustomers` (403 for a customer, 401 signed out).
   - The destinations and splitting HTTP tests now also check their admin routes.
   - All failed first, then passed.
+
+### M5 Task 7: admin pay-in runs (FR-32)
+- **Every pay-in is recorded.** Migration `00016_admin_pay_ins.sql` adds `admin_pay_ins`: admin, customer, amount, the `SIM-` reference, the outcome, and when.
+  - It is **append-only** (the same trigger as the ledger), so the record of who sent test money can't be edited.
+  - This row is the pay-in's audit record; the slog line also carries the run ID.
+  - An index on `salary_payments.provider_reference` lets a run find its salary.
+- **`PayIn(ctx, adminID, userID, amount)`** builds and signs the webhook as before, runs it through `HandleWebhook`, then records the run and returns its `id`.
+  - If recording fails after the salary was credited, the admin sees an error, and the payment still shows in the salary payments list.
+- **The request is `{userId, amount}`.** The admin picks the customer from the user list, so the email lookup (`FindCustomer`, `CustomerByEmail`) was removed.
+  - An unknown ID, or an admin's, isn't eligible → 403 `kyc_required`.
+  - A malformed ID → 400 on `userId`.
+- **Run view** `GET /api/admin/pay-ins/{id}`:
+  - `salaryConfirmed` turns true only once a salary payment with that reference exists;
+  - `split` stays `null` until the automatic split for that payment has run;
+  - then it shows the status, base, allocated, left in salary, and each rule's line (priority snapshot, requested → allocated, reason, transfer status).
+  - The page will never claim success early. Reporting can't import splitting, so the status rule is repeated in a small `runStatus`, which is tested through the view.
+- `GET /api/admin/pay-ins` lists the 20 most recent runs.
+- **Tests:**
+  - `TestPayInIsRecorded`.
+  - `TestPayInRunView`: confirmed but not yet split → `split` null. After `HandleAutoSplit` → successful, ₦30,000 allocated, ₦70,000 left, line #1 Rent. A run with no salary → not confirmed, no split. An unknown run → not found.
+  - The HTTP pay-in test now uses `userId`.
+  - All failed first, then passed.

@@ -133,18 +133,22 @@ func (s *Service) receive(ctx context.Context, ev PaymentEvent) (Outcome, error)
 	return outcome, nil
 }
 
-// PayInResult is what the admin sees after a simulated pay-in.
+// PayInResult is what the admin sees after a simulated pay-in. ID is the
+// recorded run, which the admin then follows (FR-32).
 type PayInResult struct {
-	Outcome   Outcome `json:"outcome"`
-	Reference string  `json:"reference"`
+	ID        uuid.UUID `json:"id"`
+	Outcome   Outcome   `json:"outcome"`
+	Reference string    `json:"reference"`
 }
 
 // PayIn simulates an employer paying salary into the customer's account
 // (FR-32). The sandbox has no API to trigger a real transfer, so we build
 // the provider's webhook, sign it with the provider secret, and hand it to
 // HandleWebhook: the same checks and the same recording as real money.
-// The caller (the admin route) checks KYC eligibility first.
-func (s *Service) PayIn(ctx context.Context, userID uuid.UUID, amount string) (PayInResult, error) {
+// The caller (the admin route) checks KYC eligibility first. The run is
+// then recorded with the admin who sent it; that row is the pay-in's audit
+// record.
+func (s *Service) PayIn(ctx context.Context, adminID, userID uuid.UUID, amount string) (PayInResult, error) {
 	kobo, err := money.ParseNaira(amount)
 	if err != nil {
 		return PayInResult{}, ValidationError{Fields: map[string]string{"amount": "Enter an amount like 250000 or 250000.50"}}
@@ -168,5 +172,11 @@ func (s *Service) PayIn(ctx context.Context, userID uuid.UUID, amount string) (P
 	if err != nil {
 		return PayInResult{}, err
 	}
-	return PayInResult{Outcome: out, Reference: ref}, nil
+	// The salary is already recorded; if this insert fails the admin gets an
+	// error, and the payment still shows in the salary payments list.
+	id, err := s.Store.RecordPayIn(ctx, adminID, userID, kobo, ref, out)
+	if err != nil {
+		return PayInResult{}, err
+	}
+	return PayInResult{ID: id, Outcome: out, Reference: ref}, nil
 }

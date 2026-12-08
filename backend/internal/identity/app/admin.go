@@ -35,23 +35,6 @@ func (s *Service) CreateAdmin(ctx context.Context, first, last, email, password 
 	return admin, err
 }
 
-// CustomerByEmail finds a customer for an admin tool (the simulated pay-in).
-// Admins and unknown or malformed emails are all ErrNotFound.
-func (s *Service) CustomerByEmail(ctx context.Context, rawEmail string) (domain.User, error) {
-	email, err := domain.NormalizeEmail(rawEmail)
-	if err != nil {
-		return domain.User{}, ErrNotFound
-	}
-	u, _, err := s.Store.UserByEmail(ctx, email)
-	if err != nil {
-		return domain.User{}, err
-	}
-	if u.Role != domain.RoleCustomer {
-		return domain.User{}, ErrNotFound
-	}
-	return u, nil
-}
-
 // AuditAdminView records that an admin opened a customer's details
 // (FR-29). Reporting calls it through a port before answering, so a view
 // that can't be logged isn't shown.

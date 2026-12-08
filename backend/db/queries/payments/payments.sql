@@ -50,3 +50,6 @@ UPDATE transfers SET attempts = attempts + 1, last_attempt_at = $2, updated_at =
 
 -- name: RecordAttemptError :exec
 UPDATE transfers SET last_error = $2, updated_at = now() WHERE id = $1;
+
+-- name: InsertPayIn :one
+INSERT INTO admin_pay_ins (admin_id, user_id, amount_kobo, reference, outcome) VALUES ($1, $2, $3, $4, $5) RETURNING id;

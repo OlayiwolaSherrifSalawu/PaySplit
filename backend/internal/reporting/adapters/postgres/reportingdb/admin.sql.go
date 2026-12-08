@@ -12,6 +12,112 @@ import (
 	"github.com/google/uuid"
 )
 
+const adminPayIn = `-- name: AdminPayIn :one
+SELECT p.id, a.email::text AS admin, p.user_id, (u.first_name || ' ' || u.last_name)::text AS customer,
+       p.amount_kobo, p.reference, p.outcome, p.created_at, sp.id AS salary_payment_id,
+       x.id AS execution_id, COALESCE(x.base_kobo, 0)::bigint AS base_kobo,
+       COALESCE(x.available_kobo, 0)::bigint AS available_kobo, COALESCE(x.allocated_kobo, 0)::bigint AS allocated_kobo
+FROM admin_pay_ins p
+JOIN users a ON a.id = p.admin_id
+JOIN users u ON u.id = p.user_id
+LEFT JOIN salary_payments sp ON sp.provider_reference = p.reference
+LEFT JOIN split_executions x ON x.salary_payment_id = sp.id AND x.trigger = 'auto'
+WHERE p.id = $1::uuid
+`
+
+type AdminPayInRow struct {
+	ID              uuid.UUID
+	Admin           string
+	UserID          uuid.UUID
+	Customer        string
+	AmountKobo      int64
+	Reference       string
+	Outcome         string
+	CreatedAt       time.Time
+	SalaryPaymentID *uuid.UUID
+	ExecutionID     *uuid.UUID
+	BaseKobo        int64
+	AvailableKobo   int64
+	AllocatedKobo   int64
+}
+
+// One pay-in with the automatic split its salary triggered, if it ran.
+func (q *Queries) AdminPayIn(ctx context.Context, id uuid.UUID) (AdminPayInRow, error) {
+	row := q.db.QueryRow(ctx, adminPayIn, id)
+	var i AdminPayInRow
+	err := row.Scan(
+		&i.ID,
+		&i.Admin,
+		&i.UserID,
+		&i.Customer,
+		&i.AmountKobo,
+		&i.Reference,
+		&i.Outcome,
+		&i.CreatedAt,
+		&i.SalaryPaymentID,
+		&i.ExecutionID,
+		&i.BaseKobo,
+		&i.AvailableKobo,
+		&i.AllocatedKobo,
+	)
+	return i, err
+}
+
+const adminPayIns = `-- name: AdminPayIns :many
+SELECT p.id, a.email::text AS admin, p.user_id, (u.first_name || ' ' || u.last_name)::text AS customer,
+       p.amount_kobo, p.reference, p.outcome, p.created_at, sp.id AS salary_payment_id
+FROM admin_pay_ins p
+JOIN users a ON a.id = p.admin_id
+JOIN users u ON u.id = p.user_id
+LEFT JOIN salary_payments sp ON sp.provider_reference = p.reference
+ORDER BY p.created_at DESC, p.id
+LIMIT $1::int
+`
+
+type AdminPayInsRow struct {
+	ID              uuid.UUID
+	Admin           string
+	UserID          uuid.UUID
+	Customer        string
+	AmountKobo      int64
+	Reference       string
+	Outcome         string
+	CreatedAt       time.Time
+	SalaryPaymentID *uuid.UUID
+}
+
+// FR-32: the pay-ins admins have sent, newest first. salary_payment_id is
+// set once the provider's confirmation recorded the salary.
+func (q *Queries) AdminPayIns(ctx context.Context, rowLimit int32) ([]AdminPayInsRow, error) {
+	rows, err := q.db.Query(ctx, adminPayIns, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminPayInsRow
+	for rows.Next() {
+		var i AdminPayInsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Admin,
+			&i.UserID,
+			&i.Customer,
+			&i.AmountKobo,
+			&i.Reference,
+			&i.Outcome,
+			&i.CreatedAt,
+			&i.SalaryPaymentID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminSalaryPayments = `-- name: AdminSalaryPayments :many
 WITH rows AS (
     SELECT sp.id, sp.user_id, (u.first_name || ' ' || u.last_name)::text AS customer, u.email::text AS email,
@@ -242,6 +348,54 @@ func (q *Queries) AdminUsers(ctx context.Context, arg AdminUsersParams) ([]Admin
 			&i.KycStatus,
 			&i.HasAccount,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const runLines = `-- name: RunLines :many
+SELECT COALESCE(l.priority, r.priority)::int AS priority, l.destination_label, l.requested_kobo, l.allocated_kobo, l.outcome,
+       COALESCE(t.status, '')::text AS transfer_status
+FROM split_lines l
+JOIN split_rules r ON r.id = l.rule_id
+LEFT JOIN transfers t ON t.split_line_id = l.id
+WHERE l.execution_id = $1::uuid
+ORDER BY l.position
+`
+
+type RunLinesRow struct {
+	Priority         int32
+	DestinationLabel string
+	RequestedKobo    int64
+	AllocatedKobo    int64
+	Outcome          string
+	TransferStatus   string
+}
+
+// An execution's lines in the order they ran, with the priority as it was
+// then (or the rule's, for lines from before the snapshot).
+func (q *Queries) RunLines(ctx context.Context, executionID uuid.UUID) ([]RunLinesRow, error) {
+	rows, err := q.db.Query(ctx, runLines, executionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RunLinesRow
+	for rows.Next() {
+		var i RunLinesRow
+		if err := rows.Scan(
+			&i.Priority,
+			&i.DestinationLabel,
+			&i.RequestedKobo,
+			&i.AllocatedKobo,
+			&i.Outcome,
+			&i.TransferStatus,
 		); err != nil {
 			return nil, err
 		}

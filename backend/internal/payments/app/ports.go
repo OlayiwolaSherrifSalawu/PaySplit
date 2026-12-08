@@ -30,6 +30,8 @@ type Store interface {
 	RecordAttempt(ctx context.Context, id uuid.UUID, at time.Time) error
 	// RecordAttemptError keeps a safe summary of why the last attempt failed.
 	RecordAttemptError(ctx context.Context, id uuid.UUID, summary string) error
+	// RecordPayIn keeps the admin's simulated pay-in and its outcome (FR-32).
+	RecordPayIn(ctx context.Context, adminID, userID uuid.UUID, amountKobo int64, reference string, outcome Outcome) (uuid.UUID, error)
 
 	// InTx runs fn in one database transaction: commit if it returns nil.
 	InTx(ctx context.Context, fn func(Tx) error) error

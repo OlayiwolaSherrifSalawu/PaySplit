@@ -53,10 +53,6 @@ func newMoneyHTTP(t *testing.T) *moneyHTTP {
 	ih := identityhttp.NewHandler(ids, identityhttp.CookieConfigFor(false), logger, 0)
 	e.svc = paymentsapp.NewService(paymentspg.NewStore(pool), &fakebank.Provider{}, monnify.Webhook{Secret: whsec}, []byte("seal-key"), time.Now)
 	ph := paymentshttp.NewHandler(e.svc, logger, paymentshttp.AdminDeps{
-		FindCustomer: func(ctx context.Context, email string) (uuid.UUID, error) {
-			u, err := ids.CustomerByEmail(ctx, email)
-			return u.ID, err
-		},
 		Eligible: func(_ context.Context, id uuid.UUID) (bool, error) { return e.eligible[id], nil },
 	})
 	e.h = httpserver.NewRouter(httpserver.Deps{
@@ -188,30 +184,36 @@ func TestAdminPayIn(t *testing.T) {
 	e := newMoneyHTTP(t)
 	_, _, admin := e.user(t, "admin")
 	id, email, customer := e.user(t, "customer")
-	payIn := func(c *http.Cookie, email, amount string) *httptest.ResponseRecorder {
-		b, _ := json.Marshal(map[string]string{"email": email, "amount": amount})
+	// The admin picks the customer from the user list, so the body carries
+	// their ID, not an email.
+	payIn := func(c *http.Cookie, userID, amount string) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(map[string]string{"userId": userID, "amount": amount})
 		return e.do("POST", "/api/admin/pay-ins", b, nil, c)
 	}
+	user := id.String()
 
-	if rec := payIn(customer, email, "1000"); rec.Code != 403 {
+	if rec := payIn(customer, user, "1000"); rec.Code != 403 {
 		t.Fatalf("customer calling admin route = %d", rec.Code)
 	}
-	if rec := payIn(admin, "nobody@test.paysplit.dev", "1000"); rec.Code != 404 {
+	if rec := payIn(admin, "not-a-uuid", "1000"); rec.Code != 400 || !bytes.Contains(rec.Body.Bytes(), []byte(`"userId"`)) {
+		t.Fatalf("bad user ID = %d %s", rec.Code, rec.Body)
+	}
+	if rec := payIn(admin, uuid.NewString(), "1000"); rec.Code != 403 || !bytes.Contains(rec.Body.Bytes(), []byte("kyc_required")) {
 		t.Fatalf("unknown customer = %d %s", rec.Code, rec.Body)
 	}
-	if rec := payIn(admin, email, "1000"); rec.Code != 403 || !bytes.Contains(rec.Body.Bytes(), []byte("kyc_required")) {
+	if rec := payIn(admin, user, "1000"); rec.Code != 403 || !bytes.Contains(rec.Body.Bytes(), []byte("kyc_required")) {
 		t.Fatalf("unverified customer = %d %s", rec.Code, rec.Body)
 	}
 	e.eligible[id] = true
-	if rec := payIn(admin, email, "1000"); rec.Code != 409 || !bytes.Contains(rec.Body.Bytes(), []byte("no_salary_account")) {
+	if rec := payIn(admin, user, "1000"); rec.Code != 409 || !bytes.Contains(rec.Body.Bytes(), []byte("no_salary_account")) {
 		t.Fatalf("no account yet = %d %s", rec.Code, rec.Body)
 	}
 	e.provision(t, id, email)
-	if rec := payIn(admin, email, "1.234"); rec.Code != 400 || !bytes.Contains(rec.Body.Bytes(), []byte(`"amount"`)) {
+	if rec := payIn(admin, user, "1.234"); rec.Code != 400 || !bytes.Contains(rec.Body.Bytes(), []byte(`"amount"`)) {
 		t.Fatalf("bad amount = %d %s", rec.Code, rec.Body)
 	}
-	rec := payIn(admin, email, "350000")
-	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"outcome":"credited"`)) {
+	rec := payIn(admin, user, "350000")
+	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"outcome":"credited"`)) || !bytes.Contains(rec.Body.Bytes(), []byte(`"id":"`)) {
 		t.Fatalf("pay-in = %d %s", rec.Code, rec.Body)
 	}
 	if got := balance(t, e, customer); got != 35000000 {

@@ -55,6 +55,18 @@ func (e *moneyEnv) customer(t *testing.T) (uuid.UUID, string) {
 	return id, email
 }
 
+// admin is an administrator, the one who sends a simulated pay-in.
+func (e *moneyEnv) admin(t *testing.T) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(context.Background(),
+		`INSERT INTO users (first_name, last_name, email, password_hash, email_verified_at, role) VALUES ('Ad','Min',$1,'x',now(),'admin') RETURNING id`,
+		dbtest.UniqueEmail(t)).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func (e *moneyEnv) provisionPayload(t *testing.T, id uuid.UUID, email string) json.RawMessage {
 	t.Helper()
 	s, err := sealed.Seal(sealKey, "70123456789")
@@ -243,7 +255,7 @@ func TestIgnoredEventAcknowledged(t *testing.T) {
 func TestPayInRequiresSalaryAccount(t *testing.T) {
 	e := newMoneyEnv(t)
 	id, _ := e.customer(t)
-	if _, err := e.svc.PayIn(context.Background(), id, "5000"); !errors.Is(err, app.ErrNoSalaryAccount) {
+	if _, err := e.svc.PayIn(context.Background(), e.admin(t), id, "5000"); !errors.Is(err, app.ErrNoSalaryAccount) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -253,7 +265,7 @@ func TestPayInValidatesAmount(t *testing.T) {
 	id := e.provisioned(t)
 	for _, amt := range []string{"", "0", "-5", "1.234", "abc", "10000000.01"} {
 		var ve app.ValidationError
-		if _, err := e.svc.PayIn(context.Background(), id, amt); !errors.As(err, &ve) || ve.Fields["amount"] == "" {
+		if _, err := e.svc.PayIn(context.Background(), e.admin(t), id, amt); !errors.As(err, &ve) || ve.Fields["amount"] == "" {
 			t.Errorf("PayIn(%q) err = %v; want ValidationError{amount}", amt, err)
 		}
 	}
@@ -262,7 +274,7 @@ func TestPayInValidatesAmount(t *testing.T) {
 func TestPayInCreditsThroughWebhookPath(t *testing.T) {
 	e := newMoneyEnv(t)
 	id := e.provisioned(t)
-	res, err := e.svc.PayIn(context.Background(), id, "250000.50")
+	res, err := e.svc.PayIn(context.Background(), e.admin(t), id, "250000.50")
 	if err != nil || res.Outcome != app.OutcomeCredited || !strings.HasPrefix(res.Reference, "SIM-") {
 		t.Fatalf("res = %+v, %v", res, err)
 	}
@@ -274,10 +286,26 @@ func TestPayInCreditsThroughWebhookPath(t *testing.T) {
 	}
 }
 
+// FR-32: every pay-in is recorded with who sent it, to whom, how much, its
+// reference and what happened, so the admin can follow its run.
+func TestPayInIsRecorded(t *testing.T) {
+	e := newMoneyEnv(t)
+	id := e.provisioned(t)
+	admin := e.admin(t)
+	res, err := e.svc.PayIn(context.Background(), admin, id, "1500")
+	if err != nil || res.ID == uuid.Nil || res.Outcome != app.OutcomeCredited {
+		t.Fatalf("res = %+v, %v", res, err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM admin_pay_ins WHERE id = $1 AND admin_id = $2 AND user_id = $3 AND amount_kobo = 150000
+		AND reference = $4 AND outcome = 'credited'`, res.ID, admin, id, res.Reference); n != 1 {
+		t.Fatal("pay-in not recorded")
+	}
+}
+
 func TestSalaryReceivedEmailQueued(t *testing.T) {
 	e := newMoneyEnv(t)
 	id := e.provisioned(t)
-	res, err := e.svc.PayIn(context.Background(), id, "1000")
+	res, err := e.svc.PayIn(context.Background(), e.admin(t), id, "1000")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +326,7 @@ func TestSalaryReceivedEmailQueued(t *testing.T) {
 func TestAutoSplitQueuedWithPayment(t *testing.T) {
 	e := newMoneyEnv(t)
 	id := e.provisioned(t)
-	if _, err := e.svc.PayIn(context.Background(), id, "1000"); err != nil {
+	if _, err := e.svc.PayIn(context.Background(), e.admin(t), id, "1000"); err != nil {
 		t.Fatal(err)
 	}
 	if n := e.count(t, `SELECT count(*) FROM jobs j JOIN salary_payments p ON p.id::text = j.payload->>'salaryPaymentId'
