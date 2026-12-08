@@ -305,7 +305,7 @@ func (s *Service) allocate(ctx context.Context, tx Tx, userID, execID uuid.UUID,
 	return tx.Enqueue(ctx, KindSendTransfer, map[string]string{"transferId": transferID.String()})
 }
 
-// summary queues the split summary email (FR-24) in the same transaction.
+// summary queues the split summary notice (FR-24) in the same transaction.
 func (s *Service) summary(ctx context.Context, tx Tx, userID uuid.UUID, e Execution) error {
 	first, email, err := tx.Contact(ctx, userID)
 	if err != nil {
@@ -321,10 +321,13 @@ func (s *Service) summary(ctx context.Context, tx Tx, userID uuid.UUID, e Execut
 	if e.Trigger == TriggerManual {
 		how = "when you pressed Run Now"
 	}
-	return tx.Enqueue(ctx, KindEmailSend, map[string]any{
-		"to": email, "toName": first, "template": "split_summary",
-		"data": map[string]string{"firstName": first, "how": how, "allocated": money.FormatNaira(e.Allocated),
-			"left": money.FormatNaira(e.AvailableKobo - e.Allocated), "rules": fmt.Sprint(len(e.Lines)), "skipped": fmt.Sprint(skipped)},
+	allocated := money.FormatNaira(e.Allocated)
+	return tx.Enqueue(ctx, KindNotify, map[string]any{
+		"userId": userID, "event": "split_summary", "key": "split_summary:" + e.ID.String(),
+		"title": "Salary split", "body": "₦" + allocated + " was split across your rules.",
+		"email": map[string]any{"to": email, "toName": first, "template": "split_summary",
+			"data": map[string]string{"firstName": first, "how": how, "allocated": allocated,
+				"left": money.FormatNaira(e.AvailableKobo - e.Allocated), "rules": fmt.Sprint(len(e.Lines)), "skipped": fmt.Sprint(skipped)}},
 	})
 }
 

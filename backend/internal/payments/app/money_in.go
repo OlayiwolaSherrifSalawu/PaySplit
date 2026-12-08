@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -26,9 +27,20 @@ const MaxPayInKobo = 10_000_000_00
 
 var ErrNoSalaryAccount = errors.New("payments: customer has no salary account yet")
 
-// KindEmailSend and the email payload shape are the notifications
-// context's contract (repeated here so payments doesn't import it).
-const KindEmailSend = "email.send"
+// KindNotify and its payload shape are the notifications context's
+// contract (repeated here so payments doesn't import it; a test checks the
+// kinds match). One notify job per event: notifications writes the in-app
+// notice and sends the email the customer's preferences allow (FR-24).
+const KindNotify = "notifications.notify"
+
+// lagos is West Africa Time, for dates in receipts.
+var lagos = time.FixedZone("WAT", 60*60)
+
+// notify is the notify job payload.
+func notify(userID uuid.UUID, event, key, title, body, to, toName string, data map[string]string) map[string]any {
+	return map[string]any{"userId": userID, "event": event, "key": key, "title": title, "body": body,
+		"email": map[string]any{"to": to, "toName": toName, "template": event, "data": data}}
+}
 
 // KindAutoSplit is the splitting context's job (repeated here, checked
 // equal by a test); KindSendTransfer is ours, queued by splitting.
@@ -119,13 +131,12 @@ func (s *Service) receive(ctx context.Context, ev PaymentEvent) (Outcome, error)
 		if err != nil {
 			return err
 		}
-		// Queued in the same transaction (outbox): no email for a payment
-		// that rolled back, and no recorded payment without its email.
-		return tx.Enqueue(ctx, KindEmailSend, map[string]any{
-			"to": cust.Email, "toName": cust.FirstName, "template": "salary_received",
-			"data": map[string]string{"firstName": cust.FirstName,
-				"amount": money.FormatNaira(ev.AmountKobo), "balance": money.FormatNaira(balance)},
-		})
+		// Queued in the same transaction (outbox): no notice for a payment
+		// that rolled back, and no recorded payment without its notice.
+		amount := money.FormatNaira(ev.AmountKobo)
+		return tx.Enqueue(ctx, KindNotify, notify(cust.UserID, "salary_received", "salary_received:"+paymentID.String(),
+			"Salary received", "₦"+amount+" arrived in your salary account.", cust.Email, cust.FirstName,
+			map[string]string{"firstName": cust.FirstName, "amount": amount, "balance": money.FormatNaira(balance)}))
 	})
 	if err != nil {
 		return "", err

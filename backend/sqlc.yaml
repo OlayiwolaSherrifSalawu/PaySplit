@@ -94,3 +94,12 @@ sql:
         out: "internal/reporting/adapters/postgres/reportingdb"
         sql_package: "pgx/v5"
         emit_pointers_for_null_types: true
+  - engine: "postgresql"
+    schema: "db/migrations"
+    queries: "db/queries/notifications"
+    gen:
+      go:
+        package: "notificationsdb"
+        out: "internal/notifications/adapters/postgres/notificationsdb"
+        sql_package: "pgx/v5"
+        emit_pointers_for_null_types: true

@@ -1,0 +1,69 @@
+// Package postgres is the notifications store: in-app notices,
+// preferences, and the delivery jobs queued with them.
+package postgres
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/postgres/notificationsdb"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/jobs"
+)
+
+type Store struct {
+	*tx
+	pool *pgxpool.Pool
+}
+
+func NewStore(pool *pgxpool.Pool) *Store {
+	return &Store{tx: &tx{q: notificationsdb.New(pool), db: pool}, pool: pool}
+}
+
+func (s *Store) InTx(ctx context.Context, fn func(app.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(t pgx.Tx) error {
+		return fn(&tx{q: notificationsdb.New(t), db: t})
+	})
+}
+
+func (s *Store) SetPreference(ctx context.Context, userID uuid.UUID, event, channel string, enabled bool, at time.Time) error {
+	return s.q.SetPreference(ctx, notificationsdb.SetPreferenceParams{UserID: userID, Event: event, Channel: channel, Enabled: enabled, UpdatedAt: at})
+}
+
+type tx struct {
+	q  *notificationsdb.Queries
+	db jobs.DBTX
+}
+
+func (t *tx) InsertNotification(ctx context.Context, n app.Notification) (bool, error) {
+	_, err := t.q.InsertNotification(ctx, notificationsdb.InsertNotificationParams{UserID: n.UserID, Event: n.Event, Key: n.Key,
+		Title: n.Title, Body: n.Body, CreatedAt: n.At})
+	if errors.Is(err, pgx.ErrNoRows) { // ON CONFLICT DO NOTHING: already notified
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (t *tx) Preferences(ctx context.Context, userID uuid.UUID) (map[string]map[string]bool, error) {
+	rows, err := t.q.Preferences(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]bool{}
+	for _, r := range rows {
+		if out[r.Event] == nil {
+			out[r.Event] = map[string]bool{}
+		}
+		out[r.Event][r.Channel] = r.Enabled
+	}
+	return out, nil
+}
+
+func (t *tx) Enqueue(ctx context.Context, kind string, payload any) error {
+	return jobs.Enqueue(ctx, t.db, kind, payload)
+}

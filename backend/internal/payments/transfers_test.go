@@ -136,9 +136,34 @@ func TestPendingTransferQueuesCheckThenFailureReturnsMoney(t *testing.T) {
 	if got := e.salaryOf(t, user); got != 100000 {
 		t.Fatalf("salary = %d; the failed transfer's money should be back", got)
 	}
-	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'transfer_failed'
-		AND payload->>'to' = (SELECT email FROM users WHERE id = $1)`, user); n != 1 {
-		t.Fatalf("failure emails = %d", n)
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'notifications.notify' AND payload->>'key' = 'transfer_failed:' || $2::text
+		AND payload->>'userId' = $1::text AND payload->'email'->>'template' = 'transfer_failed'
+		AND payload->>'body' = '₦400.00 to Ahamad Musa didn''t go through. The money is back in your salary account.'`, user, id); n != 1 {
+		t.Fatalf("failure notices = %d", n)
+	}
+}
+
+// FR-24: a transfer that lands gets a receipt, once, however often the
+// provider tells us.
+func TestTransferSuccessQueuesReceipt(t *testing.T) {
+	e := newTransferEnv(t)
+	user, id, ref := e.transfer(t, 100000, 40000)
+	for range 2 {
+		e.event(t, ref, 40000, app.PayoutSuccess)
+	}
+	var n int
+	var body, tmpl, recipient, bank, reference string
+	if err := e.pool.QueryRow(context.Background(), `
+		SELECT count(*) OVER (), payload->>'body', payload->'email'->>'template', payload->'email'->'data'->>'recipient',
+		       payload->'email'->'data'->>'bank', payload->'email'->'data'->>'reference'
+		FROM jobs WHERE kind = 'notifications.notify' AND payload->>'key' = 'transfer_receipt:' || $1::text`, id).Scan(&n, &body, &tmpl, &recipient, &bank, &reference); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || body != "₦400.00 reached Ahamad Musa." || tmpl != "transfer_receipt" || recipient != "Ahamad Musa" || bank != "Access Bank" || reference != ref {
+		t.Fatalf("receipt jobs = %d: %q %s %s %s %s", n, body, tmpl, recipient, bank, reference)
+	}
+	if k := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'notifications.notify' AND payload->>'userId' = $1::text AND payload->>'event' = 'transfer_failed'`, user); k != 0 {
+		t.Fatalf("failure notices on success = %d", k)
 	}
 }
 

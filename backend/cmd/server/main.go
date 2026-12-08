@@ -27,7 +27,9 @@ import (
 	kycpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/adapters/postgres"
 	kycapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/brevo"
+	notifyhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/http"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/logmail"
+	notifypg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/postgres"
 	notifyapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/fakebank"
 	paymentshttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/http"
@@ -173,10 +175,17 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("mailer ready", "brevo", cfg.BrevoAPIKey != "")
 
-	// Background worker: emails, salary accounts, automatic splits, and
+	// Notifications (FR-24): each event's notify job writes the in-app
+	// notice and queues the deliveries the customer allows. Push and SMS
+	// come later; until then only email goes out.
+	notifications := notifyapp.NewService(notifypg.NewStore(pool), notifyapp.Channels{}, time.Now)
+	notificationsHTTP := notifyhttp.NewHandler(notifications, logger)
+
+	// Background worker: notices, emails, salary accounts, automatic splits, and
 	// sending and reconciling transfers.
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	worker := &jobs.Worker{Pool: pool, Logger: logger, Handlers: map[string]jobs.Handler{
+		notifyapp.KindNotify:             notifications.HandleNotify,
 		notifyapp.KindEmailSend:          notifyapp.HandleEmailJob(mailer),
 		paymentsapp.KindProvisionAccount: payments.HandleProvisionJob,
 		splittingapp.KindAutoSplit:       splitting.HandleAutoSplit,
@@ -204,6 +213,7 @@ func run(logger *slog.Logger) error {
 				destinationsHTTP.Mount(api)
 				splittingHTTP.Mount(api)
 				reportingHTTP.Mount(api)
+				notificationsHTTP.Mount(api)
 			},
 			Production: cfg.IsProduction(),
 		}),

@@ -19,7 +19,9 @@ import (
 const (
 	KindAutoSplit    = "splitting.auto_split"
 	KindSendTransfer = "payments.send_transfer"
-	KindEmailSend    = "email.send"
+	// KindNotify is the notifications context's job (FR-24): one per
+	// event, with the email inside. A test checks the kinds match.
+	KindNotify = "notifications.notify"
 )
 
 var (

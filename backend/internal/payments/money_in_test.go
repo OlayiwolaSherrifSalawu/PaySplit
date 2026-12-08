@@ -309,15 +309,21 @@ func TestSalaryReceivedEmailQueued(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var to, tmpl, amount, balance string
+	// One notify job (FR-24): the in-app notice, and the email inside it.
+	var event, key, body, tmpl, amount, balance string
 	if err := e.pool.QueryRow(context.Background(), `
-		SELECT j.payload->>'to', j.payload->>'template', j.payload->'data'->>'amount', j.payload->'data'->>'balance'
-		FROM jobs j JOIN users u ON u.email = j.payload->>'to'
-		WHERE j.kind = 'email.send' AND u.id = $1`, id).Scan(&to, &tmpl, &amount, &balance); err != nil {
-		t.Fatalf("salary email: %v (pay-in %+v)", err, res)
+		SELECT j.payload->>'event', j.payload->>'key', j.payload->>'body', j.payload->'email'->>'template',
+		       j.payload->'email'->'data'->>'amount', j.payload->'email'->'data'->>'balance'
+		FROM jobs j WHERE j.kind = 'notifications.notify' AND j.payload->>'userId' = $1::text`, id).Scan(&event, &key, &body, &tmpl, &amount, &balance); err != nil {
+		t.Fatalf("salary notice: %v (pay-in %+v)", err, res)
 	}
-	if tmpl != "salary_received" || amount != "1,000.00" || balance != "1,000.00" {
-		t.Fatalf("email = %s %s %s", tmpl, amount, balance)
+	var paymentID string
+	if err := e.pool.QueryRow(context.Background(), `SELECT id::text FROM salary_payments WHERE user_id = $1`, id).Scan(&paymentID); err != nil {
+		t.Fatal(err)
+	}
+	if event != "salary_received" || key != "salary_received:"+paymentID || body != "₦1,000.00 arrived in your salary account." ||
+		tmpl != "salary_received" || amount != "1,000.00" || balance != "1,000.00" {
+		t.Fatalf("notice = %s %s %q %s %s %s", event, key, body, tmpl, amount, balance)
 	}
 }
 

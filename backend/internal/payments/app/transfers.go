@@ -208,14 +208,18 @@ func (s *Service) settleTransfer(ctx context.Context, ev TransferEvent) (Outcome
 		if err := tx.SetTransferStatus(ctx, t.ID, to, ev.Reason, ev.ProviderReference); err != nil {
 			return err
 		}
+		// The customer hears either way (FR-24), in this transaction.
+		amount := money.FormatNaira(t.AmountKobo)
 		if into != ledger.KindSalary {
-			return nil
+			return tx.Enqueue(ctx, KindNotify, notify(t.UserID, "transfer_receipt", "transfer_receipt:"+t.ID.String(),
+				"Transfer sent", "₦"+amount+" reached "+t.AccountName+".", t.Email, t.FirstName,
+				map[string]string{"firstName": t.FirstName, "amount": amount, "recipient": t.AccountName, "bank": t.BankName,
+					"reference": t.Reference, "date": s.Now().In(lagos).Format("2 Jan 2006, 15:04")}))
 		}
-		return tx.Enqueue(ctx, KindEmailSend, map[string]any{
-			"to": t.Email, "toName": t.FirstName, "template": "transfer_failed",
-			"data": map[string]string{"firstName": t.FirstName, "amount": money.FormatNaira(t.AmountKobo),
-				"recipient": t.AccountName + " · " + t.BankName},
-		})
+		return tx.Enqueue(ctx, KindNotify, notify(t.UserID, "transfer_failed", "transfer_failed:"+t.ID.String(),
+			"Transfer failed", "₦"+amount+" to "+t.AccountName+" didn't go through. The money is back in your salary account.",
+			t.Email, t.FirstName, map[string]string{"firstName": t.FirstName, "amount": amount,
+				"recipient": t.AccountName + " · " + t.BankName}))
 	})
 	if err != nil {
 		return "", err

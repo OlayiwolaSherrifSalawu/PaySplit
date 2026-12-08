@@ -1,0 +1,11 @@
+<p>Hi {{.firstName}},</p>
+<p>Your transfer went through. Here is your receipt.</p>
+<table cellpadding="4">
+  <tr><td>Reference</td><td>{{.reference}}</td></tr>
+  <tr><td>Amount</td><td>₦{{.amount}}</td></tr>
+  <tr><td>To</td><td>{{.recipient}}</td></tr>
+  <tr><td>Bank</td><td>{{.bank}}</td></tr>
+  <tr><td>Date</td><td>{{.date}}</td></tr>
+</table>
+<p>Fee: ₦0.00</p>
+<p>You can download this receipt any time from Transactions in PaySplit.</p>

@@ -270,8 +270,10 @@ func TestAutoSplit(t *testing.T) {
 		h.Lines[1].TransferStatus != "pending" || h.Allocated != "80,000.00" {
 		t.Fatalf("history = %+v", h)
 	}
-	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'split_summary' AND payload->>'to' = (SELECT email FROM users WHERE id = $1)`, u); n != 1 {
-		t.Fatalf("summary emails = %d", n)
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'notifications.notify' AND payload->>'userId' = $1::text
+		AND payload->>'key' = 'split_summary:' || (SELECT id::text FROM split_executions WHERE user_id = $1::uuid)
+		AND payload->'email'->>'template' = 'split_summary' AND payload->>'body' = '₦80,000.00 was split across your rules.'`, u); n != 1 {
+		t.Fatalf("summary notices = %d", n)
 	}
 }
 

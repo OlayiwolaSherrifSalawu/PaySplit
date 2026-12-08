@@ -113,11 +113,39 @@ type LedgerAccount struct {
 	CreatedAt time.Time
 }
 
+type Notification struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Event     string
+	Key       string
+	Title     string
+	Body      string
+	ReadAt    *time.Time
+	CreatedAt time.Time
+}
+
+type NotificationPreference struct {
+	UserID    uuid.UUID
+	Event     string
+	Channel   string
+	Enabled   bool
+	UpdatedAt time.Time
+}
+
 type Posting struct {
 	ID        int64
 	EntryID   uuid.UUID
 	AccountID uuid.UUID
 	Amount    int64
+	CreatedAt time.Time
+}
+
+type PushSubscription struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Endpoint  string
+	P256dh    string
+	Auth      string
 	CreatedAt time.Time
 }
 

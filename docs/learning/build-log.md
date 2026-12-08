@@ -1220,3 +1220,18 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - identity: `TestClosedAccountSessionRefused` (an old session is refused, `IsClosed`, admins can't close here); HTTP `TestCloseAccountRoute`; email subject in `TestRenderAllTemplates`;
   - web: "close account asks for password and explains", "a closed account is marked Closed and gets no pay-in".
   - The Go tests first failed to compile (no `Closure`). A mutation check (removing the Login and Authenticate closed checks) made `TestCloseAccount` and `TestClosedAccountSessionRefused` fail, so they test the right thing.
+
+### M5 Task 10: one notify job per event, preferences, transfer receipts (FR-24)
+- **Before:** payments and splitting each queued an `email.send` job directly. That gave no in-app notice, no way to switch notices off, and no receipt when a transfer landed.
+- **Now: one `notifications.notify` job per event**, still queued **in the event's own transaction** (the outbox pattern: no notice for money that rolled back, no money moved without its notice). Its payload: `userId, event, key, title, body` and the `email` job inside it.
+- **The key makes it idempotent.** `key` is the event plus what it is about: `salary_received:<payment id>`, `split_summary:<execution id>`, `transfer_receipt:<transfer id>`, `transfer_failed:<transfer id>`. The `notifications.key` column is UNIQUE and the insert is `ON CONFLICT (key) DO NOTHING`. If no row comes back, the job is a replay and we stop, so a retried job never emails twice.
+- **The handler** (`HandleNotify`, one transaction): insert the in-app row, read preferences, then queue `email.send` (always available), `notifications.push` (only if this deployment has push) and `notifications.sms` (only if it has SMS). Push and SMS are off until Tasks 13–14 (`Channels{}` in `main.go`).
+- **Preferences** (migration `00019_notifications.sql`: `notifications`, `notification_preferences`, `push_subscriptions`):
+  - no row means on; a preference only ever switches a notice off;
+  - `transfer_failed` is **required**: a saved "off" is ignored, and trying to set one gives 409 `required`;
+  - unknown event or channel (including push when push isn't available) → 400;
+  - routes `GET` / `PUT /api/notification-preferences` (customers).
+- **Titles and bodies** never include account numbers, because they may show on a lock screen: "₦1,000.00 arrived in your salary account.", "₦80,000.00 was split across your rules.", "₦400.00 reached Ahamad Musa.", "… didn't go through. The money is back in your salary account."
+- **New transfer receipt:** pending → success now queues `transfer_receipt`, an email with reference, amount, recipient, bank, date (WAT) and "Fee: ₦0.00".
+- **Contracts:** payments and splitting can't import notifications, so they repeat the `"notifications.notify"` string. `TestNotifyKindMatches` fails if the three copies ever disagree.
+- **Tests:** `TestNotifyTwiceSendsOnce`, `TestDisabledOptionalChannelNotSent`, `TestRequiredEventIgnoresPreference`, `TestPreferenceDoesNotTouchMoney`, `TestPushAndSMSOnlyWhenAvailable`, `TestPreferenceRoutes`, `TestNotifyKindMatches`, `TestTransferSuccessQueuesReceipt` (a replayed SUCCESS still gives one receipt), `TestRenderTransferReceipt`; the salary, failed-transfer and split-summary tests now assert the notify job. All failed first. A mutation check (ignoring the dedupe) made `TestNotifyTwiceSendsOnce` fail with 2 emails.

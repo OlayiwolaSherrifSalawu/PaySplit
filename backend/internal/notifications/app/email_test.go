@@ -93,3 +93,19 @@ func TestEmailJobJSONShape(t *testing.T) {
 		t.Fatalf("json = %s", b)
 	}
 }
+
+// The receipt for a transfer that landed (FR-24): every key it needs is
+// present, so missingkey=error can't fire in production.
+func TestRenderTransferReceipt(t *testing.T) {
+	msg, err := Render(EmailJob{To: "a@x.com", Template: "transfer_receipt", Data: map[string]string{
+		"firstName": "Ada", "amount": "40,000.00", "recipient": "Ahamad Musa", "bank": "Access Bank",
+		"reference": "PS-abc", "date": "9 Dec 2026, 10:00"}})
+	if err != nil || msg.Subject != "Transfer receipt" {
+		t.Fatalf("render = %+v, %v", msg.Subject, err)
+	}
+	for _, want := range []string{"PS-abc", "40,000.00", "Ahamad Musa", "Access Bank", "9 Dec 2026, 10:00", "Fee: ₦0.00"} {
+		if !strings.Contains(msg.HTML, want) {
+			t.Errorf("receipt lacks %q", want)
+		}
+	}
+}
