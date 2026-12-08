@@ -455,6 +455,15 @@ All six minors from the branch review are fixed, test-first. Each new test faile
   - **Consequence:** failure paths are proved with a fake provider in tests. The live demo uses John Musa / NIN 70123456789 / 1982-01-01.
 - **Design doc:** `docs/superpowers/specs/2026-12-08-m2-onboarding-kyc-design.md`.
 
+### M2 Task 1: KYC schema
+- **Migration `00004_kyc.sql`** adds three tables:
+  - `kyc_cases`: one row per customer. Status CHECK covers the 7 statuses. `id_type` is bvn/nin. `id_last4` holds exactly 4 digits: **only outcomes are stored, never the ID, photo or date of birth**.
+  - `kyc_checks`: every provider call's outcome. **Append-only**, enforced by a trigger, like `audit_events`.
+  - `salary_schedules`: day CHECK 1–31.
+- **New sqlc outputs** `kycdb` and `paymentsdb`.
+- **Query design:** a single `UpsertCase` writes the whole case, because the domain object owns the state and the store just persists it. `GetCaseForUpdate` locks the row, so two simultaneous submissions take turns.
+- **Tests:** status CHECK, append-only, salary-day range, FK to users.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
