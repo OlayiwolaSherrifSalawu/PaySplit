@@ -33,7 +33,7 @@ func TestCaseHappyPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(t, c, StatusInProgress, "identity")
-	if err := c.IdentityPassed(IDTypeNIN, "6789", t0); err != nil {
+	if err := c.IdentityPassed(IDTypeNIN, "6789", []byte("fp"), t0); err != nil {
 		t.Fatal(err)
 	}
 	want(t, c, StatusInProgress, "selfie")
@@ -68,7 +68,7 @@ func TestIdentityFailuresThenRejected(t *testing.T) {
 
 func TestSelfieFailuresThenRejected(t *testing.T) {
 	c := profiled(t)
-	_ = c.IdentityPassed(IDTypeBVN, "2222", t0)
+	_ = c.IdentityPassed(IDTypeBVN, "2222", []byte("fp"), t0)
 	for i := 1; i <= 2; i++ {
 		_ = c.SelfieFailed("not_live", t0)
 		want(t, c, StatusActionRequired, "selfie")
@@ -83,7 +83,7 @@ func TestSelfieFailuresThenRejected(t *testing.T) {
 func TestRetryAfterFailurePasses(t *testing.T) {
 	c := profiled(t)
 	_ = c.IdentityFailed("dob_mismatch", t0)
-	if err := c.IdentityPassed(IDTypeNIN, "6789", t0); err != nil {
+	if err := c.IdentityPassed(IDTypeNIN, "6789", []byte("fp"), t0); err != nil {
 		t.Fatal(err)
 	}
 	want(t, c, StatusInProgress, "selfie")
@@ -94,7 +94,7 @@ func TestRetryAfterFailurePasses(t *testing.T) {
 
 func TestStepOrder(t *testing.T) {
 	c := &Case{Status: StatusNotStarted}
-	if err := c.IdentityPassed(IDTypeNIN, "6789", t0); !errors.Is(err, ErrWrongStep) {
+	if err := c.IdentityPassed(IDTypeNIN, "6789", []byte("fp"), t0); !errors.Is(err, ErrWrongStep) {
 		t.Fatalf("identity before profile: %v", err)
 	}
 	c = profiled(t)
@@ -104,8 +104,8 @@ func TestStepOrder(t *testing.T) {
 	if err := c.SelfieFailed("not_live", t0); !errors.Is(err, ErrWrongStep) {
 		t.Fatalf("selfie failure before identity: %v", err)
 	}
-	_ = c.IdentityPassed(IDTypeNIN, "6789", t0)
-	if err := c.IdentityPassed(IDTypeNIN, "6789", t0); !errors.Is(err, ErrWrongStep) {
+	_ = c.IdentityPassed(IDTypeNIN, "6789", []byte("fp"), t0)
+	if err := c.IdentityPassed(IDTypeNIN, "6789", []byte("fp"), t0); !errors.Is(err, ErrWrongStep) {
 		t.Fatalf("identity twice: %v", err)
 	}
 	if err := c.IdentityFailed("name_mismatch", t0); !errors.Is(err, ErrWrongStep) {
@@ -115,7 +115,7 @@ func TestStepOrder(t *testing.T) {
 
 func TestClosedCases(t *testing.T) {
 	approved := profiled(t)
-	_ = approved.IdentityPassed(IDTypeNIN, "6789", t0)
+	_ = approved.IdentityPassed(IDTypeNIN, "6789", []byte("fp"), t0)
 	_ = approved.SelfiePassed(t0)
 	rejected := profiled(t)
 	for i := 0; i < MaxAttempts; i++ {
@@ -136,7 +136,7 @@ func TestClosedCases(t *testing.T) {
 
 func TestProfileEditableUntilApproved(t *testing.T) {
 	c := profiled(t)
-	_ = c.IdentityPassed(IDTypeNIN, "6789", t0)
+	_ = c.IdentityPassed(IDTypeNIN, "6789", []byte("fp"), t0)
 	if err := c.SaveProfile("NG", "+2348099999999", t0); err != nil {
 		t.Fatal(err)
 	}

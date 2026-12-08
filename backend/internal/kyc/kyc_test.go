@@ -4,6 +4,7 @@ package kyc_test
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 )
 
 type stubIdentity struct {
+	onCall   func() // runs during the provider call (e.g. to cancel the request)
 	mu       sync.Mutex
 	result   app.IdentityResult
 	err      error
@@ -29,6 +31,9 @@ type stubIdentity struct {
 
 func (s *stubIdentity) VerifyIdentity(ctx context.Context, _ domain.IDType, _, _, _ string, _ time.Time) (app.IdentityResult, error) {
 	time.Sleep(s.delay)
+	if s.onCall != nil {
+		s.onCall()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
@@ -76,8 +81,17 @@ func newEnv(t *testing.T) *env {
 	pool := dbtest.Pool(t)
 	e := &env{pool: pool, idv: &stubIdentity{result: allMatch}, selfie: &stubSelfie{result: goodSelfie},
 		now: time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)}
-	e.svc = app.NewService(postgres.NewStore(pool), e.idv, e.selfie, func() time.Time { return e.now })
+	e.svc = app.NewService(postgres.NewStore(pool), e.idv, e.selfie, testIDKey(), func() time.Time { return e.now })
 	return e
+}
+
+// testIDKey is a fresh fingerprint key per test. Every test uses the same
+// demo NIN in one shared database, and "one ID, one account" is enforced by
+// a unique fingerprint; a per-test key gives each test its own fingerprints.
+func testIDKey() []byte {
+	k := make([]byte, 32)
+	_, _ = rand.Read(k)
+	return k
 }
 
 // applicant inserts a real (verified) customer row and returns it.

@@ -31,6 +31,28 @@ func (s *Service) SubmitIdentity(ctx context.Context, a Applicant, idType, numbe
 		if err := c.IdentityOpen(); err != nil {
 			return err
 		}
+		if err := s.underCheckCap(ctx, tx, a.UserID); err != nil {
+			return err
+		}
+		now := s.Now()
+		fp := domain.Fingerprint(s.IDKey, t, num)
+		// One ID verifies one account. A duplicate fails without calling
+		// Dojah, and counts as an attempt so it can't be used to probe.
+		inUse, err := tx.FingerprintInUse(ctx, fp, a.UserID)
+		if err != nil {
+			return err
+		}
+		if inUse {
+			if err := c.IdentityFailed("id_in_use", now); err != nil {
+				return err
+			}
+			check := Check{UserID: a.UserID, Kind: "identity", IDType: t, Outcome: "failed", Reason: "id_in_use", At: now}
+			if err := s.finish(ctx, tx, a, c, check, "kyc.identity_failed", meta); err != nil {
+				return err
+			}
+			out = c
+			return nil
+		}
 		pctx, cancel := context.WithTimeout(ctx, ProviderTimeout)
 		defer cancel()
 		res, err := s.IDV.VerifyIdentity(pctx, t, num, a.FirstName, a.LastName, born)
@@ -38,12 +60,11 @@ func (s *Service) SubmitIdentity(ctx context.Context, a Applicant, idType, numbe
 			return err // rolls back: nothing about the case changes
 		}
 
-		now := s.Now()
 		reason := identityFailure(res)
 		check := Check{UserID: a.UserID, Kind: "identity", IDType: t, Outcome: "passed", Reason: reason, At: now}
 		action := "kyc.identity_passed"
 		if reason == "" {
-			err = c.IdentityPassed(t, num[len(num)-4:], now)
+			err = c.IdentityPassed(t, num[len(num)-4:], fp, now)
 		} else {
 			check.Outcome, action = "failed", "kyc.identity_failed"
 			err = c.IdentityFailed(reason, now)
@@ -87,8 +108,10 @@ func (s *Service) finish(ctx context.Context, tx Tx, a Applicant, c domain.Case,
 
 // recordError logs a provider error as a check, in its own transaction,
 // after the main one rolled back. Best effort: the user still gets a 503.
+// WithoutCancel: if the client hung up mid-call the request context is
+// cancelled, but the paid call happened and must count toward the cap.
 func (s *Service) recordError(ctx context.Context, a Applicant, kind string, t domain.IDType) {
-	_ = s.Store.RecordCheck(ctx, Check{UserID: a.UserID, Kind: kind, IDType: t, Outcome: "error", Reason: "provider_unavailable", At: s.Now()})
+	_ = s.Store.RecordCheck(context.WithoutCancel(ctx), Check{UserID: a.UserID, Kind: kind, IDType: t, Outcome: "error", Reason: "provider_unavailable", At: s.Now()})
 }
 
 // identityFailure is the reason shown to the user, or "" when everything

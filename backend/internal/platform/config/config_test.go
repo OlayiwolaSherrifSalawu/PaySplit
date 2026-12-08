@@ -75,7 +75,7 @@ func TestLoadProductionRequiresBrevoAndBaseURL(t *testing.T) {
 	cfg, err := Load(env(map[string]string{
 		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://paysplit.example/",
 		"BREVO_API_KEY": "k", "MAIL_FROM": "noreply@paysplit.example",
-		"DOJAH_APP_ID": "a", "DOJAH_SECRET_KEY": "s",
+		"DOJAH_APP_ID": "a", "DOJAH_SECRET_KEY": "s", "ID_HASH_KEY": strings.Repeat("k", 32),
 	}))
 	if err != nil || !cfg.IsProduction() || cfg.AppBaseURL != "https://paysplit.example" {
 		t.Fatalf("cfg = %+v, %v (trailing slash should be trimmed)", cfg, err)
@@ -113,5 +113,29 @@ func TestLoadProductionRequiresDojah(t *testing.T) {
 	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x"}))
 	if err != nil || cfg.DojahBaseURL != "https://sandbox.dojah.io" || cfg.DojahAppID != "" {
 		t.Fatalf("dev defaults: %+v, %v", cfg, err)
+	}
+}
+
+// ID fingerprints are only as secret as this key: production must have a
+// real one (32+ characters), never the development default.
+func TestLoadProductionRequiresIDHashKey(t *testing.T) {
+	base := map[string]string{
+		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://p.example",
+		"BREVO_API_KEY": "k", "MAIL_FROM": "m@p.example", "DOJAH_APP_ID": "a", "DOJAH_SECRET_KEY": "s",
+	}
+	if _, err := Load(env(base)); err == nil || !strings.Contains(err.Error(), "ID_HASH_KEY") {
+		t.Fatalf("missing key: err = %v", err)
+	}
+	base["ID_HASH_KEY"] = "too-short"
+	if _, err := Load(env(base)); err == nil || !strings.Contains(err.Error(), "ID_HASH_KEY") || strings.Contains(err.Error(), "too-short") {
+		t.Fatalf("short key: err = %v (must name the variable, never echo the value)", err)
+	}
+	base["ID_HASH_KEY"] = strings.Repeat("k", 32)
+	if cfg, err := Load(env(base)); err != nil || string(cfg.IDHashKey) != strings.Repeat("k", 32) {
+		t.Fatalf("good key: %v", err)
+	}
+	dev, err := Load(env(map[string]string{"DATABASE_URL": "x"}))
+	if err != nil || len(dev.IDHashKey) == 0 {
+		t.Fatalf("development needs a default key: %v", err)
 	}
 }

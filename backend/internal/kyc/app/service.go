@@ -20,10 +20,37 @@ type Service struct {
 	IDV    IdentityVerifier
 	Selfie SelfieChecker
 	Now    func() time.Time
+	// IDKey is the secret for ID fingerprints (HMAC-SHA256 of the full ID
+	// number). Never logged; rotating it orphans existing fingerprints.
+	IDKey []byte
 }
 
-func NewService(store Store, idv IdentityVerifier, sc SelfieChecker, now func() time.Time) *Service {
-	return &Service{Store: store, IDV: idv, Selfie: sc, Now: now}
+func NewService(store Store, idv IdentityVerifier, sc SelfieChecker, idKey []byte, now func() time.Time) *Service {
+	return &Service{Store: store, IDV: idv, Selfie: sc, IDKey: idKey, Now: now}
+}
+
+// Per-user caps on provider calls (every outcome, errors included): each is
+// a paid Dojah lookup, and provider errors don't count as attempts, so
+// without a cap a client could make unlimited calls.
+var checkWindows = []struct {
+	length time.Duration
+	limit  int
+}{{time.Hour, 10}, {24 * time.Hour, 20}}
+
+// underCheckCap returns ErrTooManyChecks when the user has used their
+// provider calls for now. Called under the case row lock.
+func (s *Service) underCheckCap(ctx context.Context, tx Tx, userID uuid.UUID) error {
+	now := s.Now()
+	for _, w := range checkWindows {
+		n, err := tx.CountChecksSince(ctx, userID, now.Add(-w.length))
+		if err != nil {
+			return err
+		}
+		if n >= w.limit {
+			return ErrTooManyChecks
+		}
+	}
+	return nil
 }
 
 // View is what the client sees: status, next step and masked details only.

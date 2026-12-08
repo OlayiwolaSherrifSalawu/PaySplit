@@ -567,6 +567,14 @@ A standards audit (OWASP ASVS L2, API Top 10, NIST 800-63B, NDPA) found the M1 l
 - **A successful reset voids every other reset link** for that user (an older email might sit in a shared mailbox).
 - **Tests:** each identity test now gets its own random test IP (198.18.0.0/15), because per-IP limits count events in the shared test database.
 
+### Security hardening 2: binding the selfie to the exact ID (audit H1, M3, M2)
+- **The hole (High):** the selfie step only checked the ID's type and last 4 digits. With a victim's leaked NIN, name and date of birth you could pass identity as them, then pass the selfie with your own NIN ending in the same 4 digits and get approved in their name. A test reproduced it first: the selfie was accepted.
+- **Fix:** store a keyed **fingerprint** of the full ID when identity passes, `HMAC-SHA256(ID_HASH_KEY, "type:number")`, and require the selfie's ID to match it (constant-time compare). The number itself is still never stored, and without the key the fingerprint can't be reversed by trying all 10^11 numbers.
+- **One ID, one account:** a unique index on the fingerprint (migration `00005`). A second account with the same ID gets `id_in_use`, counted as an attempt, and Dojah isn't called.
+- **Per-user cap on provider calls:** 10 per hour and 20 per day (429 `rate_limited`), counted from `kyc_checks`. Error rows are now written with `context.WithoutCancel`, so a client that hangs up mid-call can't make uncounted calls.
+- **Config:** `ID_HASH_KEY` is required in production (32+ characters) and never echoed in errors. Development uses a fixed non-secret default.
+- **Tests:** each KYC test gets a random fingerprint key, because every test uses the same demo NIN in one shared database.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.

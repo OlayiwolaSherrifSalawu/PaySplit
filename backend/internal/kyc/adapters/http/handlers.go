@@ -146,6 +146,10 @@ func (h *Handler) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 		httpserver.WriteError(w, http.StatusConflict, "wrong_step", "Finish the earlier verification steps first.", nil)
 	case errors.Is(err, domain.ErrCaseClosed):
 		httpserver.WriteError(w, http.StatusConflict, "kyc_closed", "Your verification is already finished.", nil)
+	case errors.Is(err, kycapp.ErrTooManyChecks):
+		httpserver.WriteError(w, http.StatusTooManyRequests, "rate_limited", kycapp.ErrTooManyChecks.Error(), nil)
+	case errors.Is(err, kycapp.ErrIDInUse):
+		httpserver.WriteError(w, http.StatusConflict, "id_in_use", kycapp.ErrIDInUse.Error(), nil)
 	case errors.Is(err, kycapp.ErrVerificationInProgress):
 		httpserver.WriteError(w, http.StatusConflict, "verification_in_progress", kycapp.ErrVerificationInProgress.Error(), nil)
 	case errors.Is(err, kycapp.ErrProviderUnavailable):

@@ -70,6 +70,17 @@ describe('Onboarding', () => {
     expect(await screen.findByText("Your name doesn't match the record for this ID. 2 attempts left.")).toBeInTheDocument()
   })
 
+  it('an ID already used by another account says so', async () => {
+    mockApi({
+      ...signedIn,
+      'GET /api/kyc': { status: 200, body: view({ status: 'action_required', nextStep: 'identity', attemptsLeft: 2, lastFailure: 'id_in_use' }) },
+    })
+    renderAt('/onboarding')
+    expect(await screen.findByText(
+      'This ID is already linked to another PaySplit account. If that isn\'t you, contact PaySplit support. 2 attempts left.',
+    )).toBeInTheDocument()
+  })
+
   it('camera denied shows how to allow it', async () => {
     vi.stubGlobal('navigator', {
       ...navigator,

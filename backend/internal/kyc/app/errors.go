@@ -23,6 +23,14 @@ func (e ValidationError) Error() string {
 	return "invalid: " + strings.Join(keys, ", ")
 }
 
+// ErrTooManyChecks means this user has used up their provider calls for now
+// (each one is a paid Dojah lookup). Answered with 429.
+var ErrTooManyChecks = errors.New("Too many verification attempts. Please try again later.")
+
+// ErrIDInUse is the rare race where two accounts pass identity with the
+// same ID at the same moment; the unique fingerprint index stops the second.
+var ErrIDInUse = errors.New("This ID is already linked to another PaySplit account.")
+
 // ErrVerificationInProgress means another submission for this user is still
 // waiting on the provider. It is refused at once rather than queued, and it
 // never counts as an attempt.

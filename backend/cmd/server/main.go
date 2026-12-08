@@ -85,7 +85,7 @@ func run(logger *slog.Logger) error {
 		idv, selfie = d, d
 	}
 	logger.Info("kyc provider", "dojah", cfg.DojahAppID != "" && cfg.DojahSecretKey != "")
-	kyc := kycapp.NewService(kycpg.NewStore(pool), idv, selfie, time.Now)
+	kyc := kycapp.NewService(kycpg.NewStore(pool), idv, selfie, cfg.IDHashKey, time.Now)
 	kycHTTP := kychttp.NewHandler(kyc, cfg.TrustedProxyHops, logger)
 
 	// Payments: expected salary day (money movement arrives in M3/M4).

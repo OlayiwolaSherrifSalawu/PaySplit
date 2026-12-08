@@ -50,6 +50,7 @@ const failureText: Record<string, string> = {
   dob_mismatch: "Your date of birth doesn't match the record for this ID.",
   not_live: "We couldn't confirm a live person in the photo. Face the camera in good light and try again.",
   face_mismatch: "Your face doesn't match the photo on this ID.",
+  id_in_use: "This ID is already linked to another PaySplit account. If that isn't you, contact PaySplit support.",
 }
 
 // failureMessage explains the last failed attempt and how many are left.

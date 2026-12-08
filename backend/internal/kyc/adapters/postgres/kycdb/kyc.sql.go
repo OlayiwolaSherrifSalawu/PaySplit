@@ -12,8 +12,42 @@ import (
 	"github.com/google/uuid"
 )
 
+const countChecksSince = `-- name: CountChecksSince :one
+SELECT count(*) FROM kyc_checks WHERE user_id = $1 AND created_at > $2
+`
+
+type CountChecksSinceParams struct {
+	UserID    uuid.UUID
+	CreatedAt time.Time
+}
+
+// Provider calls (every outcome, errors included) for the per-user cap.
+func (q *Queries) CountChecksSince(ctx context.Context, arg CountChecksSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countChecksSince, arg.UserID, arg.CreatedAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const fingerprintInUse = `-- name: FingerprintInUse :one
+SELECT EXISTS (SELECT 1 FROM kyc_cases WHERE id_fingerprint = $1 AND user_id <> $2)
+`
+
+type FingerprintInUseParams struct {
+	IDFingerprint []byte
+	UserID        uuid.UUID
+}
+
+// Is this ID already bound to another customer's case?
+func (q *Queries) FingerprintInUse(ctx context.Context, arg FingerprintInUseParams) (bool, error) {
+	row := q.db.QueryRow(ctx, fingerprintInUse, arg.IDFingerprint, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const getCase = `-- name: GetCase :one
-SELECT user_id, country, phone, status, id_type, id_last4, identity_passed_at, selfie_passed_at, approved_at, identity_attempts, selfie_attempts, last_failure, created_at, updated_at FROM kyc_cases WHERE user_id = $1
+SELECT user_id, country, phone, status, id_type, id_last4, identity_passed_at, selfie_passed_at, approved_at, identity_attempts, selfie_attempts, last_failure, created_at, updated_at, id_fingerprint FROM kyc_cases WHERE user_id = $1
 `
 
 func (q *Queries) GetCase(ctx context.Context, userID uuid.UUID) (KycCase, error) {
@@ -34,12 +68,13 @@ func (q *Queries) GetCase(ctx context.Context, userID uuid.UUID) (KycCase, error
 		&i.LastFailure,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IDFingerprint,
 	)
 	return i, err
 }
 
 const getCaseForUpdate = `-- name: GetCaseForUpdate :one
-SELECT user_id, country, phone, status, id_type, id_last4, identity_passed_at, selfie_passed_at, approved_at, identity_attempts, selfie_attempts, last_failure, created_at, updated_at FROM kyc_cases WHERE user_id = $1 FOR UPDATE NOWAIT
+SELECT user_id, country, phone, status, id_type, id_last4, identity_passed_at, selfie_passed_at, approved_at, identity_attempts, selfie_attempts, last_failure, created_at, updated_at, id_fingerprint FROM kyc_cases WHERE user_id = $1 FOR UPDATE NOWAIT
 `
 
 // Locks the row until the transaction ends. NOWAIT: if another submission
@@ -64,6 +99,7 @@ func (q *Queries) GetCaseForUpdate(ctx context.Context, userID uuid.UUID) (KycCa
 		&i.LastFailure,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.IDFingerprint,
 	)
 	return i, err
 }
@@ -131,15 +167,15 @@ func (q *Queries) InsertCheck(ctx context.Context, arg InsertCheckParams) error 
 const upsertCase = `-- name: UpsertCase :exec
 INSERT INTO kyc_cases (user_id, country, phone, status, id_type, id_last4, identity_passed_at,
                        selfie_passed_at, approved_at, identity_attempts, selfie_attempts,
-                       last_failure, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)
+                       last_failure, created_at, updated_at, id_fingerprint)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14)
 ON CONFLICT (user_id) DO UPDATE SET
     country = EXCLUDED.country, phone = EXCLUDED.phone, status = EXCLUDED.status,
     id_type = EXCLUDED.id_type, id_last4 = EXCLUDED.id_last4,
     identity_passed_at = EXCLUDED.identity_passed_at, selfie_passed_at = EXCLUDED.selfie_passed_at,
     approved_at = EXCLUDED.approved_at, identity_attempts = EXCLUDED.identity_attempts,
     selfie_attempts = EXCLUDED.selfie_attempts, last_failure = EXCLUDED.last_failure,
-    updated_at = EXCLUDED.updated_at
+    updated_at = EXCLUDED.updated_at, id_fingerprint = EXCLUDED.id_fingerprint
 `
 
 type UpsertCaseParams struct {
@@ -156,6 +192,7 @@ type UpsertCaseParams struct {
 	SelfieAttempts   int32
 	LastFailure      string
 	CreatedAt        time.Time
+	IDFingerprint    []byte
 }
 
 func (q *Queries) UpsertCase(ctx context.Context, arg UpsertCaseParams) error {
@@ -173,6 +210,7 @@ func (q *Queries) UpsertCase(ctx context.Context, arg UpsertCaseParams) error {
 		arg.SelfieAttempts,
 		arg.LastFailure,
 		arg.CreatedAt,
+		arg.IDFingerprint,
 	)
 	return err
 }

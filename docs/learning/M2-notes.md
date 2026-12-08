@@ -80,6 +80,14 @@ says (`status`, `nextStep`, `attemptsLeft`, `lastFailure`).
 - Provider response bodies are never logged; errors never include the key.
 - The full ID number isn't even sent back to the browser, so the selfie step keeps what the user typed (and asks again after a reload).
 
+## 6b. Tying the evidence together: the ID fingerprint (found in the security audit)
+
+- **The hole:** the selfie step used to check only that the ID had the same *type and last 4 digits* as the one that passed. Attack: pass identity with a victim's NIN, name and date of birth (leaked data), then pass the selfie with *your own* NIN ending in the same 4 digits. Your face matches your own ID photo, and the account is approved in the victim's name. That's a mule account in M3.
+- **The fix:** when identity passes we store a **fingerprint** of the full number: `HMAC-SHA256(ID_HASH_KEY, "nin:70123456789")`. The selfie step recomputes it and compares in constant time. Different number, different fingerprint: refused before Dojah is called.
+- **Why HMAC and not a plain hash:** there are only 10^11 possible NINs, so a plain SHA-256 could be reversed by hashing every number. With a secret key, someone holding the database can't.
+- **One ID, one account:** a unique index on the fingerprint. A second account using the same ID fails with `id_in_use` (counted as an attempt, no Dojah call). A simultaneous race is stopped by the index itself.
+- **Per-user cap on provider calls:** 10 per hour, 20 per day, counted from `kyc_checks` (errors included, and recorded even if the client hangs up), because each call is a paid lookup and provider errors don't use attempts.
+
 ## 7. Attempts and `SELECT … FOR UPDATE`
 
 - **The race:** two tabs submit a wrong DOB at the same moment. Both read `attempts = 2`, both write `3`… or both read `0`, both write `1`, and the user gets extra tries.
@@ -128,7 +136,8 @@ says (`status`, `nextStep`, `attemptsLeft`, `lastFailure`).
 - `pending_review` and `reverification_required` exist but nothing reaches them until admin tools (M5).
 - No support flow after `rejected` beyond a message.
 - The row lock is held during the Dojah call (up to 20 s). A second submission from the same user meanwhile gets 409 "already running" instead of waiting.
-- No rate limit on KYC submissions yet. A script that aborts each request mid-call can trigger uncounted Dojah calls, and the `error` audit row is lost with the cancelled request. Fix: a per-user limit (the M1 throttle) and `context.WithoutCancel` for the error record.
+- KYC calls are capped per user (10/hour, 20/day) but not per IP: someone creating many accounts gets 10 calls each. Sign-up throttling and one-ID-one-account limit the damage.
+- `name_mismatch` vs `dob_mismatch` tells a prober which part matched. Kept for honest users' sake (decision pending); the per-user cap and 3 attempts bound it.
 - A selfie bigger than about 768 KB gets a generic 413 instead of "photo too large". Camera captures are about 50 KB, so a real user never hits it.
 - The sandbox can't prove failure paths live; they're proved by tests.
 - The salary account isn't created until M3 (the job waits).

@@ -63,6 +63,10 @@ type Tx interface {
 	RecordCheck(ctx context.Context, c Check) error
 	Audit(ctx context.Context, e AuditEvent) error
 	Enqueue(ctx context.Context, kind string, payload any) error
+	// FingerprintInUse: is this ID already bound to another user's case?
+	FingerprintInUse(ctx context.Context, fingerprint []byte, except uuid.UUID) (bool, error)
+	// CountChecksSince counts this user's provider calls (all outcomes).
+	CountChecksSince(ctx context.Context, userID uuid.UUID, since time.Time) (int, error)
 }
 
 // Check is one provider call's outcome. Scores are numbers only; no

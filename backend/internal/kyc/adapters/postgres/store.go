@@ -54,13 +54,26 @@ func (t *tx) GetCaseForUpdate(ctx context.Context, userID uuid.UUID) (domain.Cas
 }
 
 func (t *tx) SaveCase(ctx context.Context, c domain.Case, now time.Time) error {
-	return t.q.UpsertCase(ctx, kycdb.UpsertCaseParams{
+	err := t.q.UpsertCase(ctx, kycdb.UpsertCaseParams{
 		UserID: c.UserID, Country: strPtr(c.Country), Phone: strPtr(c.Phone), Status: string(c.Status),
 		IDType: strPtr(string(c.IDType)), IDLast4: strPtr(c.IDLast4),
 		IdentityPassedAt: c.IdentityPassedAt, SelfiePassedAt: c.SelfiePassedAt, ApprovedAt: c.ApprovedAt,
 		IdentityAttempts: int32(c.IdentityAttempts), SelfieAttempts: int32(c.SelfieAttempts),
-		LastFailure: c.LastFailure, CreatedAt: now,
+		LastFailure: c.LastFailure, CreatedAt: now, IDFingerprint: c.IDFingerprint,
 	})
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23505" && pgErr.ConstraintName == "kyc_cases_id_fingerprint_key" {
+		return app.ErrIDInUse
+	}
+	return err
+}
+
+func (t *tx) FingerprintInUse(ctx context.Context, fp []byte, except uuid.UUID) (bool, error) {
+	return t.q.FingerprintInUse(ctx, kycdb.FingerprintInUseParams{IDFingerprint: fp, UserID: except})
+}
+
+func (t *tx) CountChecksSince(ctx context.Context, userID uuid.UUID, since time.Time) (int, error) {
+	n, err := t.q.CountChecksSince(ctx, kycdb.CountChecksSinceParams{UserID: userID, CreatedAt: since})
+	return int(n), err
 }
 
 func (t *tx) RecordCheck(ctx context.Context, c app.Check) error {
@@ -104,6 +117,7 @@ func toCase(r kycdb.KycCase) domain.Case {
 		IDType: domain.IDType(deref(r.IDType)), IDLast4: deref(r.IDLast4),
 		IdentityPassedAt: r.IdentityPassedAt, SelfiePassedAt: r.SelfiePassedAt, ApprovedAt: r.ApprovedAt,
 		IdentityAttempts: int(r.IdentityAttempts), SelfieAttempts: int(r.SelfieAttempts), LastFailure: r.LastFailure,
+		IDFingerprint: r.IDFingerprint,
 	}
 }
 

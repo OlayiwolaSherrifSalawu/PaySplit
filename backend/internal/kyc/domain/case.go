@@ -25,6 +25,7 @@ type Case struct {
 	Status           Status
 	IDType           IDType
 	IDLast4          string
+	IDFingerprint    []byte // HMAC of the full ID that passed; see Fingerprint
 	IdentityPassedAt *time.Time
 	SelfiePassedAt   *time.Time
 	ApprovedAt       *time.Time
@@ -77,11 +78,11 @@ func (c *Case) selfieOpen() error {
 	return nil
 }
 
-func (c *Case) IdentityPassed(t IDType, last4 string, now time.Time) error {
+func (c *Case) IdentityPassed(t IDType, last4 string, fingerprint []byte, now time.Time) error {
 	if err := c.identityOpen(); err != nil {
 		return err
 	}
-	c.IDType, c.IDLast4, c.IdentityPassedAt = t, last4, &now
+	c.IDType, c.IDLast4, c.IDFingerprint, c.IdentityPassedAt = t, last4, fingerprint, &now
 	c.Status, c.LastFailure = StatusInProgress, ""
 	return nil
 }

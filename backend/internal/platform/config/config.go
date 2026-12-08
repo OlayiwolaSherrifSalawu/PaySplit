@@ -22,6 +22,11 @@ type Config struct {
 	DojahSecretKey string // secret
 	DojahBaseURL   string
 
+	// IDHashKey keys the KYC ID fingerprints (HMAC of the full ID number).
+	// Secret; required in production. Changing it orphans existing
+	// fingerprints, so set it once.
+	IDHashKey []byte
+
 	// TrustedProxyHops is how many proxies in front of the app append to
 	// X-Forwarded-For (0 = trust none). Measured on Render, not guessed.
 	TrustedProxyHops int
@@ -44,6 +49,7 @@ func Load(getenv func(string) string) (Config, error) {
 		DojahAppID:     strings.TrimSpace(getenv("DOJAH_APP_ID")),
 		DojahSecretKey: strings.TrimSpace(getenv("DOJAH_SECRET_KEY")),
 		DojahBaseURL:   strings.TrimRight(withDefault(getenv("DOJAH_BASE_URL"), "https://sandbox.dojah.io"), "/"),
+		IDHashKey:      []byte(strings.TrimSpace(getenv("ID_HASH_KEY"))),
 	}
 
 	var problems []string
@@ -67,13 +73,22 @@ func Load(getenv func(string) string) (Config, error) {
 		for _, req := range []struct{ name, v string }{
 			{"APP_BASE_URL", cfg.AppBaseURL}, {"BREVO_API_KEY", cfg.BrevoAPIKey}, {"MAIL_FROM", cfg.MailFrom},
 			{"DOJAH_APP_ID", cfg.DojahAppID}, {"DOJAH_SECRET_KEY", cfg.DojahSecretKey},
+			{"ID_HASH_KEY", string(cfg.IDHashKey)},
 		} {
 			if req.v == "" {
 				missing = append(missing, req.name)
 			}
 		}
-	} else if cfg.AppBaseURL == "" {
-		cfg.AppBaseURL = "http://localhost:5173" // the Vite dev server
+		if n := len(cfg.IDHashKey); n > 0 && n < 32 {
+			problems = append(problems, "ID_HASH_KEY must be at least 32 characters")
+		}
+	} else {
+		if cfg.AppBaseURL == "" {
+			cfg.AppBaseURL = "http://localhost:5173" // the Vite dev server
+		}
+		if len(cfg.IDHashKey) == 0 {
+			cfg.IDHashKey = []byte("development-only-id-hash-key-not-a-secret")
+		}
 	}
 	if len(missing) > 0 {
 		problems = append(problems, "missing required environment variables: "+strings.Join(missing, ", "))
