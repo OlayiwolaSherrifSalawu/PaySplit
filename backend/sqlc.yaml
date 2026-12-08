@@ -40,3 +40,21 @@ sql:
         out: "internal/platform/jobs/jobsdb"
         sql_package: "pgx/v5"
         emit_pointers_for_null_types: true
+  - engine: "postgresql"
+    schema: "db/migrations"
+    queries: "db/queries/kyc"
+    gen:
+      go:
+        package: "kycdb"
+        out: "internal/kyc/adapters/postgres/kycdb"
+        sql_package: "pgx/v5"
+        emit_pointers_for_null_types: true
+  - engine: "postgresql"
+    schema: "db/migrations"
+    queries: "db/queries/payments"
+    gen:
+      go:
+        package: "paymentsdb"
+        out: "internal/payments/adapters/postgres/paymentsdb"
+        sql_package: "pgx/v5"
+        emit_pointers_for_null_types: true

@@ -6,6 +6,8 @@
 //	make spike-dojah ARGS="bvn-full -bvn 22222222222"
 //	make spike-dojah ARGS="bvn-validate -bvn 22222222222 -first John -last Doe -dob 1990-01-01"
 //	make spike-dojah ARGS="liveness -image /path/to/selfie.jpg"
+//	make spike-dojah ARGS="nin-selfie -nin 70123456789 -image /path/to/selfie.jpg"
+//	make spike-dojah ARGS="bvn-selfie -bvn 22222222222 -image /path/to/selfie.jpg"
 //
 // Note: Dojah no longer sells BVN full lookup to new API customers; BVN
 // Validate (name/dob match) is the API option. We test both in sandbox.
@@ -23,7 +25,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("usage: dojah <nin|bvn-full|bvn-validate|liveness> [flags]")
+		fmt.Println("usage: dojah <nin|bvn-full|bvn-validate|liveness|nin-selfie|bvn-selfie> [flags]")
 		os.Exit(2)
 	}
 	base := spikehttp.EnvOr("DOJAH_BASE_URL", "https://sandbox.dojah.io")
@@ -72,6 +74,19 @@ func main() {
 		spikehttp.Must(err)
 		spikehttp.Do("POST", base+"/api/v1/ml/liveness", auth, map[string]any{
 			"image": base64.StdEncoding.EncodeToString(img),
+		})
+
+	case "nin-selfie", "bvn-selfie":
+		// Face match: is the selfie the same person as the ID record's photo?
+		kind := cmd[:3] // "nin" or "bvn"
+		id := fs.String(kind, map[string]string{"nin": "70123456789", "bvn": "22222222222"}[kind], kind)
+		path := fs.String("image", "", "path to a selfie JPEG")
+		spikehttp.Must(fs.Parse(args))
+		img, err := os.ReadFile(*path)
+		spikehttp.Must(err)
+		spikehttp.Do("POST", base+"/api/v1/kyc/"+kind+"/verify", auth, map[string]any{
+			kind:           *id,
+			"selfie_image": base64.StdEncoding.EncodeToString(img), // raw base64, no data: prefix
 		})
 
 	default:

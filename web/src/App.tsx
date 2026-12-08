@@ -9,6 +9,7 @@ import Login from './pages/Login'
 import ForgotPassword from './pages/ForgotPassword'
 import ResetPassword from './pages/ResetPassword'
 import Dashboard from './pages/Dashboard'
+import Onboarding from './pages/onboarding/Onboarding'
 import AdminHome from './pages/admin/AdminHome'
 import NotFound from './pages/NotFound'
 
@@ -27,6 +28,7 @@ export default function App() {
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/dashboard" element={<RequireAuth role="customer"><Dashboard /></RequireAuth>} />
+          <Route path="/onboarding" element={<RequireAuth role="customer"><Onboarding /></RequireAuth>} />
 
           {/* The admin area is separate: its own sign-in, reset pages and role check. */}
           <Route path="/admin/login" element={<Login admin />} />

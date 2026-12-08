@@ -17,5 +17,9 @@ services:
         sync: false # secret: set in the Render dashboard
       - key: MAIL_FROM
         sync: false # verified Brevo sender
+      - key: DOJAH_APP_ID
+        sync: false # secret: set in the Render dashboard (sandbox App ID)
+      - key: DOJAH_SECRET_KEY
+        sync: false # secret: set in the Render dashboard (sandbox secret key)
       - key: TRUSTED_PROXY_HOPS
         value: "3" # measured live 2026-12-08: client, Cloudflare, Render-internal

@@ -16,9 +16,17 @@ import (
 	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/postgres"
 	identityapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/adapters/dojah"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/adapters/fake"
+	kychttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/adapters/http"
+	kycpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/adapters/postgres"
+	kycapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/brevo"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/logmail"
 	notifyapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/app"
+	paymentshttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/http"
+	paymentspg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/postgres"
+	paymentsapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/config"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/database"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/httpserver"
@@ -68,6 +76,21 @@ func run(logger *slog.Logger) error {
 	}
 	identityHTTP := identityhttp.NewHandler(identity, identityhttp.CookieConfigFor(cfg.IsProduction()), logger, cfg.TrustedProxyHops)
 
+	// KYC: Dojah when configured (config.Load guarantees it in production),
+	// otherwise the fake provider that approves the demo identity.
+	var idv kycapp.IdentityVerifier = fake.Provider{}
+	var selfie kycapp.SelfieChecker = fake.Provider{}
+	if cfg.DojahAppID != "" && cfg.DojahSecretKey != "" {
+		d := dojah.New(cfg.DojahBaseURL, cfg.DojahAppID, cfg.DojahSecretKey)
+		idv, selfie = d, d
+	}
+	logger.Info("kyc provider", "dojah", cfg.DojahAppID != "" && cfg.DojahSecretKey != "")
+	kyc := kycapp.NewService(kycpg.NewStore(pool), idv, selfie, time.Now)
+	kycHTTP := kychttp.NewHandler(kyc, cfg.TrustedProxyHops, logger)
+
+	// Payments: expected salary day (money movement arrives in M3/M4).
+	paymentsHTTP := paymentshttp.NewHandler(paymentsapp.NewService(paymentspg.NewStore(pool), time.Now), logger)
+
 	// Email: Brevo when configured (config.Load guarantees it in production),
 	// otherwise the development log mailer.
 	var mailer notifyapp.Mailer = logmail.Mailer{Logger: logger}
@@ -90,10 +113,16 @@ func run(logger *slog.Logger) error {
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: httpserver.NewRouter(httpserver.Deps{
-			DB:         pool,
-			Static:     webui.Dist(),
-			Logger:     logger,
-			Mount:      func(api chi.Router) { identityHTTP.Mount(api) },
+			DB:     pool,
+			Static: webui.Dist(),
+			Logger: logger,
+			// Identity first: its Mount adds the Authenticate middleware
+			// that the KYC and payments route groups rely on.
+			Mount: func(api chi.Router) {
+				identityHTTP.Mount(api)
+				kycHTTP.Mount(api)
+				paymentsHTTP.Mount(api)
+			},
 			Production: cfg.IsProduction(),
 		}),
 		// Without this, a client that sends headers very slowly can hold a

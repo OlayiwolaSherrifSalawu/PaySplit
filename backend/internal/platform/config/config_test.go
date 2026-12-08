@@ -75,6 +75,7 @@ func TestLoadProductionRequiresBrevoAndBaseURL(t *testing.T) {
 	cfg, err := Load(env(map[string]string{
 		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://paysplit.example/",
 		"BREVO_API_KEY": "k", "MAIL_FROM": "noreply@paysplit.example",
+		"DOJAH_APP_ID": "a", "DOJAH_SECRET_KEY": "s",
 	}))
 	if err != nil || !cfg.IsProduction() || cfg.AppBaseURL != "https://paysplit.example" {
 		t.Fatalf("cfg = %+v, %v (trailing slash should be trimmed)", cfg, err)
@@ -96,5 +97,21 @@ func TestLoadTrustedProxyHops(t *testing.T) {
 		if _, err := Load(env(map[string]string{"DATABASE_URL": "x", "TRUSTED_PROXY_HOPS": bad})); err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXY_HOPS") {
 			t.Errorf("TRUSTED_PROXY_HOPS=%q err = %v, want error naming it", bad, err)
 		}
+	}
+}
+
+// Production verifies real identities, so it must not fall back to the fake
+// KYC provider: missing Dojah keys stop startup.
+func TestLoadProductionRequiresDojah(t *testing.T) {
+	_, err := Load(env(map[string]string{
+		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://p.example",
+		"BREVO_API_KEY": "k", "MAIL_FROM": "m@p.example",
+	}))
+	if err == nil || !strings.Contains(err.Error(), "DOJAH_APP_ID") || !strings.Contains(err.Error(), "DOJAH_SECRET_KEY") {
+		t.Fatalf("err = %v, want both Dojah variables named", err)
+	}
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x"}))
+	if err != nil || cfg.DojahBaseURL != "https://sandbox.dojah.io" || cfg.DojahAppID != "" {
+		t.Fatalf("dev defaults: %+v, %v", cfg, err)
 	}
 }

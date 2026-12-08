@@ -45,11 +45,45 @@ type Job struct {
 	CreatedAt   time.Time
 }
 
+type KycCase struct {
+	UserID           uuid.UUID
+	Country          *string
+	Phone            *string
+	Status           string
+	IDType           *string
+	IDLast4          *string
+	IdentityPassedAt *time.Time
+	SelfiePassedAt   *time.Time
+	ApprovedAt       *time.Time
+	IdentityAttempts int32
+	SelfieAttempts   int32
+	LastFailure      string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+type KycCheck struct {
+	ID        int64
+	UserID    uuid.UUID
+	Kind      string
+	IDType    string
+	Outcome   string
+	Reason    string
+	Scores    []byte
+	CreatedAt time.Time
+}
+
 type RateEvent struct {
 	ID        int64
 	Action    string
 	Key       string
 	CreatedAt time.Time
+}
+
+type SalarySchedule struct {
+	UserID    uuid.UUID
+	Day       int32
+	UpdatedAt time.Time
 }
 
 type Session struct {

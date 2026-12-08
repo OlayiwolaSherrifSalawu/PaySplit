@@ -443,5 +443,117 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 ### M1 quiz: passed 8.5/10
 - The results and revision topics (role-check trace; `SKIP LOCKED` and at-least-once delivery) are in `M1-notes.md`.
 
+### M2 design (2026-12-08)
+- **Decisions:**
+  - Identity must match the **registered name and date of birth** (real KYC).
+  - Selfie: **we capture one camera frame, and Dojah checks passive liveness and face match.**
+  - Active liveness via Dojah's widget stays a possible later adapter. Our own head-turn prompts were rejected: the browser can't be trusted to check them.
+- **Spike** (added `nin-selfie` and `bvn-selfie` to `cmd/spike/dojah`, using the sandbox's own synthetic ID photo as the "selfie"):
+  - The sandbox is **canned**: liveness 98 and face match 99.9 even for a non-face image, and BVN validate is all-true even for a wrong name or date of birth.
+  - The sandbox identities differ by endpoint, so name and date of birth are compared at the identity step only.
+  - Date formats differ (`1982-01-01` vs `28-Jun-2000`).
+  - **Consequence:** failure paths are proved with a fake provider in tests. The live demo uses John Musa / NIN 70123456789 / 1982-01-01.
+- **Design doc:** `docs/superpowers/specs/2026-12-08-m2-onboarding-kyc-design.md`.
+
+### M2 Task 1: KYC schema
+- **Migration `00004_kyc.sql`** adds three tables:
+  - `kyc_cases`: one row per customer. Status CHECK covers the 7 statuses. `id_type` is bvn/nin. `id_last4` holds exactly 4 digits: **only outcomes are stored, never the ID, photo or date of birth**.
+  - `kyc_checks`: every provider call's outcome. **Append-only**, enforced by a trigger, like `audit_events`.
+  - `salary_schedules`: day CHECK 1–31.
+- **New sqlc outputs** `kycdb` and `paymentsdb`.
+- **Query design:** a single `UpsertCase` writes the whole case, because the domain object owns the state and the store just persists it. `GetCaseForUpdate` locks the row, so two simultaneous submissions take turns.
+- **Tests:** status CHECK, append-only, salary-day range, FK to users.
+
+### M2 Task 2: KYC domain rules
+- **`Case` state machine** with the events SaveProfile, IdentityPassed/Failed and SelfiePassed/Failed:
+  - Out-of-order events return `ErrWrongStep`; events on an approved or rejected case return `ErrCaseClosed`.
+  - 3 failures in a step means `rejected`. A selfie pass **approves**, because it's the last mandatory check.
+- **`NextStep()`** is derived from which steps have passed, not stored, so a returning user never repeats a step.
+- **`NamesMatch`:** ignores case and spaces, compares first and last only (not middle), and accepts a first/last swap.
+- **`NormalizePhone`:** Nigerian mobiles `[789][01]` + 8 digits, stored as E.164 `+234…`; spaces and dashes are ignored.
+- **Masking:** `*******6789` and `+234******4567`.
+- **Tests:** pure unit tests, including every step-order and closed-case rule.
+
+### M2 Task 3: next expected salary date
+- **`payments/domain.NextExpectedDate(day, today)`:** the next date on or after today, in **Africa/Lagos**, clamped to the month's last day (31 → 30 Apr / 28 Feb / 29 Feb in leap years).
+- **Embedded zone data:** `time/tzdata` is imported because the distroless image has no zone files. Without it, `LoadLocation` would fail in production only.
+- **Extra test:** 23:30 UTC on the 14th is already the 15th in Lagos, so "the 14th" means next month.
+
+### M2 Task 4: profile and identity use cases
+- **`kyc/app`:** ports `IdentityVerifier`, `SelfieChecker` and `Store`/`Tx`, plus `Service.Status`, `SaveProfile` and `SubmitIdentity`.
+- **`kyc/adapters/postgres`:** the store, mirroring identity's: `InTx` uses `pgx.BeginFunc`, and outbox jobs go through `jobs.Enqueue` in the same transaction.
+- **Input checks before any provider call:** ID type, 11 digits, and a real date of birth (`2026-02-30` is rejected by `time.Parse`) that isn't in the future.
+- **Row lock:** `GetCaseForUpdate` holds the user's case for the provider call.
+  - **Proved by mutation:** swapping it for a plain `GetCase` makes `TestIdentityParallelSubmitsSerialised` fail with attempts = 1. That's the classic **lost update**: both requests read 0 and both write 1.
+- **Provider outage:** the transaction rolls back, so nothing changes. An `error` check is then recorded in its own small transaction, and the user gets `ErrProviderUnavailable`, which becomes a 503 later.
+- **Failure reasons** name the part that failed (`not_found`, `name_mismatch`, `dob_mismatch`), never the record's values.
+
+### M2 Task 5: selfie, approval, eligibility
+- **`SubmitSelfie`:**
+  - It checks the ID type and last 4 match the passed identity step **before** calling the provider. The face is compared with that ID's photo, so a different ID makes no sense.
+  - **Pass rule:** live, liveness ≥ 50, and face match ≥ 80. Our bar applies even when Dojah says "match" at 70.
+- **Approval, all in one transaction:** set approved, write the check and audit events, and enqueue a `payments.provision_account` job `{userId}`. No worker handles that kind until M3, so it waits safely.
+  - A rejected user gets no job. That's tested.
+- **`CheckEligibility(user, action)`:** the single gate for money actions. In M2 it allows an action iff the status is approved; otherwise it returns a reason and `nextStep`. Balance and limit checks come after it in M3/M4.
+- **Contexts stay decoupled:** `kyc/app` repeats the job kind string instead of importing payments. A test pins the two constants together.
+
+### M2 Task 6: Dojah and fake providers
+- **`kyc/adapters/dojah`:**
+  - NIN lookup: we compare the record ourselves. BVN validate: Dojah compares and returns per-field flags.
+  - Selfie is two calls: liveness, then face match against the ID photo.
+  - 15 s timeout; `AppId` plus the raw secret, no "Bearer".
+- **Fails closed:** response structs use pointer fields, so a field Dojah omits is nil, which means `ErrProviderUnavailable`, **never a pass**.
+- **Status codes:**
+  - 400/404/422 means Dojah refused the input: the ID wasn't found, or the image had no face. That counts as an attempt.
+  - 401/403/429/5xx, timeouts and unreadable JSON are **our** problem: a 503, not counted.
+- **No logging of personal data:** response bodies are never logged, and errors never include the key.
+- **`kyc/adapters/fake`:** for development without keys. It mirrors the sandbox identity (John Musa, 1982-01-01) but runs our real name and date comparison.
+- **Opt-in sandbox contract test** (`-tags sandbox`, never in CI) ran the real adapter against the real Dojah sandbox:
+  - NIN and BVN identity: full match.
+  - Selfie: liveness 98, face match 99.90 (NIN) and **99.81 (BVN)**.
+  - That confirms the BVN `selfie_verification` field, which the M2 spike had left unconfirmed.
+
+### M2 Task 7: salary day
+- **`payments/app`:** `GetSalarySchedule` (unset gives day 0 and an empty date) and `SetSalaryDay` (validates 1–31, upserts, and returns the next expected date as `YYYY-MM-DD` in Lagos time).
+- **Store:** a plain pool-backed store (no transaction needed: one upsert).
+
+### M2 Task 8: HTTP endpoints, eligibility middleware, Dojah config
+- **Routes** (customer only; admin gets 403, anonymous gets 401):
+  - `GET /api/kyc` (status view), `PUT /api/kyc/profile`, `POST /api/kyc/identity`, `POST /api/kyc/selfie`.
+  - `GET` and `PUT /api/salary-schedule`.
+- **Mount uses `api.Group`, never `api.Use`.** Identity's Mount already added routes to `api`, and chi panics if you add middleware after routes. A Group gets its own middleware stack.
+- **Error mapping:** validation → 400 with `fields`; wrong step → 409 `wrong_step`; finished case → 409 `kyc_closed`; Dojah down → 503 `provider_unavailable`; anything else → logged, then a plain 500 with no internals.
+- **Selfie image checks happen before any provider call or attempt:**
+  - Must be valid base64, at most 700 KB decoded, and start with the JPEG bytes `FF D8 FF`. Otherwise 400 on `fields.image`.
+  - 700 KB is chosen so its base64 (~933 KB) still fits under the 1 MiB body limit. A too-big photo gets a helpful field error, not a bare 413.
+- **`RequireEligible(action)`:** the server-side gate for money routes (used from M3). Unapproved users get 403 `{"error":"kyc_required","nextStep":...}`, so the UI can send them to the right step.
+- **`identityhttp.RequestMeta(r, hops)`** is now exported, so KYC audit rows record the client IP exactly like identity does (same trusted-proxy rule).
+- **Config:** `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`, `DOJAH_BASE_URL` (default sandbox). Production refuses to start without the keys, so it can never quietly use the fake provider. Development without keys logs `kyc provider dojah=false` and uses the fake.
+- **Checked by hand** on a local server with the fake provider: wrong step 409, wrong DOB (2 attempts left), right DOB, selfie, approved. The DB showed the checks, the audit events and one pending `payments.provision_account` job.
+
+### M2 Task 9: web onboarding, camera selfie, dashboard cards
+- **`/onboarding`** (customer only) shows whichever step the **server** says is next (`nextStep`), so closing the tab and coming back resumes in the right place. `done` goes to the dashboard; `support` shows "We couldn't verify you".
+- **One cache, `['kyc']`:** every KYC call returns the new status, and we put it straight into the cache instead of refetching. A `wrong_step`/`kyc_closed` (409) means the page is stale (e.g. another tab), so we refetch.
+- **Steps:**
+  - Profile: country (Nigeria; Ghana, Kenya and the UK shown as "coming soon" but disabled) and phone.
+  - Identity: NIN or BVN, number, date of birth. A failure shows the reason and attempts left, e.g. "Your name doesn't match the record for this ID. 2 attempts left."
+  - Selfie: **camera only, no file upload.** The camera turns on only after a click, so the permission prompt isn't a surprise. The photo is 640 px wide, JPEG quality 0.85 (~50 KB), sent as base64. The camera light goes off on capture or when leaving the page.
+- **The full ID number is never sent back by the server** (only the last 4), so the selfie step reuses what was typed. After a reload it asks again.
+- **Camera errors are explained:** blocked → how to allow it; no camera → use a phone; camera busy → close the other app.
+- **Dashboard:** a KYC card (status badge, masked ID, "Continue verification" link; after approval "Salary account: being set up") and a salary-day card ("Next expected salary: Thu 31 Dec 2026 (estimate)"). Salary day is configuration, so it works before verification.
+- **Dates:** "2026-12-31" is formatted as a calendar date in UTC, so a viewer's time zone can't shift it to the 30th.
+- **CSP stays strict:** no `style={...}` anywhere (inline style attributes would be blocked by `style-src 'self'`). The built `index.html` has one external script and no inline script or style.
+
+### M2 final review (one fresh reviewer, Opus)
+- **Verdict:** ready after fixes. Nothing critical: no wrong approval path, no PII leak, no auth or CSRF gap. All 5 Review Focus items passed.
+- **Fixed, each with a test that failed first:**
+  - **One user could tie up the DB pool** (Important). Plain `FOR UPDATE` made a second submission *queue*, holding a pooled connection for the whole Dojah call. Now `FOR UPDATE NOWAIT`: the second submission gets 409 `verification_in_progress` at once. Tests: `TestIdentityParallelSubmitRefusedWhileBusy`, `TestVerificationInProgress409`.
+  - **The selfie could hold the lock for 30 s** (two 15 s calls). Now one `ProviderTimeout` (20 s) covers each submission's provider work. Test: `TestProviderCallsHaveDeadline`.
+  - **A wrong `DOJAH_BASE_URL` could permanently reject everyone** (re-graded up from Minor). A 4xx now counts against the user only when its body is Dojah's JSON error; a face-match refusal is a provider error, not a mismatch. Tests: `TestNonDojah4xxIsProviderError`, `TestSelfieVerifyRefusedIsProviderError`.
+  - **The selfie form could get stuck** (re-graded up from Minor). A server error on the image (or a remembered ID number) was set as a form-field error that nothing could clear, so "Use this photo" silently did nothing. Now it shows as a message. Test: `selfie server error leaves the form usable`.
+- **Deferred** (listed as known limits in M2-notes): a 413 instead of a field error for photos over ~768 KB; no rate limit on KYC submissions, and the error audit row is lost on an aborted request.
+- **Suite:** Go 175/175, web 27/27.
+
 ### Next
-- M2: onboarding and KYC (Dojah BVN/NIN + liveness, the KYC state machine, eligibility). It starts with a brainstorm, then a plan.
+- User reviews the M2 design doc, then the M2 plan.
+- **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
