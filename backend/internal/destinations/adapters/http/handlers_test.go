@@ -133,4 +133,36 @@ func TestDestinationsOverHTTP(t *testing.T) {
 		!bytes.Contains(rec.Body.Bytes(), []byte(`"requestId"`)) {
 		t.Fatalf("withdraw without request = %d %s", rec.Code, rec.Body)
 	}
+
+	// FR-31: an admin sees a customer's wallets and beneficiaries, with
+	// account numbers masked; a customer can't use the admin routes.
+	ctx := context.Background()
+	var user uuid.UUID
+	_ = pool.QueryRow(ctx, `SELECT id FROM users WHERE email = $1`, email).Scan(&user)
+	if _, err := pool.Exec(ctx, `INSERT INTO beneficiaries (user_id, bank_code, bank_name, account_number, account_name, category)
+		VALUES ($1, '058', 'GTBank', '0987654321', 'Bola Ade', 'rent')`, user); err != nil {
+		t.Fatal(err)
+	}
+	adminEmail := dbtest.UniqueEmail(t)
+	_, _ = pool.Exec(ctx, `INSERT INTO users (first_name,last_name,email,password_hash,email_verified_at,role) VALUES ('A','D',$1,$2,now(),'admin')`, adminEmail, phc)
+	var admin *http.Cookie
+	for _, ck := range do("POST", "/api/admin/auth/login", map[string]string{"email": adminEmail, "password": "Salary2026"}, nil).Result().Cookies() {
+		admin = ck
+	}
+	base := "/api/admin/users/" + user.String()
+	if rec := do("GET", base+"/beneficiaries", nil, admin); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"******4321"`)) ||
+		bytes.Contains(rec.Body.Bytes(), []byte("0987654321")) || !bytes.Contains(rec.Body.Bytes(), []byte(`"category":"rent"`)) {
+		t.Fatalf("admin beneficiaries = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("GET", base+"/wallets", nil, admin); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"Savings"`)) {
+		t.Fatalf("admin wallets = %d %s", rec.Code, rec.Body)
+	}
+	for _, path := range []string{base + "/beneficiaries", base + "/wallets"} {
+		if rec := do("GET", path, nil, c); rec.Code != 403 {
+			t.Errorf("customer %s = %d", path, rec.Code)
+		}
+	}
+	if rec := do("GET", "/api/admin/users/not-a-uuid/wallets", nil, admin); rec.Code != 404 {
+		t.Errorf("bad id = %d", rec.Code)
+	}
 }

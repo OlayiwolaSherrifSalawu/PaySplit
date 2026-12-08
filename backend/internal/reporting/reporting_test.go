@@ -686,3 +686,154 @@ func TestBeneficiaryActivityTotals(t *testing.T) {
 		t.Fatalf("other user: %v", err)
 	}
 }
+
+// person is a customer with a unique email, at the given KYC status ("" for
+// no KYC case yet), with or without a salary account.
+func (e *env) person(t *testing.T, kyc string, account bool) (uuid.UUID, string) {
+	t.Helper()
+	ctx := context.Background()
+	email := dbtest.UniqueEmail(t)
+	var id uuid.UUID
+	if err := e.pool.QueryRow(ctx, `INSERT INTO users (first_name, last_name, email, password_hash, email_verified_at)
+		VALUES ('Ada','Obi',$1,'x',now()) RETURNING id`, email).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if kyc != "" {
+		if _, err := e.pool.Exec(ctx, `INSERT INTO kyc_cases (user_id, status, phone) VALUES ($1, $2, '+2348012345678')`, id, kyc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if account {
+		if _, err := e.pool.Exec(ctx, `INSERT INTO virtual_accounts (user_id, provider, account_reference, bank_name, bank_code, account_number, account_name)
+			VALUES ($1, 'test', $2, 'Wema Bank', '035', '1234567890', 'PaySplit/Ada Obi')`, id, "ref-"+id.String()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return id, email
+}
+
+// payment records a salary payment paid at a given time, with its ledger
+// credit, and returns its ID.
+func (e *env) payment(t *testing.T, user uuid.UUID, kobo int64, paidAt time.Time, ref string) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	acct, _ := ledgerpg.EnsureAccount(ctx, e.pool, ledger.KindSalary, &user)
+	clearing, _ := ledgerpg.ProviderClearing(ctx, e.pool)
+	entry, err := ledgerpg.Post(ctx, e.pool, ledger.Entry{Reference: "salary:test:" + ref, Kind: "salary_in",
+		Postings: []ledger.Posting{{AccountID: clearing, Amount: -kobo}, {AccountID: acct, Amount: kobo}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id uuid.UUID
+	if err := e.pool.QueryRow(ctx, `INSERT INTO salary_payments (user_id, provider, provider_reference, amount_kobo, paid_at, entry_id)
+		VALUES ($1,'test',$2,$3,$4,$5) RETURNING id`, user, ref, kobo, paidAt, entry).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestAdminStatsAndEligibility(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	before, err := e.svc.AdminStats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, readyEmail := e.person(t, "approved", true)
+	_, waitingEmail := e.person(t, "approved", false)
+	_, freshEmail := e.person(t, "", false)
+	adminEmail := dbtest.UniqueEmail(t)
+	if _, err := e.pool.Exec(ctx, `INSERT INTO users (first_name, last_name, email, password_hash, role) VALUES ('Ad','Min',$1,'x','admin')`, adminEmail); err != nil {
+		t.Fatal(err)
+	}
+	e.payment(t, ready, 5000000, time.Now(), "MNFY|"+uuid.NewString())
+	e.payment(t, ready, 100000, time.Now(), "SIM-"+uuid.NewString())
+
+	after, err := e.svc.AdminStats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Other tests share the database, so check what we added, not totals.
+	if after.TotalUsers != after.VerifiedUsers+after.UnverifiedUsers {
+		t.Fatalf("total %d != verified %d + unverified %d", after.TotalUsers, after.VerifiedUsers, after.UnverifiedUsers)
+	}
+	if after.TotalUsers-before.TotalUsers < 3 || after.VerifiedUsers-before.VerifiedUsers < 2 || after.UnverifiedUsers-before.UnverifiedUsers < 1 {
+		t.Fatalf("before %+v after %+v", before, after)
+	}
+	if after.SalaryPaidKobo-before.SalaryPaidKobo < 5100000 || after.TestSalaryPaidKobo-before.TestSalaryPaidKobo < 100000 {
+		t.Fatalf("salary paid before %+v after %+v", before, after)
+	}
+
+	if page, err := e.svc.AdminUsers(ctx, adminEmail, 1); err != nil || len(page.Items) != 0 {
+		t.Fatalf("admins are not customers: %+v, %v", page, err)
+	}
+	for email, want := range map[string]struct {
+		eligible bool
+		reason   string
+		kyc      string
+	}{
+		readyEmail:   {true, "", "approved"},
+		waitingEmail: {false, "Salary account is still being set up", "approved"},
+		freshEmail:   {false, "Identity verification not finished", "not_started"},
+	} {
+		page, err := e.svc.AdminUsers(ctx, strings.ToUpper(email[1:]), 1)
+		if err != nil || len(page.Items) != 1 || page.Total != 1 || page.Pages != 1 {
+			t.Fatalf("search %s = %+v, %v", email, page, err)
+		}
+		u := page.Items[0]
+		if u.Email != email || u.Eligible != want.eligible || u.IneligibleReason != want.reason || u.KycStatus != want.kyc || u.Name != "Ada Obi" {
+			t.Errorf("%s = %+v; want %+v", email, u, want)
+		}
+	}
+}
+
+func TestAdminSalaryPaymentsFilter(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u, email := e.person(t, "approved", true)
+	e.rule(t, u, splitapp.RuleInput{Name: "Rent", DestinationType: "wallet", DestinationID: e.wallet(t, u, "Rent"), AmountKind: "fixed", Amount: "1000", Priority: 1})
+	march := func(day int) time.Time { return time.Date(2026, 3, day, 12, 0, 0, 0, app.Lagos) }
+	split := e.payment(t, u, 10000000, march(10), "MNFY|"+uuid.NewString())
+	payload, _ := json.Marshal(map[string]any{"userId": u.String(), "salaryPaymentId": split.String(), "amountKobo": 10000000})
+	if err := e.split.HandleAutoSplit(ctx, payload); err != nil {
+		t.Fatal(err)
+	}
+	unsplit := e.payment(t, u, 20000000, march(20), "SIM-"+uuid.NewString())
+
+	ids := func(f app.SalaryFilter) []uuid.UUID {
+		t.Helper()
+		page, err := e.svc.AdminSalaryPayments(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []uuid.UUID
+		for _, r := range page.Items {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	page, err := e.svc.AdminSalaryPayments(ctx, app.SalaryFilter{Query: email})
+	if err != nil || len(page.Items) != 2 {
+		t.Fatalf("by email = %+v, %v", page, err)
+	}
+	newest, oldest := page.Items[0], page.Items[1]
+	if newest.ID != unsplit || newest.SplitStatus != "not_split" || !newest.Test || newest.Customer != "Ada Obi" || newest.Amount != "200,000.00" {
+		t.Fatalf("unsplit row = %+v", newest)
+	}
+	if oldest.ID != split || oldest.SplitStatus != "successful" || oldest.Test || oldest.Email != email || oldest.UserID != u {
+		t.Fatalf("split row = %+v", oldest)
+	}
+	mid := march(15)
+	if got := ids(app.SalaryFilter{Query: email, From: &mid}); !slices.Equal(got, []uuid.UUID{unsplit}) {
+		t.Fatalf("from the 15th = %v", got)
+	}
+	if got := ids(app.SalaryFilter{Query: email, To: &mid}); !slices.Equal(got, []uuid.UUID{split}) {
+		t.Fatalf("before the 15th = %v", got)
+	}
+	if got := ids(app.SalaryFilter{Query: email, SplitStatus: "not_split"}); !slices.Equal(got, []uuid.UUID{unsplit}) {
+		t.Fatalf("not split = %v", got)
+	}
+	if _, err := e.svc.AdminSalaryPayments(ctx, app.SalaryFilter{SplitStatus: "bogus"}); err == nil {
+		t.Fatal("an unknown split status should be refused")
+	}
+}

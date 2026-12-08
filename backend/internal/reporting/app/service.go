@@ -101,6 +101,12 @@ type Store interface {
 	// Lifetime totals; ErrNotFound when the wallet or beneficiary isn't theirs.
 	WalletActivity(ctx context.Context, userID, walletID uuid.UUID) (allocated, movedBack int64, err error)
 	BeneficiaryActivity(ctx context.Context, userID, beneficiaryID uuid.UUID) (sent, pending int64, err error)
+
+	// Admin reads (FR-29 to FR-31).
+	AdminStats(ctx context.Context) (StatsRecord, error)
+	AdminUsers(ctx context.Context, query string, offset int) ([]UserRecord, int, error)
+	AdminUser(ctx context.Context, id uuid.UUID) (UserDetailRecord, error) // ErrNotFound unless a customer
+	AdminSalaryPayments(ctx context.Context, q SalaryQuery) ([]SalaryRecord, int, error)
 }
 
 type Service struct {

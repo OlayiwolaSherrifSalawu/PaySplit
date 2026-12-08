@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/domain"
 )
 
@@ -48,4 +50,14 @@ func (s *Service) CustomerByEmail(ctx context.Context, rawEmail string) (domain.
 		return domain.User{}, ErrNotFound
 	}
 	return u, nil
+}
+
+// AuditAdminView records that an admin opened a customer's details
+// (FR-29). Reporting calls it through a port before answering, so a view
+// that can't be logged isn't shown.
+func (s *Service) AuditAdminView(ctx context.Context, adminID, userID uuid.UUID, meta RequestMeta) error {
+	return s.Store.InTx(ctx, func(tx Tx) error {
+		return tx.Audit(ctx, AuditEvent{ActorUserID: &adminID, ActorRole: string(domain.RoleAdmin), Action: "admin_viewed_user",
+			TargetType: "user", TargetID: userID.String(), Meta: meta, At: s.Now()})
+	})
 }

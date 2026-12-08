@@ -15,6 +15,7 @@ import (
 	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
 	identitydomain "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/domain"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/httpserver"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/shared/mask"
 )
 
 type Handler struct {
@@ -46,6 +47,13 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Patch("/beneficiaries/{id}", h.updateBeneficiary)
 		r.Delete("/beneficiaries/{id}", h.deleteBeneficiary)
 	})
+	// FR-31: admins read a customer's wallets and beneficiaries; nothing
+	// here changes them.
+	api.Group(func(r chi.Router) {
+		r.Use(identityhttp.RequireRole(identitydomain.RoleAdmin))
+		r.Get("/admin/users/{id}/wallets", h.adminWallets)
+		r.Get("/admin/users/{id}/beneficiaries", h.adminBeneficiaries)
+	})
 }
 
 func userID(r *http.Request) uuid.UUID {
@@ -57,6 +65,31 @@ func userID(r *http.Request) uuid.UUID {
 func pathID(r *http.Request) (uuid.UUID, bool) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	return id, err == nil
+}
+
+func (h *Handler) adminWallets(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	v, err := h.svc.ListWallets(r.Context(), id)
+	h.reply(w, r, http.StatusOK, map[string]any{"wallets": v}, err)
+}
+
+// adminBeneficiaries masks every account number: an admin can see who a
+// customer pays, but not the full account (FR-31).
+func (h *Handler) adminBeneficiaries(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	v, err := h.svc.ListBeneficiaries(r.Context(), id)
+	for i := range v {
+		v[i].AccountNumber = mask.AccountNumber(v[i].AccountNumber)
+	}
+	h.reply(w, r, http.StatusOK, map[string]any{"beneficiaries": v}, err)
 }
 
 func (h *Handler) listWallets(w http.ResponseWriter, r *http.Request) {

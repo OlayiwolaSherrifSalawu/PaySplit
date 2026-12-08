@@ -51,6 +51,12 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Get("/splits/preview", h.preview)
 		r.With(h.guards.Run).Post("/splits/run", h.run)
 	})
+	// FR-30/31: admins read a customer's rules and split history.
+	api.Group(func(r chi.Router) {
+		r.Use(identityhttp.RequireRole(identitydomain.RoleAdmin))
+		r.Get("/admin/users/{id}/split-rules", h.adminRules)
+		r.Get("/admin/users/{id}/splits", h.adminHistory)
+	})
 }
 
 func userID(r *http.Request) uuid.UUID {
@@ -61,6 +67,26 @@ func userID(r *http.Request) uuid.UUID {
 func pathID(r *http.Request) (uuid.UUID, bool) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	return id, err == nil
+}
+
+func (h *Handler) adminRules(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	v, err := h.svc.ListRules(r.Context(), id)
+	h.reply(w, r, http.StatusOK, map[string]any{"rules": v}, err)
+}
+
+func (h *Handler) adminHistory(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	v, err := h.svc.History(r.Context(), id)
+	h.reply(w, r, http.StatusOK, map[string]any{"executions": v}, err)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {

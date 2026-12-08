@@ -1,6 +1,7 @@
-// Package reportinghttp serves the customer's read-only views: transaction
-// history and detail, receipts, statements and the dashboard (FR-21 to
-// FR-23). Customer-only; nothing here moves money.
+// Package reportinghttp serves the read-only views: for customers,
+// transaction history and detail, receipts, statements and the dashboard
+// (FR-21 to FR-23); for admins, platform figures, customers and salary
+// payments (FR-29 to FR-31). Nothing here moves money.
 package reportinghttp
 
 import (
@@ -23,12 +24,17 @@ import (
 )
 
 type Handler struct {
-	svc *app.Service
-	log *slog.Logger
+	svc   *app.Service
+	log   *slog.Logger
+	audit AuditFunc
 }
 
-func NewHandler(svc *app.Service, log *slog.Logger) *Handler {
-	return &Handler{svc: svc, log: log}
+// AuditFunc records that an admin opened a customer's details (FR-29).
+// main passes identity's audit log in, so reporting itself never writes.
+type AuditFunc func(r *http.Request, adminID, userID uuid.UUID) error
+
+func NewHandler(svc *app.Service, log *slog.Logger, audit AuditFunc) *Handler {
+	return &Handler{svc: svc, log: log, audit: audit}
 }
 
 func (h *Handler) Mount(api chi.Router) {
@@ -41,6 +47,13 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Get("/dashboard", h.dashboard)
 		r.Get("/wallets/{id}/activity", h.walletActivity)
 		r.Get("/beneficiaries/{id}/activity", h.beneficiaryActivity)
+	})
+	api.Group(func(r chi.Router) {
+		r.Use(identityhttp.RequireRole(identitydomain.RoleAdmin))
+		r.Get("/admin/stats", h.adminStats)
+		r.Get("/admin/users", h.adminUsers)
+		r.Get("/admin/users/{id}", h.adminUser)
+		r.Get("/admin/salary-payments", h.adminSalaryPayments)
 	})
 }
 

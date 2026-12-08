@@ -131,3 +131,73 @@ func (s *Store) BeneficiaryActivity(ctx context.Context, userID, beneficiaryID u
 	}
 	return r.Sent, r.Pending, nil
 }
+
+func (s *Store) AdminStats(ctx context.Context) (app.StatsRecord, error) {
+	r, err := s.q.AdminStats(ctx)
+	if err != nil {
+		return app.StatsRecord{}, err
+	}
+	return app.StatsRecord{Total: int(r.TotalUsers), Verified: int(r.VerifiedUsers), SalaryPaid: r.SalaryPaid, TestPaid: r.TestSalaryPaid}, nil
+}
+
+// pattern makes an admin's search text a literal ILIKE substring; nil
+// when there is nothing to search for.
+func pattern(q string) *string {
+	if q == "" {
+		return nil
+	}
+	p := "%" + likeEscaper.Replace(q) + "%"
+	return &p
+}
+
+func (s *Store) AdminUsers(ctx context.Context, query string, offset int) ([]app.UserRecord, int, error) {
+	pat := pattern(query)
+	total, err := s.q.AdminUserCount(ctx, pat)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.q.AdminUsers(ctx, reportingdb.AdminUsersParams{Pattern: pat, RowOffset: int32(offset)})
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]app.UserRecord, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, app.UserRecord{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, HasAccount: r.HasAccount, CreatedAt: r.CreatedAt})
+	}
+	return out, int(total), nil
+}
+
+func (s *Store) AdminUser(ctx context.Context, id uuid.UUID) (app.UserDetailRecord, error) {
+	r, err := s.q.AdminUser(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return app.UserDetailRecord{}, app.ErrNotFound
+	}
+	if err != nil {
+		return app.UserDetailRecord{}, err
+	}
+	return app.UserDetailRecord{
+		UserRecord: app.UserRecord{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, HasAccount: r.HasAccount, CreatedAt: r.CreatedAt},
+		Phone:      r.Phone, BankName: r.BankName, AccountNumber: r.AccountNumber, AccountName: r.AccountName, Balance: r.Balance,
+	}, nil
+}
+
+// AdminSalaryPayments counts with a window function, so a page past the
+// end comes back empty with a total of 0.
+func (s *Store) AdminSalaryPayments(ctx context.Context, q app.SalaryQuery) ([]app.SalaryRecord, int, error) {
+	p := reportingdb.AdminSalaryPaymentsParams{UserID: q.UserID, Pattern: pattern(q.Query), FromAt: q.From, ToAt: q.To, RowOffset: int32(q.Offset)}
+	if q.SplitStatus != "" {
+		p.SplitStatus = &q.SplitStatus
+	}
+	rows, err := s.q.AdminSalaryPayments(ctx, p)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]app.SalaryRecord, 0, len(rows))
+	total := 0
+	for _, r := range rows {
+		total = int(r.Total)
+		out = append(out, app.SalaryRecord{ID: r.ID, UserID: r.UserID, Customer: r.Customer, Email: r.Email,
+			ProviderReference: r.ProviderReference, SplitStatus: r.SplitStatus, AmountKobo: r.AmountKobo, PaidAt: r.PaidAt})
+	}
+	return out, total, nil
+}

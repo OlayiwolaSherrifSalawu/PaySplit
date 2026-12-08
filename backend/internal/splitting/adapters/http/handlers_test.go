@@ -107,4 +107,19 @@ func TestSplittingOverHTTP(t *testing.T) {
 	expect(do("GET", "/api/splits", nil, c), 200, `"trigger":"manual"`)
 	expect(do("DELETE", "/api/split-rules/"+r.ID.String(), nil, c), 204, "")
 	expect(do("DELETE", "/api/split-rules/"+r.ID.String(), nil, c), 404, "not_found")
+
+	// FR-30/31: an admin reads a customer's rules and split history; a
+	// customer can't use the admin routes.
+	adminEmail := dbtest.UniqueEmail(t)
+	_, _ = pool.Exec(ctx, `INSERT INTO users (first_name,last_name,email,password_hash,email_verified_at,role) VALUES ('A','D',$1,$2,now(),'admin')`, adminEmail, phc)
+	var admin *http.Cookie
+	for _, ck := range do("POST", "/api/admin/auth/login", map[string]string{"email": adminEmail, "password": "Salary2026"}, nil).Result().Cookies() {
+		admin = ck
+	}
+	base := "/api/admin/users/" + user.String()
+	expect(do("GET", base+"/splits", nil, admin), 200, `"trigger":"manual"`)
+	expect(do("GET", base+"/split-rules", nil, admin), 200, `"rules":[]`)
+	expect(do("GET", base+"/splits", nil, c), 403, "forbidden")
+	expect(do("GET", base+"/split-rules", nil, c), 403, "forbidden")
+	expect(do("GET", "/api/admin/users/not-a-uuid/splits", nil, admin), 404, "not_found")
 }

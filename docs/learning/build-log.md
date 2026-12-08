@@ -1102,3 +1102,31 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - Web: totals, requested → moved, a link only on allocated lines.
   - The older history test now checks the new line wording.
   - All failed first, then passed.
+
+### M5 Task 6: admin read side (FR-29, FR-30, FR-31)
+- **`shared/mask`:** `AccountNumber("1234567890") = "******7890"`. Four characters or fewer become `****`, because showing them would show all of it.
+  - Admins see the salary account and beneficiaries with masked numbers.
+  - The masking happens **on the server**. If only the page hid the digits, the full number would still be in the JSON and visible in the browser's network tab.
+- **Routes**, all behind `RequireRole(admin)`. Each context serves its own data, so no context reads another's tables:
+  - reporting: `GET /api/admin/stats`, `/api/admin/users?q=&page=`, `/api/admin/users/{id}`, `/api/admin/salary-payments?q=&from=&to=&splitStatus=&page=`;
+  - destinations: `/api/admin/users/{id}/wallets` and `/api/admin/users/{id}/beneficiaries` (masked);
+  - splitting: `/api/admin/users/{id}/split-rules` and `/api/admin/users/{id}/splits`.
+- **Stats:** customers only, since admins aren't users of the product.
+  - Verified means an approved KYC case; unverified = total − verified.
+  - Salary paid is every payment. **Test salary paid** is the admin's simulated pay-ins (`SIM-` reference), shown separately so the demo money isn't mistaken for real salary (carried over from Task 20).
+- **Eligible for a pay-in** = KYC approved **and** a salary account exists. Otherwise the reason is "Identity verification not finished" or "Salary account is still being set up".
+- **Salary payments:**
+  - every payment on the platform, newest first, 25 a page;
+  - searchable by email or name (search text escaped, so `%` is literal), date range (Lagos days, both inclusive), and **split status**;
+  - the split status is worked out in SQL the same way as splitting's `Status` for the payment's automatic split, or `not_split`;
+  - each row has a `test` flag for `SIM-` pay-ins.
+- **Audit (FR-29):** opening a customer's details writes `admin_viewed_user` (actor = admin, target = user) to `audit_events`.
+  - Reporting stays read-only: `main` passes in a function that calls identity's `AuditAdminView`.
+  - The handler logs **before** answering. If the log write fails, the admin gets an error, not the details (fail closed).
+- **Tests:**
+  - `TestMaskAccountNumber`.
+  - `TestAdminStatsAndEligibility`: stats are compared before and after, because other test packages share the database. Admins are not listed. A case-insensitive email search shows eligibility and its reason.
+  - `TestAdminSalaryPaymentsFilter`: email, from, to, split status (`successful` vs `not_split`), the test flag, and an unknown status refused.
+  - `TestAdminUserMasksAccounts`, `TestAdminViewIsAudited`, `TestAdminRoutesForbidCustomers` (403 for a customer, 401 signed out).
+  - The destinations and splitting HTTP tests now also check their admin routes.
+  - All failed first, then passed.

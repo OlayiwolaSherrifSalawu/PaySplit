@@ -149,7 +149,12 @@ func run(logger *slog.Logger) error {
 
 	// Splitting: rules, Run Now and the automatic split on salary arrival.
 	// Reporting only reads: history, receipts, statements, the dashboard.
-	reportingHTTP := reportinghttp.NewHandler(reportingapp.NewService(reportingpg.NewStore(pool), time.Now), logger)
+	// FR-29: an admin opening a customer's details goes in identity's audit log.
+	auditAdminView := func(r *http.Request, adminID, userID uuid.UUID) error {
+		ip, ua := identityhttp.RequestMeta(r, cfg.TrustedProxyHops)
+		return identity.AuditAdminView(r.Context(), adminID, userID, identityapp.RequestMeta{IP: ip, UserAgent: ua})
+	}
+	reportingHTTP := reportinghttp.NewHandler(reportingapp.NewService(reportingpg.NewStore(pool), time.Now), logger, auditAdminView)
 	splitting := splittingapp.NewService(splittingpg.NewStore(pool), time.Now)
 	splittingHTTP := splittinghttp.NewHandler(splitting, logger, splittinghttp.Guards{
 		Activate: kycHTTP.RequireEligible(kycapp.ActionActivateRule),

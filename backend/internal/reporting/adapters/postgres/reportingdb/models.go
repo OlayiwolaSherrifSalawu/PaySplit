@@ -170,6 +170,7 @@ type SplitLine struct {
 	AllocatedKobo    int64
 	Outcome          string
 	EntryID          *uuid.UUID
+	Priority         *int32
 }
 
 type SplitRule struct {
