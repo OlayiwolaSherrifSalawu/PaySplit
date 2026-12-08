@@ -11,3 +11,9 @@ WHERE token_hash = sqlc.arg(token_hash)
   AND consumed_at IS NULL
   AND expires_at > sqlc.arg(now)
 RETURNING user_id;
+
+-- name: ConsumeUserTokens :exec
+-- Voids every other outstanding link of this purpose (after a reset, older
+-- reset emails must stop working).
+UPDATE email_tokens SET consumed_at = sqlc.arg(now)
+WHERE user_id = sqlc.arg(user_id) AND purpose = sqlc.arg(purpose) AND consumed_at IS NULL;

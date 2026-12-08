@@ -554,6 +554,19 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 - **Deferred** (listed as known limits in M2-notes): a 413 instead of a field error for photos over ~768 KB; no rate limit on KYC submissions, and the error audit row is lost on an aborted request.
 - **Suite:** Go 175/175, web 27/27.
 
+### Security hardening 1: login and sign-up throttling (audit M1, L4)
+A standards audit (OWASP ASVS L2, API Top 10, NIST 800-63B, NDPA) found the M1 limits were weaker than the notes claimed.
+- **Burst bypass fixed.** The lockout used to *count* failures before the slow password check and *record* them after, so 1,000 simultaneous guesses all saw "fewer than 5". Now each attempt **reserves** its slot first, inside a transaction holding a Postgres advisory lock on (action, key). Exactly 5 guesses get through; the other 15 of 20 get 429. A correct password releases its reservation, so real users are never counted.
+- **Three limits instead of one:**
+  - email + IP: 5 per 15 min (the strict lockout, keyed on the IP so an attacker elsewhere can't lock the owner out),
+  - IP: 20 failures per 15 min across all emails (stops credential stuffing),
+  - email: 30 per hour from anywhere (bounds a spread-out attack on one account).
+- **Locks are always taken in the same order** (email+IP, then IP, then email), so two requests can't deadlock.
+- **All other throttles** (register, resend, forgot password) now take the same advisory lock, so they're atomic too.
+- **Sign-up throttles before hashing.** Argon2 is the expensive part (19 MiB, ~40 ms), so a throttled request no longer costs one.
+- **A successful reset voids every other reset link** for that user (an older email might sit in a shared mailbox).
+- **Tests:** each identity test now gets its own random test IP (198.18.0.0/15), because per-IP limits count events in the shared test database.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.

@@ -10,9 +10,34 @@ import (
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/domain"
 )
 
-// loginWindows: 5 failed logins per email per 15 minutes. Only FAILURES are
-// counted, so a user who types the right password is never slowed down.
-var loginWindows = []window{{15 * time.Minute, 5}}
+// Failed-login limits. Only FAILURES count: every attempt reserves a slot
+// before the (slow) password check, and a correct password releases it, so
+// a user who types the right password is never slowed down.
+//
+//   - Per email + IP, 5 per 15 minutes: the strict lockout. Keyed on the IP
+//     too, so an attacker elsewhere can't lock the real owner out.
+//   - Per IP, 20 per 15 minutes across all emails: stops credential stuffing
+//     (one password tried on many emails).
+//   - Per email, 30 per hour from anywhere: bounds a distributed guessing
+//     attack on one account.
+var (
+	loginWindows      = []window{{15 * time.Minute, 5}}
+	loginIPWindows    = []window{{15 * time.Minute, 20}}
+	loginEmailWindows = []window{{time.Hour, 30}}
+)
+
+// loginLimits lists the limits in a FIXED order (email+IP, IP, email): every
+// request takes the advisory locks in that order, so none can deadlock.
+func loginLimits(email, ip string) []limit {
+	if email == "" { // unparseable email: still counts against the IP
+		return []limit{{"login_failed_ip", ip, loginIPWindows}}
+	}
+	return []limit{
+		{"login_failed", email + "|" + ip, loginWindows},
+		{"login_failed_ip", ip, loginIPWindows},
+		{"login_failed_email", email, loginEmailWindows},
+	}
+}
 
 // touchEvery limits last_seen_at writes to one per minute per session,
 // instead of one write on every request.
@@ -25,13 +50,19 @@ const touchEvery = time.Minute
 // like a wrong password, so neither can sign in through the other's page.
 func (s *Service) Login(ctx context.Context, rawEmail, password string, want domain.Role, meta RequestMeta) (string, Session, domain.User, error) {
 	now := s.Now()
-	email, err := domain.NormalizeEmail(rawEmail)
+	email, emailErr := domain.NormalizeEmail(rawEmail)
+	if emailErr != nil {
+		email = ""
+	}
+	// Reserve the failure slots BEFORE the slow check: a burst of
+	// simultaneous guesses gets exactly as many tries as the limit allows.
+	reserved, err := s.reserve(ctx, loginLimits(email, meta.IP))
 	if err != nil {
+		return "", Session{}, domain.User{}, err
+	}
+	if emailErr != nil {
 		_, _ = s.Hasher.Verify(s.dummyPHC, password) // same cost as a real attempt
 		return "", Session{}, domain.User{}, ErrInvalidCredentials
-	}
-	if err := s.limited(ctx, s.Store, "login_failed", email, loginWindows); err != nil {
-		return "", Session{}, domain.User{}, err
 	}
 
 	user, phc, err := s.Store.UserByEmail(ctx, email)
@@ -47,7 +78,11 @@ func (s *Service) Login(ctx context.Context, rawEmail, password string, want dom
 		return "", Session{}, domain.User{}, err
 	}
 	if !found || !ok || user.Role != want {
-		return "", Session{}, domain.User{}, s.recordFailedLogin(ctx, email, want, meta, now)
+		return "", Session{}, domain.User{}, s.auditFailedLogin(ctx, email, want, meta, now)
+	}
+	// The password was right: hand back the reserved failure slots.
+	if err := s.Store.DeleteRateEvents(ctx, reserved); err != nil {
+		return "", Session{}, domain.User{}, err
 	}
 	if want == domain.RoleCustomer && !user.EmailVerified() {
 		return "", Session{}, domain.User{}, ErrEmailNotVerified
@@ -80,18 +115,13 @@ func (s *Service) Login(ctx context.Context, rawEmail, password string, want dom
 	return raw, sess, user, nil
 }
 
-// recordFailedLogin counts the failure toward the lockout and audits it,
-// then returns the one generic error every failure gets.
+// auditFailedLogin audits the failure (it was already counted by the
+// reservation), then returns the one generic error every failure gets.
 // door is the login page used (customer or admin), so the audit log shows
 // attempts on the admin page separately.
-func (s *Service) recordFailedLogin(ctx context.Context, email string, door domain.Role, meta RequestMeta, now time.Time) error {
-	err := s.Store.InTx(ctx, func(tx Tx) error {
-		if err := tx.RecordRateEvent(ctx, "login_failed", email, now); err != nil {
-			return err
-		}
-		return tx.Audit(ctx, AuditEvent{Action: "auth.login_failed", Meta: meta, At: now,
-			Metadata: map[string]any{"email": email, "door": string(door)}})
-	})
+func (s *Service) auditFailedLogin(ctx context.Context, email string, door domain.Role, meta RequestMeta, now time.Time) error {
+	err := s.Store.Audit(ctx, AuditEvent{Action: "auth.login_failed", Meta: meta, At: now,
+		Metadata: map[string]any{"email": email, "door": string(door)}})
 	if err != nil {
 		return err
 	}

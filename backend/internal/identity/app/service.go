@@ -65,13 +65,53 @@ func (s *Service) throttle(ctx context.Context, tx Tx, action, email, ip string)
 
 // allow enforces rate limits for (action, key) and records the event when
 // allowed. Blocked attempts are not recorded, so waiting always helps.
-// Known limit: count-then-insert isn't atomic, so a burst of simultaneous
-// requests can slightly exceed the limit. That's fine for abuse protection.
+// The advisory lock makes count-then-record atomic: a burst of
+// simultaneous requests can't all see "under the limit".
 func (s *Service) allow(ctx context.Context, tx Tx, action, key string, windows []window) error {
+	if err := tx.LockRateKey(ctx, action, key); err != nil {
+		return err
+	}
 	if err := s.limited(ctx, tx, action, key, windows); err != nil {
 		return err
 	}
 	return tx.RecordRateEvent(ctx, action, key, s.Now())
+}
+
+// limit is one rate limit to check for a request.
+type limit struct {
+	action, key string
+	windows     []window
+}
+
+// reserve checks every limit and, only if all pass, records one event for
+// each, atomically (advisory locks, taken in the caller's fixed order so two
+// requests can't deadlock). It returns the event ids so a caller can release
+// them when the attempt turns out fine (a correct password).
+func (s *Service) reserve(ctx context.Context, limits []limit) ([]int64, error) {
+	var ids []int64
+	err := s.Store.InTx(ctx, func(tx Tx) error {
+		ids = ids[:0]
+		for _, l := range limits {
+			if err := tx.LockRateKey(ctx, l.action, l.key); err != nil {
+				return err
+			}
+		}
+		for _, l := range limits {
+			if err := s.limited(ctx, tx, l.action, l.key, l.windows); err != nil {
+				return err
+			}
+		}
+		now := s.Now()
+		for _, l := range limits {
+			id, err := tx.ReserveRateEvent(ctx, l.action, l.key, now)
+			if err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		return nil
+	})
+	return ids, err
 }
 
 // limited returns RateLimitedError if any window is full, without recording.

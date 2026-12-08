@@ -36,6 +36,24 @@ func (q *Queries) ConsumeEmailToken(ctx context.Context, arg ConsumeEmailTokenPa
 	return user_id, err
 }
 
+const consumeUserTokens = `-- name: ConsumeUserTokens :exec
+UPDATE email_tokens SET consumed_at = $1
+WHERE user_id = $2 AND purpose = $3 AND consumed_at IS NULL
+`
+
+type ConsumeUserTokensParams struct {
+	Now     *time.Time
+	UserID  uuid.UUID
+	Purpose string
+}
+
+// Voids every other outstanding link of this purpose (after a reset, older
+// reset emails must stop working).
+func (q *Queries) ConsumeUserTokens(ctx context.Context, arg ConsumeUserTokensParams) error {
+	_, err := q.db.Exec(ctx, consumeUserTokens, arg.Now, arg.UserID, arg.Purpose)
+	return err
+}
+
 const createEmailToken = `-- name: CreateEmailToken :exec
 INSERT INTO email_tokens (user_id, purpose, token_hash, expires_at, created_at)
 VALUES ($1, $2, $3, $4, $5)

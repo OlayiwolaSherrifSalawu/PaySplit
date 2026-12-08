@@ -184,6 +184,22 @@ func (t *tx) RecordRateEvent(ctx context.Context, action, key string, at time.Ti
 	return t.q.InsertRateEvent(ctx, sqlcdb.InsertRateEventParams{Action: action, Key: key, CreatedAt: at})
 }
 
+func (t *tx) LockRateKey(ctx context.Context, action, key string) error {
+	return t.q.LockRateKey(ctx, sqlcdb.LockRateKeyParams{Action: action, Key: key})
+}
+
+func (t *tx) ReserveRateEvent(ctx context.Context, action, key string, at time.Time) (int64, error) {
+	return t.q.ReserveRateEvent(ctx, sqlcdb.ReserveRateEventParams{Action: action, Key: key, CreatedAt: at})
+}
+
+func (t *tx) DeleteRateEvents(ctx context.Context, ids []int64) error {
+	return t.q.DeleteRateEvents(ctx, ids)
+}
+
+func (t *tx) ConsumeUserTokens(ctx context.Context, userID uuid.UUID, purpose domain.TokenPurpose, now time.Time) error {
+	return t.q.ConsumeUserTokens(ctx, sqlcdb.ConsumeUserTokensParams{Now: &now, UserID: userID, Purpose: string(purpose)})
+}
+
 func (t *tx) Audit(ctx context.Context, e app.AuditEvent) error {
 	md := e.Metadata
 	if md == nil {

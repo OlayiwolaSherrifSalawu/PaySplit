@@ -56,6 +56,15 @@ type Tx interface {
 	CountRateEvents(ctx context.Context, action, key string, since time.Time) (int, error)
 	OldestRateEventSince(ctx context.Context, action, key string, since time.Time) (time.Time, error)
 	RecordRateEvent(ctx context.Context, action, key string, at time.Time) error
+	// LockRateKey serialises limit checks for (action, key) until the
+	// transaction ends, so count-then-record is atomic.
+	LockRateKey(ctx context.Context, action, key string) error
+	// ReserveRateEvent records an event and returns its id, so it can be
+	// released (DeleteRateEvents) if the attempt turns out to be legitimate.
+	ReserveRateEvent(ctx context.Context, action, key string, at time.Time) (int64, error)
+	DeleteRateEvents(ctx context.Context, ids []int64) error
+	// ConsumeUserTokens voids every unused token of this purpose for the user.
+	ConsumeUserTokens(ctx context.Context, userID uuid.UUID, purpose domain.TokenPurpose, now time.Time) error
 
 	Audit(ctx context.Context, e AuditEvent) error
 	// EnqueueEmail adds an email job in the SAME transaction (outbox).
