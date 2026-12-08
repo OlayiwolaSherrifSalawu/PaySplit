@@ -921,3 +921,15 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - **"Save and create split rule"** → `/splits?destination=wallet:<id>`, which preselects the destination, or says it already has a rule;
   - beneficiary account numbers show **masked** (`******7890`) until "Show".
 - **Tests:** Go `TestWalletCategoryRequired`, `TestBeneficiaryDetailsAndEdit`, `TestTransferUsesNarration`, plus the HTTP PATCH checks. Web: save-and-create-rule and masked number. All failed first (missing types, missing UI), then passed.
+
+### M5 Task 17: rule names, edit, activation review, tabs, rule page (FR-14 to FR-16, FR-19)
+- **Migration `00012_rule_name`:** `split_rules.name` (1–60 chars, CHECKed). Existing rules are backfilled from their wallet or beneficiary name, so nothing is left blank.
+- **Priority is now 1 (first) to 10 (last)** (`MaxPriority`), as the PRD says; we used to allow 999. The error tells the customer which end is which.
+- **Edit:** `PATCH /api/split-rules/{id}` changes name, amount and priority. The destination can't change: a different destination is a different rule (and the one-rule-per-destination UNIQUE constraint stays meaningful).
+- **Activation review (FR-16):** "Activate" no longer fires straight away. It opens an "Activate rule?" panel with the whole rule (name, destination, category, allocation, priority), and only "Confirm activation" calls the API. The server still checks KYC either way.
+- **Rule page `/splits/rules/:id`:** configuration plus the last 20 runs from `GET /api/split-rules/{id}/history`.
+  - **`available_before`** is computed in SQL: the execution's available amount minus the allocations of earlier lines (by position). No new column needed, because the lines already record their order.
+  - A skip reads "Skipped: needed ₦90,000.00, ₦40,000.00 was left", so the customer sees both sides of the comparison (FR-19).
+- **Splits page:** All/Active/Paused/Draft tabs, rule names link to the rule page, a verification banner when KYC isn't approved, and the next expected split date (= expected salary date; it's an estimate).
+- **Shared helpers:** `categoryLabel` and `amountText` live in `api/splits.ts`, and `RuleSummary` is a component used by both the review panel and the rule page (keeps fast refresh happy: component files only export components).
+- **Tests:** Go `TestRuleNameRequiredAndPriorityRange`, `TestRuleHistoryShowsAvailableBefore` (₦60k then ₦50k on ₦100k → rule 2 skipped with ₦40k available). Web: create with name, activation review, tabs, edit PATCH, banner, next split, rule page and not-found. All failed first, then passed. Two web assertions were scoped to the rule's row, because "Draft" and "Rent" also appear legitimately as a tab and a category label.

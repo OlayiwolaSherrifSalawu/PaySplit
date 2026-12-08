@@ -39,6 +39,8 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Use(identityhttp.RequireRole(identitydomain.RoleCustomer))
 		r.Get("/split-rules", h.list)
 		r.Post("/split-rules", h.create)
+		r.Get("/split-rules/{id}", h.get)
+		r.Get("/split-rules/{id}/history", h.ruleHistory)
 		r.Patch("/split-rules/{id}", h.update)
 		r.Delete("/split-rules/{id}", h.remove)
 		// Two routes rather than a status body, so the KYC guard sits on
@@ -75,8 +77,29 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, r, http.StatusCreated, v, err)
 }
 
+func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	v, err := h.svc.Rule(r.Context(), userID(r), id)
+	h.reply(w, r, http.StatusOK, v, err)
+}
+
+func (h *Handler) ruleHistory(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	v, err := h.svc.RuleHistory(r.Context(), userID(r), id)
+	h.reply(w, r, http.StatusOK, map[string]any{"runs": v}, err)
+}
+
 // ruleUpdate has no destination: a rule's destination never changes.
 type ruleUpdate struct {
+	Name       string `json:"name"`
 	AmountKind string `json:"amountKind"`
 	Amount     string `json:"amount"`
 	Percent    string `json:"percent"`
@@ -94,7 +117,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := h.svc.UpdateRule(r.Context(), userID(r), id,
-		app.RuleInput{AmountKind: b.AmountKind, Amount: b.Amount, Percent: b.Percent, Priority: b.Priority})
+		app.RuleInput{Name: b.Name, AmountKind: b.AmountKind, Amount: b.Amount, Percent: b.Percent, Priority: b.Priority})
 	h.reply(w, r, http.StatusOK, v, err)
 }
 

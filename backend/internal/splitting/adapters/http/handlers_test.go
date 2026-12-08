@@ -74,13 +74,13 @@ func TestSplittingOverHTTP(t *testing.T) {
 	}
 
 	expect(do("GET", "/api/split-rules", nil, nil), 401, "unauthenticated")
-	rule := map[string]any{"destinationType": "wallet", "destinationId": wallet, "amountKind": "fixed", "amount": "1000", "priority": 1}
+	rule := map[string]any{"name": "Rent rule", "destinationType": "wallet", "destinationId": wallet, "amountKind": "fixed", "amount": "1000", "priority": 1}
 	rec := do("POST", "/api/split-rules", rule, c)
 	expect(rec, 201, `"status":"draft"`)
 	var r app.RuleView
 	_ = json.Unmarshal(rec.Body.Bytes(), &r)
 	expect(do("POST", "/api/split-rules", rule, c), 409, "rule_exists")
-	expect(do("POST", "/api/split-rules", map[string]any{"destinationType": "wallet", "destinationId": wallet, "amountKind": "fixed", "amount": "-1", "priority": 1}, c), 400, `"amount"`)
+	expect(do("POST", "/api/split-rules", map[string]any{"name": "Rent rule", "destinationType": "wallet", "destinationId": wallet, "amountKind": "fixed", "amount": "-1", "priority": 1}, c), 400, `"amount"`)
 
 	// Activating and running need KYC; creating doesn't.
 	expect(do("POST", "/api/split-rules/"+r.ID.String()+"/activate", nil, c), 403, "kyc_required")
@@ -91,7 +91,7 @@ func TestSplittingOverHTTP(t *testing.T) {
 	expect(do("POST", "/api/split-rules/"+r.ID.String()+"/activate", nil, c), 200, `"status":"active"`)
 	expect(do("POST", "/api/split-rules/"+r.ID.String()+"/pause", nil, c), 200, `"status":"paused"`)
 	expect(do("POST", "/api/split-rules/"+r.ID.String()+"/activate", nil, c), 200, `"status":"active"`)
-	expect(do("PATCH", "/api/split-rules/"+r.ID.String(), map[string]any{"amountKind": "percent", "percent": "50", "priority": 2}, c), 200, `"percent":"50"`)
+	expect(do("PATCH", "/api/split-rules/"+r.ID.String(), map[string]any{"name": "Rent rule", "amountKind": "percent", "percent": "50", "priority": 2}, c), 200, `"percent":"50"`)
 	expect(do("POST", "/api/splits/run", nil, c), 409, "nothing_to_split")
 
 	acct, _ := ledgerpg.EnsureAccount(ctx, pool, ledger.KindSalary, &user)

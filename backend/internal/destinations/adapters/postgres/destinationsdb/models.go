@@ -184,6 +184,7 @@ type SplitRule struct {
 	DeletedAt     *time.Time
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	Name          string
 }
 
 type Transfer struct {

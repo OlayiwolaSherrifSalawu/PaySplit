@@ -47,18 +47,20 @@ const (
 
 // Rule is a stored rule together with its destination's current state.
 type Rule struct {
-	ID                uuid.UUID
-	DestinationType   string
-	DestinationID     uuid.UUID
-	Label             string
-	DestinationActive bool
-	Kind              domain.AmountKind
-	AmountKobo        int64
-	PercentBps        int64
-	Priority          int
-	Status            string
-	CreatedAt         time.Time
-	Bank              BankAccount // beneficiaries only
+	ID                  uuid.UUID
+	Name                string
+	DestinationType     string
+	DestinationID       uuid.UUID
+	Label               string
+	DestinationActive   bool
+	DestinationCategory string
+	Kind                domain.AmountKind
+	AmountKobo          int64
+	PercentBps          int64
+	Priority            int
+	Status              string
+	CreatedAt           time.Time
+	Bank                BankAccount // beneficiaries only
 }
 
 type BankAccount struct{ Code, Name, Number, AccountName, Narration string }
@@ -69,6 +71,7 @@ func (r Rule) plan() domain.Rule {
 
 // NewRule is a validated rule to insert.
 type NewRule struct {
+	Name                   string
 	DestinationType        string
 	DestinationID          uuid.UUID
 	Kind                   domain.AmountKind
@@ -114,6 +117,22 @@ type Reader interface {
 	Rule(ctx context.Context, userID, id uuid.UUID) (Rule, error) // ErrNotFound
 	SalaryBalance(ctx context.Context, userID uuid.UUID) (int64, error)
 	RecentExecutions(ctx context.Context, userID uuid.UUID, limit int) ([]Execution, error)
+	// RuleRuns is the rule's lines across executions, newest first (max 20).
+	RuleRuns(ctx context.Context, userID, ruleID uuid.UUID) ([]RuleRunRecord, error)
+}
+
+// RuleRunRecord is one execution of one rule, with what was left in salary
+// when the rule's turn came.
+type RuleRunRecord struct {
+	ExecutionID     uuid.UUID
+	CreatedAt       time.Time
+	Trigger         string
+	Requested       int64
+	Allocated       int64
+	AvailableBefore int64
+	Outcome         domain.Outcome
+	EntryID         *uuid.UUID
+	TransferStatus  string
 }
 
 type Store interface {

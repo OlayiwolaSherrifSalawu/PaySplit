@@ -72,7 +72,7 @@ func (t *tx) rules(ctx context.Context, userID uuid.UUID, activeOnly bool, id *u
 	}
 	out := make([]app.Rule, 0, len(rows))
 	for _, r := range rows {
-		rule := app.Rule{ID: r.ID, Label: r.Label, DestinationActive: r.DestinationActive, Kind: domain.AmountKind(r.AmountKind),
+		rule := app.Rule{ID: r.ID, Name: r.Name, Label: r.Label, DestinationActive: r.DestinationActive, DestinationCategory: r.DestinationCategory, Kind: domain.AmountKind(r.AmountKind),
 			Priority: int(r.Priority), Status: r.Status, CreatedAt: r.CreatedAt,
 			Bank: app.BankAccount{Code: r.BankCode, Name: r.BankName, Number: r.AccountNumber, AccountName: r.AccountName, Narration: r.Narration}}
 		if r.WalletID != nil {
@@ -158,7 +158,7 @@ func (t *tx) Destination(ctx context.Context, userID uuid.UUID, typ string, id u
 }
 
 func (t *tx) InsertRule(ctx context.Context, userID uuid.UUID, r app.NewRule) (uuid.UUID, error) {
-	p := splittingdb.InsertRuleParams{UserID: userID, AmountKind: string(r.Kind), Priority: int32(r.Priority)}
+	p := splittingdb.InsertRuleParams{UserID: userID, AmountKind: string(r.Kind), Priority: int32(r.Priority), Name: r.Name}
 	if r.DestinationType == app.DestWallet {
 		p.WalletID = &r.DestinationID
 	} else {
@@ -187,7 +187,7 @@ func (t *tx) LockRule(ctx context.Context, userID, id uuid.UUID) error {
 func (t *tx) UpdateRule(ctx context.Context, userID, id uuid.UUID, r app.NewRule) error {
 	kobo, bps := amounts(r)
 	return t.q.UpdateRuleAmount(ctx, splittingdb.UpdateRuleAmountParams{ID: id, UserID: userID,
-		AmountKind: string(r.Kind), AmountKobo: kobo, PercentBps: bps, Priority: int32(r.Priority)})
+		AmountKind: string(r.Kind), AmountKobo: kobo, PercentBps: bps, Priority: int32(r.Priority), Name: r.Name})
 }
 
 func (t *tx) SetRuleStatus(ctx context.Context, userID, id uuid.UUID, status string) error {
@@ -265,4 +265,15 @@ func (t *tx) Contact(ctx context.Context, userID uuid.UUID) (string, string, err
 
 func (t *tx) Enqueue(ctx context.Context, kind string, payload any) error {
 	return jobs.Enqueue(ctx, t.db, kind, payload)
+}
+
+func (t *tx) RuleRuns(ctx context.Context, userID, ruleID uuid.UUID) ([]app.RuleRunRecord, error) {
+	rows, err := t.q.RuleRuns(ctx, splittingdb.RuleRunsParams{RuleID: ruleID, UserID: userID})
+	out := make([]app.RuleRunRecord, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, app.RuleRunRecord{ExecutionID: r.ExecutionID, CreatedAt: r.CreatedAt, Trigger: r.Trigger,
+			Requested: r.RequestedKobo, Allocated: r.AllocatedKobo, AvailableBefore: r.AvailableBefore,
+			Outcome: domain.Outcome(r.Outcome), EntryID: r.EntryID, TransferStatus: r.TransferStatus})
+	}
+	return out, err
 }

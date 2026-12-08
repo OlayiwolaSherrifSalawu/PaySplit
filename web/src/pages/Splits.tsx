@@ -1,16 +1,19 @@
 import { useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
 import { formatPaidAt, nairaPattern } from '../api/money'
 import { displayName, useBeneficiaries } from '../api/beneficiaries'
+import { useKyc } from '../api/kyc'
+import { formatDate, useSalarySchedule } from '../api/salary'
 import { useWallets } from '../api/wallets'
 import {
-  activateRule, createRule, deleteRule, lineText, pauseRule, previewSplit, runSplit, statusLabel,
+  activateRule, amountText, categoryLabel, createRule, deleteRule, lineText, maxPriority, pauseRule, previewSplit, runSplit, statusLabel, updateRule,
   useRules, useSplitHistory, type Execution, type Line, type Preview, type Rule,
 } from '../api/splits'
 import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
 import { Alert, Field, Notice, SelectField } from '../components/ui'
+import { RuleSummary } from '../components/RuleSummary'
 
 // Splits (FR-14 to FR-20): rules that divide each salary between wallets and
 // beneficiaries, Run Now with a preview, and the history of every run.
@@ -18,6 +21,8 @@ export default function Splits() {
   return (
     <AppShell>
       <h1 className="text-2xl font-semibold text-slate-900">Splits</h1>
+      <VerificationBanner />
+      <NextSplit />
       <RunNow />
       <NewRule />
       <RuleList />
@@ -27,6 +32,33 @@ export default function Splits() {
 }
 
 const percentPattern = /^[0-9]{1,3}(\.[0-9]{1,2})?$/
+const priorityError = 'Enter a whole number from 1 (first) to 10 (last)'
+const validPriority = (p: string) => /^[0-9]{1,2}$/.test(p) && Number(p) >= 1 && Number(p) <= maxPriority
+
+// VerificationBanner says which actions are locked until KYC is approved,
+// and where to finish (FR-02). The server enforces it either way.
+function VerificationBanner() {
+  const { data: kyc } = useKyc()
+  if (!kyc || kyc.status === 'approved') return null
+  return (
+    <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+      Finish identity verification to activate rules, run splits and move money.{' '}
+      <Link to="/onboarding" className="font-medium underline">Continue verification</Link>
+    </p>
+  )
+}
+
+// NextSplit: automatic splits run when salary arrives, so the next split is
+// expected on the expected salary date (FR-08). It's an estimate.
+function NextSplit() {
+  const { data: schedule } = useSalarySchedule()
+  if (!schedule?.nextExpectedDate) return null
+  return (
+    <p className="text-sm text-slate-700">
+      Next expected split: <span className="font-medium">{formatDate(schedule.nextExpectedDate)}</span>, when your salary arrives (estimate).
+    </p>
+  )
+}
 
 function NewRule() {
   const queryClient = useQueryClient()
@@ -36,6 +68,7 @@ function NewRule() {
   // "Save and create split rule" on Wallets or Beneficiaries arrives here
   // with ?destination=wallet:<id>, so that destination starts selected.
   const [params] = useSearchParams()
+  const [name, setName] = useState('')
   const [destination, setDestination] = useState(() => {
     const d = params.get('destination') ?? ''
     return /^(wallet|beneficiary):[0-9a-zA-Z-]+$/.test(d) ? d : ''
@@ -53,10 +86,11 @@ function NewRule() {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const local: Record<string, string> = {}
+    if (!name.trim()) local.name = 'Give the rule a name'
     if (!destination) local.destinationId = 'Choose a wallet or beneficiary'
     if (kind === 'fixed' && !nairaPattern.test(amount)) local.amount = 'Enter an amount like 20000 or 20000.50'
     if (kind === 'percent' && !percentPattern.test(percent)) local.percent = 'Enter a percentage like 30 or 12.5'
-    if (!/^[0-9]{1,3}$/.test(priority) || Number(priority) < 1) local.priority = 'Enter a whole number from 1 to 999'
+    if (!validPriority(priority)) local.priority = priorityError
     setFields(local)
     setError(null)
     if (Object.keys(local).length) return
@@ -64,9 +98,10 @@ function NewRule() {
     setBusy(true)
     try {
       await createRule({
-        destinationType, destinationId, amountKind: kind,
+        name: name.trim(), destinationType, destinationId, amountKind: kind,
         amount: kind === 'fixed' ? amount : '', percent: kind === 'percent' ? percent : '', priority: Number(priority),
       })
+      setName('')
       setAmount('')
       setPercent('')
       setDestination('')
@@ -83,10 +118,12 @@ function NewRule() {
     <section aria-labelledby="new-rule" className={card}>
       <h2 id="new-rule" className="text-lg font-semibold text-slate-900">New rule</h2>
       <p className="mb-4 mt-1 text-sm text-slate-600">
-        Rules run in priority order (1 first). A rule is paid in full or skipped, never partly. New rules start as drafts.
+        Rules run in priority order, from 1 (first) to 10 (last). A rule is paid in full or skipped, never partly. New rules start as drafts.
       </p>
       {error && <Alert>{error}</Alert>}
       <form noValidate onSubmit={submit}>
+        <Field label="Rule name" name="ruleName" value={name} maxLength={60} error={fields.name}
+          placeholder="Rent" onChange={(e) => setName(e.target.value)} />
         <SelectField label="Send to" name="ruleDestination" value={destination} error={fields.destinationId}
           onChange={(e) => setDestination(e.target.value)}>
           <option value="">Choose…</option>
@@ -117,7 +154,7 @@ function NewRule() {
             <Field label="Percentage (%)" name="rulePercent" inputMode="decimal" value={percent} error={fields.percent}
               placeholder="30" onChange={(e) => setPercent(e.target.value)} />
           )}
-          <Field label="Priority" name="rulePriority" inputMode="numeric" value={priority} error={fields.priority}
+          <Field label="Priority" name="rulePriority" inputMode="numeric" maxLength={2} value={priority} error={fields.priority}
             onChange={(e) => setPriority(e.target.value)} />
         </div>
         <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Adding…' : 'Add rule'}</button>
@@ -128,20 +165,30 @@ function NewRule() {
 
 const ruleStatus: Record<Rule['status'], string> = { draft: 'Draft', active: 'Active', paused: 'Paused' }
 
-function amountText(r: Rule) {
-  return r.amountKind === 'percent' ? `${r.percent}% of each salary` : `₦${r.amount}`
-}
+const tabs = [['all', 'All'], ['active', 'Active'], ['paused', 'Paused'], ['draft', 'Draft']] as const
+type Tab = (typeof tabs)[number][0]
 
 function RuleList() {
   const { data: rules, isPending, isError } = useRules()
+  const [tab, setTab] = useState<Tab>('all')
+  const shown = rules?.filter((r) => tab === 'all' || r.status === tab)
   return (
     <section aria-labelledby="your-rules" className={card}>
       <h2 id="your-rules" className="text-lg font-semibold text-slate-900">Your rules</h2>
+      <div role="tablist" aria-label="Show rules" className="mt-3 flex flex-wrap gap-1">
+        {tabs.map(([value, label]) => (
+          <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}
+            className={`rounded-md px-3 py-1 text-sm font-medium ${tab === value ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
       {isPending && <p role="status" className="mt-2 text-sm text-slate-600">Loading…</p>}
       {isError && <p role="alert" className="mt-2 text-sm text-red-700">Couldn't load your rules. Refresh to try again.</p>}
       {rules?.length === 0 && <p className="mt-2 text-sm text-slate-600">No split rules yet. Add one above.</p>}
+      {rules && rules.length > 0 && shown?.length === 0 && <p className="mt-2 text-sm text-slate-600">No {tab} rules.</p>}
       <ul className="mt-2 divide-y divide-slate-100">
-        {rules?.map((r) => <RuleRow key={r.id} rule={r} />)}
+        {shown?.map((r) => <RuleRow key={r.id} rule={r} />)}
       </ul>
     </section>
   )
@@ -151,12 +198,14 @@ function RuleRow({ rule: r }: { rule: Rule }) {
   const queryClient = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [mode, setMode] = useState<'view' | 'review' | 'edit'>('view')
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true)
     setError(null)
     try {
       await fn()
+      setMode('view')
       await queryClient.invalidateQueries({ queryKey: ['split-rules'] })
     } catch (err) {
       setError(errorText(err))
@@ -170,28 +219,116 @@ function RuleRow({ rule: r }: { rule: Rule }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="font-medium text-slate-900">
           <span className="mr-2 text-sm text-slate-500">#{r.priority}</span>
-          {r.destinationLabel}
+          <Link to={`/splits/rules/${encodeURIComponent(r.id)}`} className="underline-offset-2 hover:underline">{r.name}</Link>
         </p>
         <p className="text-sm text-slate-700">{ruleStatus[r.status]}</p>
       </div>
+      <p className="text-sm text-slate-600">
+        {r.destinationLabel} · {categoryLabel(r.destinationType, r.destinationCategory)}
+      </p>
       <p className="text-slate-900">{amountText(r)}</p>
       {!r.destinationActive && <p className="mt-1 text-sm text-amber-800">This {r.destinationType} was removed, so the rule is skipped.</p>}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-      <div className="mt-3 flex flex-wrap gap-2">
-        {r.status === 'active' ? (
-          <button type="button" disabled={busy} className={quietButton} onClick={() => act(() => pauseRule(r.id))}>
-            Pause {r.destinationLabel}
+      {mode === 'review' && (
+        // FR-16: the customer sees the whole rule and confirms explicitly.
+        <div role="group" aria-labelledby={`review-${r.id}`} className="mt-3 rounded-md bg-slate-50 p-3">
+          <p id={`review-${r.id}`} className="mb-2 font-medium text-slate-900">Activate rule?</p>
+          <RuleSummary rule={r} />
+          <p className="mt-2 text-sm text-slate-600">It will run on every salary from now on, in priority order.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={busy} className={primaryButton} onClick={() => act(() => activateRule(r.id))}>
+              {busy ? 'Activating…' : 'Confirm activation'}
+            </button>
+            <button type="button" disabled={busy} className={quietButton} onClick={() => setMode('view')}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {mode === 'edit' && <EditRule rule={r} onDone={() => setMode('view')} />}
+      {mode === 'view' && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {r.status === 'active' ? (
+            <button type="button" disabled={busy} className={quietButton} onClick={() => act(() => pauseRule(r.id))}>
+              Pause {r.name}
+            </button>
+          ) : (
+            <button type="button" disabled={busy} className={quietButton} onClick={() => setMode('review')}>
+              Activate {r.name}
+            </button>
+          )}
+          <button type="button" disabled={busy} className={quietButton} onClick={() => setMode('edit')}>Edit {r.name}</button>
+          <button type="button" disabled={busy} className={quietButton} onClick={() => act(() => deleteRule(r.id))}>
+            Delete {r.name}
           </button>
-        ) : (
-          <button type="button" disabled={busy} className={quietButton} onClick={() => act(() => activateRule(r.id))}>
-            Activate {r.destinationLabel}
-          </button>
-        )}
-        <button type="button" disabled={busy} className={quietButton} onClick={() => act(() => deleteRule(r.id))}>
-          Delete {r.destinationLabel}
-        </button>
-      </div>
+        </div>
+      )}
     </li>
+  )
+}
+
+// EditRule changes name, amount and priority. The destination is fixed:
+// a different destination is a different rule.
+function EditRule({ rule: r, onDone }: { rule: Rule; onDone: () => void }) {
+  const queryClient = useQueryClient()
+  const [name, setName] = useState(r.name)
+  const [kind, setKind] = useState<'fixed' | 'percent'>(r.amountKind)
+  const [amount, setAmount] = useState(r.amountKind === 'fixed' ? (r.amount ?? '').replaceAll(',', '') : '')
+  const [percent, setPercent] = useState(r.percent ?? '')
+  const [priority, setPriority] = useState(String(r.priority))
+  const [fields, setFields] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const local: Record<string, string> = {}
+    if (!name.trim()) local.name = 'Give the rule a name'
+    if (kind === 'fixed' && !nairaPattern.test(amount)) local.amount = 'Enter an amount like 20000 or 20000.50'
+    if (kind === 'percent' && !percentPattern.test(percent)) local.percent = 'Enter a percentage like 30 or 12.5'
+    if (!validPriority(priority)) local.priority = priorityError
+    setFields(local)
+    if (Object.keys(local).length) return
+    setBusy(true)
+    try {
+      await updateRule(r.id, { name: name.trim(), amountKind: kind, amount: kind === 'fixed' ? amount : '',
+        percent: kind === 'percent' ? percent : '', priority: Number(priority) })
+      await queryClient.invalidateQueries({ queryKey: ['split-rules'] })
+      onDone()
+    } catch (err) {
+      setFields(err instanceof ApiError && err.fields ? err.fields : { name: errorText(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form noValidate aria-label={`Edit ${r.name}`} onSubmit={submit} className="mt-3 rounded-md bg-slate-50 p-3">
+      <Field label="Rule name" name={`edit-name-${r.id}`} value={name} maxLength={60} error={fields.name} onChange={(e) => setName(e.target.value)} />
+      <fieldset className="mb-4">
+        <legend className="mb-1 text-sm font-medium text-slate-800">Amount</legend>
+        <div className="flex flex-wrap gap-4 text-sm text-slate-800">
+          <label className="flex items-center gap-2">
+            <input type="radio" name={`edit-kind-${r.id}`} checked={kind === 'fixed'} onChange={() => setKind('fixed')} /> Fixed amount
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name={`edit-kind-${r.id}`} checked={kind === 'percent'} onChange={() => setKind('percent')} /> Percentage of salary
+          </label>
+        </div>
+      </fieldset>
+      <div className="sm:grid sm:grid-cols-2 sm:gap-x-4">
+        {kind === 'fixed' ? (
+          <Field label="Amount (₦)" name={`edit-amount-${r.id}`} inputMode="decimal" value={amount} error={fields.amount}
+            onChange={(e) => setAmount(e.target.value)} />
+        ) : (
+          <Field label="Percentage (%)" name={`edit-percent-${r.id}`} inputMode="decimal" value={percent} error={fields.percent}
+            onChange={(e) => setPercent(e.target.value)} />
+        )}
+        <Field label="Priority" name={`edit-priority-${r.id}`} inputMode="numeric" maxLength={2} value={priority} error={fields.priority}
+          onChange={(e) => setPriority(e.target.value)} />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Saving…' : 'Save changes'}</button>
+        <button type="button" disabled={busy} className={quietButton} onClick={onDone}>Cancel</button>
+      </div>
+    </form>
   )
 }
 

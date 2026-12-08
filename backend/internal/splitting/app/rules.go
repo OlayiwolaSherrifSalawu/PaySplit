@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -14,6 +18,7 @@ import (
 // RuleInput is what the customer sends. On update the destination is
 // ignored: a rule's destination never changes (delete and re-create).
 type RuleInput struct {
+	Name            string    `json:"name"`
 	DestinationType string    `json:"destinationType"`
 	DestinationID   uuid.UUID `json:"destinationId"`
 	AmountKind      string    `json:"amountKind"`
@@ -24,22 +29,24 @@ type RuleInput struct {
 
 // RuleView is a rule as the customer sees it.
 type RuleView struct {
-	ID                uuid.UUID `json:"id"`
-	DestinationType   string    `json:"destinationType"`
-	DestinationID     uuid.UUID `json:"destinationId"`
-	DestinationLabel  string    `json:"destinationLabel"`
-	DestinationActive bool      `json:"destinationActive"`
-	AmountKind        string    `json:"amountKind"`
-	AmountKobo        int64     `json:"amountKobo,omitempty"`
-	Amount            string    `json:"amount,omitempty"`
-	PercentBps        int64     `json:"percentBps,omitempty"`
-	Percent           string    `json:"percent,omitempty"`
-	Priority          int       `json:"priority"`
-	Status            string    `json:"status"`
+	ID                  uuid.UUID `json:"id"`
+	Name                string    `json:"name"`
+	DestinationCategory string    `json:"destinationCategory"`
+	DestinationType     string    `json:"destinationType"`
+	DestinationID       uuid.UUID `json:"destinationId"`
+	DestinationLabel    string    `json:"destinationLabel"`
+	DestinationActive   bool      `json:"destinationActive"`
+	AmountKind          string    `json:"amountKind"`
+	AmountKobo          int64     `json:"amountKobo,omitempty"`
+	Amount              string    `json:"amount,omitempty"`
+	PercentBps          int64     `json:"percentBps,omitempty"`
+	Percent             string    `json:"percent,omitempty"`
+	Priority            int       `json:"priority"`
+	Status              string    `json:"status"`
 }
 
 func view(r Rule) RuleView {
-	v := RuleView{ID: r.ID, DestinationType: r.DestinationType, DestinationID: r.DestinationID, DestinationLabel: r.Label,
+	v := RuleView{ID: r.ID, Name: r.Name, DestinationCategory: r.DestinationCategory, DestinationType: r.DestinationType, DestinationID: r.DestinationID, DestinationLabel: r.Label,
 		DestinationActive: r.DestinationActive, AmountKind: string(r.Kind), Priority: r.Priority, Status: r.Status}
 	if r.Kind == domain.Fixed {
 		v.AmountKobo, v.Amount = r.AmountKobo, money.FormatNaira(r.AmountKobo)
@@ -63,9 +70,31 @@ func FormatPercent(bps int64) string {
 	}
 }
 
-// amountOf validates the amount part of a rule (kind, amount or percent,
-// priority) into r, adding a message per bad field to fields.
+// MaxPriority is the lowest priority (FR-15: 1 is highest, 10 lowest).
+const MaxPriority = 10
+
+// ruleName trims and collapses spaces; 1-60 characters, no control characters.
+func ruleName(raw string) (string, bool) {
+	name := strings.Join(strings.Fields(raw), " ")
+	if name == "" || utf8.RuneCountInString(name) > 60 {
+		return "", false
+	}
+	for _, c := range name {
+		if unicode.IsControl(c) {
+			return "", false
+		}
+	}
+	return name, true
+}
+
+// amountOf validates the editable part of a rule (name, kind, amount or
+// percent, priority) into r, adding a message per bad field to fields.
 func amountOf(in RuleInput, r *NewRule, fields map[string]string) {
+	name, ok := ruleName(in.Name)
+	if !ok {
+		fields["name"] = "Give the rule a name of up to 60 characters"
+	}
+	r.Name = name
 	switch domain.AmountKind(in.AmountKind) {
 	case domain.Fixed:
 		kobo, err := money.ParseNaira(in.Amount)
@@ -82,8 +111,8 @@ func amountOf(in RuleInput, r *NewRule, fields map[string]string) {
 	default:
 		fields["amountKind"] = "Choose a fixed amount or a percentage"
 	}
-	if in.Priority < 1 || in.Priority > 999 {
-		fields["priority"] = "Priority must be a whole number from 1 to 999"
+	if in.Priority < 1 || in.Priority > MaxPriority {
+		fields["priority"] = "Priority must be a whole number from 1 (first) to 10 (last)"
 	}
 	r.Priority = in.Priority
 }
@@ -184,4 +213,64 @@ func (s *Service) SetStatus(ctx context.Context, userID, id uuid.UUID, status st
 // DeleteRule is soft: past split lines still point at the rule.
 func (s *Service) DeleteRule(ctx context.Context, userID, id uuid.UUID) error {
 	return s.Store.InTx(ctx, func(tx Tx) error { return tx.DeleteRule(ctx, userID, id) })
+}
+
+// Rule is one of the customer's rules, for the rule page (FR-17).
+func (s *Service) Rule(ctx context.Context, userID, id uuid.UUID) (RuleView, error) {
+	r, err := s.Store.Rule(ctx, userID, id)
+	if err != nil {
+		return RuleView{}, err
+	}
+	return view(r), nil
+}
+
+// RuleRun is one execution of a rule as the customer sees it.
+type RuleRun struct {
+	ExecutionID         uuid.UUID  `json:"executionId"`
+	CreatedAt           time.Time  `json:"createdAt"`
+	Trigger             string     `json:"trigger"`
+	RequestedKobo       int64      `json:"requestedKobo"`
+	Requested           string     `json:"requested"`
+	AllocatedKobo       int64      `json:"allocatedKobo"`
+	Allocated           string     `json:"allocated"`
+	AvailableBeforeKobo int64      `json:"availableBeforeKobo"`
+	AvailableBefore     string     `json:"availableBefore"`
+	Outcome             string     `json:"outcome"`
+	Reason              string     `json:"reason"` // "" when allocated
+	TransferStatus      string     `json:"transferStatus,omitempty"`
+	EntryID             *uuid.UUID `json:"entryId"` // the ledger entry, i.e. the transaction to open
+}
+
+// RuleHistory is the rule's last 20 executions (FR-17), each with what was
+// left when its turn came (FR-19).
+func (s *Service) RuleHistory(ctx context.Context, userID, id uuid.UUID) ([]RuleRun, error) {
+	if _, err := s.Store.Rule(ctx, userID, id); err != nil {
+		return nil, err
+	}
+	recs, err := s.Store.RuleRuns(ctx, userID, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RuleRun, 0, len(recs))
+	for _, r := range recs {
+		out = append(out, RuleRun{ExecutionID: r.ExecutionID, CreatedAt: r.CreatedAt, Trigger: r.Trigger,
+			RequestedKobo: r.Requested, Requested: money.FormatNaira(r.Requested),
+			AllocatedKobo: r.Allocated, Allocated: money.FormatNaira(r.Allocated),
+			AvailableBeforeKobo: r.AvailableBefore, AvailableBefore: money.FormatNaira(r.AvailableBefore),
+			Outcome: string(r.Outcome), Reason: Reason(r.Outcome), TransferStatus: r.TransferStatus, EntryID: r.EntryID})
+	}
+	return out, nil
+}
+
+// Reason explains a skipped line in words; "" for an allocated one.
+func Reason(o domain.Outcome) string {
+	switch o {
+	case domain.SkippedInsufficientFunds:
+		return "Not enough left in salary"
+	case domain.SkippedNothingToAllocate:
+		return "Nothing left to allocate"
+	case domain.SkippedDestinationUnavailable:
+		return "Wallet or beneficiary was removed"
+	}
+	return ""
 }

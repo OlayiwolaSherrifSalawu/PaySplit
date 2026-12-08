@@ -1,9 +1,13 @@
+import { beneficiaryCategories } from './beneficiaries'
+import { walletCategories } from './wallets'
 import { useQuery } from '@tanstack/react-query'
 import { api } from './client'
 
 // Mirrors splittingapp.RuleView.
 export type Rule = {
   id: string
+  name: string
+  destinationCategory: string
   destinationType: 'wallet' | 'beneficiary'
   destinationId: string
   destinationLabel: string
@@ -18,6 +22,7 @@ export type Rule = {
 }
 
 export type RuleInput = {
+  name: string
   destinationType: string
   destinationId: string
   amountKind: string
@@ -61,6 +66,34 @@ export const useSplitHistory = () =>
 const rulePath = (id: string) => `/split-rules/${encodeURIComponent(id)}`
 
 export const createRule = (r: RuleInput) => api<Rule>('POST', '/split-rules', r)
+// A rule's destination never changes; everything else can.
+export type RuleUpdate = Omit<RuleInput, 'destinationType' | 'destinationId'>
+export const updateRule = (id: string, r: RuleUpdate) => api<Rule>('PATCH', rulePath(id), r)
+
+// Mirrors splittingapp.RuleRun: one execution of one rule.
+export type RuleRun = {
+  executionId: string
+  createdAt: string
+  trigger: 'auto' | 'manual'
+  requestedKobo: number
+  requested: string
+  allocatedKobo: number
+  allocated: string
+  availableBeforeKobo: number
+  availableBefore: string
+  outcome: Line['outcome']
+  reason: string
+  transferStatus?: Line['transferStatus']
+  entryId: string | null
+}
+
+export const useRule = (id: string) =>
+  useQuery({ queryKey: ['split-rules', id], queryFn: () => api<Rule>('GET', rulePath(id)) })
+export const useRuleHistory = (id: string) =>
+  useQuery({ queryKey: ['split-rules', id, 'history'], queryFn: async () => (await api<{ runs: RuleRun[] }>('GET', `${rulePath(id)}/history`)).runs })
+
+// MaxPriority mirrors splittingapp.MaxPriority (FR-15: 1 first, 10 last).
+export const maxPriority = 10
 export const activateRule = (id: string) => api<Rule>('POST', `${rulePath(id)}/activate`)
 export const pauseRule = (id: string) => api<Rule>('POST', `${rulePath(id)}/pause`)
 export const deleteRule = (id: string) => api<void>('DELETE', rulePath(id))
@@ -95,4 +128,14 @@ export function lineText(l: Line): string {
       return `₦${l.allocated} reversed, returned to salary`
   }
   return `₦${l.allocated}`
+}
+
+// categoryLabel and amountText describe a rule in the customer's words.
+export function categoryLabel(type: Rule['destinationType'], category: string): string {
+  const labels: Record<string, string> = type === 'wallet' ? walletCategories : beneficiaryCategories
+  return labels[category] ?? 'Other'
+}
+
+export function amountText(r: Rule) {
+  return r.amountKind === 'percent' ? `${r.percent}% of each salary` : `₦${r.amount}`
 }

@@ -137,8 +137,8 @@ func TestCreateAndListRules(t *testing.T) {
 	w := e.wallet(t, u, "Rent")
 	b := e.beneficiary(t, u)
 	ctx := context.Background()
-	e.rule(t, u, app.RuleInput{DestinationType: "beneficiary", DestinationID: b, AmountKind: "fixed", Amount: "20000", Priority: 2}, false)
-	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: w, AmountKind: "percent", Percent: "12.5", Priority: 1}, false)
+	e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "beneficiary", DestinationID: b, AmountKind: "fixed", Amount: "20000", Priority: 2}, false)
+	e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "wallet", DestinationID: w, AmountKind: "percent", Percent: "12.5", Priority: 1}, false)
 	rules, err := e.svc.ListRules(ctx, u)
 	if err != nil || len(rules) != 2 {
 		t.Fatalf("rules = %+v, %v", rules, err)
@@ -158,12 +158,12 @@ func TestRuleValidation(t *testing.T) {
 	w := e.wallet(t, u, "Rent")
 	ctx := context.Background()
 	cases := map[string]app.RuleInput{
-		"amount":          {DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "0", Priority: 1},
-		"percent":         {DestinationType: "wallet", DestinationID: w, AmountKind: "percent", Percent: "101", Priority: 1},
-		"amountKind":      {DestinationType: "wallet", DestinationID: w, AmountKind: "half", Priority: 1},
-		"priority":        {DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 0},
-		"destinationId":   {DestinationType: "wallet", DestinationID: e.wallet(t, e.user(t), "Theirs"), AmountKind: "fixed", Amount: "10", Priority: 1},
-		"destinationType": {DestinationType: "bank", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1},
+		"amount":          {Name: "Rule", DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "0", Priority: 1},
+		"percent":         {Name: "Rule", DestinationType: "wallet", DestinationID: w, AmountKind: "percent", Percent: "101", Priority: 1},
+		"amountKind":      {Name: "Rule", DestinationType: "wallet", DestinationID: w, AmountKind: "half", Priority: 1},
+		"priority":        {Name: "Rule", DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 0},
+		"destinationId":   {Name: "Rule", DestinationType: "wallet", DestinationID: e.wallet(t, e.user(t), "Theirs"), AmountKind: "fixed", Amount: "10", Priority: 1},
+		"destinationType": {Name: "Rule", DestinationType: "bank", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1},
 	}
 	for name, in := range cases {
 		if _, err := e.svc.CreateRule(ctx, u, in); !field(err, name) {
@@ -176,7 +176,7 @@ func TestOneRulePerDestination(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	w := e.wallet(t, u, "Rent")
-	in := app.RuleInput{DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1}
+	in := app.RuleInput{Name: "Rule", DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1}
 	first := e.rule(t, u, in, false)
 	if _, err := e.svc.CreateRule(context.Background(), u, in); !errors.Is(err, app.ErrRuleExists) {
 		t.Fatalf("second rule: %v", err)
@@ -192,8 +192,8 @@ func TestUpdatePauseAndOwnership(t *testing.T) {
 	u := e.user(t)
 	w := e.wallet(t, u, "Rent")
 	ctx := context.Background()
-	r := e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1}, true)
-	got, err := e.svc.UpdateRule(ctx, u, r.ID, app.RuleInput{AmountKind: "percent", Percent: "50", Priority: 3})
+	r := e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1}, true)
+	got, err := e.svc.UpdateRule(ctx, u, r.ID, app.RuleInput{Name: "Rule", AmountKind: "percent", Percent: "50", Priority: 3})
 	if err != nil || got.PercentBps != 5000 || got.Priority != 3 || got.Status != "active" || got.DestinationLabel != "Rent" {
 		t.Fatalf("updated = %+v, %v", got, err)
 	}
@@ -213,7 +213,7 @@ func TestActivateArchivedDestinationRefused(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	w := e.wallet(t, u, "Rent")
-	r := e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1}, false)
+	r := e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1}, false)
 	e.exec(t, `UPDATE wallets SET archived_at = now() WHERE id = $1`, w)
 	if _, err := e.svc.SetStatus(context.Background(), u, r.ID, "active"); !errors.Is(err, app.ErrDestinationUnavailable) {
 		t.Fatalf("err = %v", err)
@@ -226,10 +226,10 @@ func (e *env) standard(t *testing.T) (u, rent, savings, ben uuid.UUID) {
 	u = e.user(t)
 	rent, savings, ben = e.wallet(t, u, "Rent"), e.wallet(t, u, "Savings"), e.beneficiary(t, u)
 	paused := e.wallet(t, u, "Paused")
-	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: rent, AmountKind: "percent", Percent: "30", Priority: 1}, true)
-	e.rule(t, u, app.RuleInput{DestinationType: "beneficiary", DestinationID: ben, AmountKind: "fixed", Amount: "50000", Priority: 2}, true)
-	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: savings, AmountKind: "fixed", Amount: "40000", Priority: 3}, true)
-	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: paused, AmountKind: "fixed", Amount: "1", Priority: 4}, false)
+	e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "wallet", DestinationID: rent, AmountKind: "percent", Percent: "30", Priority: 1}, true)
+	e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "beneficiary", DestinationID: ben, AmountKind: "fixed", Amount: "50000", Priority: 2}, true)
+	e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "wallet", DestinationID: savings, AmountKind: "fixed", Amount: "40000", Priority: 3}, true)
+	e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "wallet", DestinationID: paused, AmountKind: "fixed", Amount: "1", Priority: 4}, false)
 	return
 }
 
@@ -320,7 +320,7 @@ func TestConcurrentRunsNeverOverAllocate(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	rent := e.wallet(t, u, "Rent")
-	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "60000", Priority: 1}, true)
+	e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "60000", Priority: 1}, true)
 	pay := e.salary(t, u, 10000000)
 	ctx := context.Background()
 	var wg sync.WaitGroup
@@ -340,7 +340,7 @@ func TestArchivedDestinationSkipped(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	rent := e.wallet(t, u, "Rent")
-	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "100", Priority: 1}, true)
+	e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "100", Priority: 1}, true)
 	e.exec(t, `UPDATE wallets SET archived_at = now() WHERE id = $1`, rent)
 	e.salary(t, u, 100000)
 	run, err := e.svc.RunNow(context.Background(), u)
@@ -359,5 +359,66 @@ func TestAutoSplitKindMatchesPayments(t *testing.T) {
 	}
 	if app.KindSendTransfer != paymentsapp.KindSendTransfer {
 		t.Fatalf("%q != %q", app.KindSendTransfer, paymentsapp.KindSendTransfer)
+	}
+}
+
+// FR-14/FR-15: a rule has a name, and priority runs from 1 (first) to 10.
+func TestRuleNameRequiredAndPriorityRange(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	w := e.wallet(t, u, "Rent")
+	ctx := context.Background()
+	in := app.RuleInput{DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1}
+	if _, err := e.svc.CreateRule(ctx, u, in); !field(err, "name") {
+		t.Fatalf("no name: %v", err)
+	}
+	in.Name, in.Priority = "  Rent  ", 11
+	if _, err := e.svc.CreateRule(ctx, u, in); !field(err, "priority") {
+		t.Fatalf("priority 11: %v", err)
+	}
+	in.Priority = 10
+	r, err := e.svc.CreateRule(ctx, u, in)
+	if err != nil || r.Name != "Rent" || r.Priority != 10 {
+		t.Fatalf("created = %+v, %v", r, err)
+	}
+	in.Name = "House rent"
+	if r, err = e.svc.UpdateRule(ctx, u, r.ID, in); err != nil || r.Name != "House rent" {
+		t.Fatalf("renamed = %+v, %v", r, err)
+	}
+	got, err := e.svc.Rule(ctx, u, r.ID)
+	if err != nil || got.Name != "House rent" || got.DestinationCategory != "other" {
+		t.Fatalf("rule = %+v, %v", got, err)
+	}
+	if _, err := e.svc.Rule(ctx, e.user(t), r.ID); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("another user's rule: %v", err)
+	}
+}
+
+// FR-19: a skipped rule shows what it needed and what was left at its turn.
+func TestRuleHistoryShowsAvailableBefore(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	ctx := context.Background()
+	big := e.rule(t, u, app.RuleInput{Name: "Big", DestinationType: "wallet", DestinationID: e.wallet(t, u, "A"), AmountKind: "fixed", Amount: "60000", Priority: 1}, true)
+	next := e.rule(t, u, app.RuleInput{Name: "Next", DestinationType: "wallet", DestinationID: e.wallet(t, u, "B"), AmountKind: "fixed", Amount: "50000", Priority: 2}, true)
+	e.salary(t, u, 10000000)
+	if _, err := e.svc.RunNow(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := e.svc.RuleHistory(ctx, u, next.ID)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs = %+v, %v", runs, err)
+	}
+	r := runs[0]
+	if r.Outcome != "skipped_insufficient_funds" || r.AvailableBeforeKobo != 4000000 || r.RequestedKobo != 5000000 ||
+		r.Reason != "Not enough left in salary" || r.EntryID != nil || r.Trigger != "manual" {
+		t.Fatalf("skipped run = %+v", r)
+	}
+	first, _ := e.svc.RuleHistory(ctx, u, big.ID)
+	if len(first) != 1 || first[0].AvailableBeforeKobo != 10000000 || first[0].EntryID == nil {
+		t.Fatalf("allocated run = %+v", first)
+	}
+	if _, err := e.svc.RuleHistory(ctx, e.user(t), big.ID); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("another user's history: %v", err)
 	}
 }

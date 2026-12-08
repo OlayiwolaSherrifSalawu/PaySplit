@@ -21,7 +21,7 @@ const destinations = {
   'GET /api/beneficiaries': { status: 200, body: { beneficiaries: [{ id: 'b1', bankCode: '044', bankName: 'Access Bank', accountNumber: '1234567890', accountName: 'Ahamad Musa' }] } },
 }
 const rentRule = {
-  id: 'r1', destinationType: 'wallet', destinationId: 'w1', destinationLabel: 'Rent', destinationActive: true,
+  id: 'r1', name: 'Rent', destinationCategory: 'rent', destinationType: 'wallet', destinationId: 'w1', destinationLabel: 'Rent', destinationActive: true,
   amountKind: 'percent', percentBps: 3000, percent: '30', priority: 1, status: 'draft',
 }
 const empty = { 'GET /api/splits': { status: 200, body: { executions: [] } } }
@@ -39,6 +39,7 @@ describe('Split rules', () => {
     })
     const user = renderAt('/splits')
     expect(await screen.findByText(/No split rules yet/)).toBeInTheDocument()
+    await user.type(await screen.findByLabelText('Rule name'), 'Rent')
     await user.selectOptions(await screen.findByLabelText('Send to'), await screen.findByRole('option', { name: 'Wallet: Rent' }))
     await user.click(screen.getByRole('radio', { name: 'Percentage of salary' }))
     await user.type(screen.getByLabelText('Percentage (%)'), '30')
@@ -46,10 +47,11 @@ describe('Split rules', () => {
     await user.type(screen.getByLabelText('Priority'), '1')
     await user.click(screen.getByRole('button', { name: 'Add rule' }))
     const list = await screen.findByRole('region', { name: 'Your rules' })
-    expect(await within(list).findByText('30% of each salary')).toBeInTheDocument()
-    expect(within(list).getByText('Draft')).toBeInTheDocument()
+    const row = await within(list).findByRole('listitem')
+    expect(within(row).getByText('30% of each salary')).toBeInTheDocument()
+    expect(within(row).getByText('Draft')).toBeInTheDocument()
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
-      destinationType: 'wallet', destinationId: 'w1', amountKind: 'percent', amount: '', percent: '30', priority: 1,
+      name: 'Rent', destinationType: 'wallet', destinationId: 'w1', amountKind: 'percent', amount: '', percent: '30', priority: 1,
     })
   })
 
@@ -61,7 +63,78 @@ describe('Split rules', () => {
     })
     const user = renderAt('/splits')
     await user.click(await screen.findByRole('button', { name: 'Activate Rent' }))
+    await user.click(await screen.findByRole('button', { name: 'Confirm activation' }))
     expect(await screen.findByText('Verify your identity to use this feature.')).toBeInTheDocument()
+  })
+
+  it('asks for confirmation before activating, showing the whole rule', async () => {
+    const calls = mockApi({
+      ...signedIn, ...destinations, ...empty,
+      'GET /api/split-rules': { status: 200, body: { rules: [rentRule] } },
+      'POST /api/split-rules/r1/activate': { status: 200, body: { ...rentRule, status: 'active' } },
+    })
+    const user = renderAt('/splits')
+    await user.click(await screen.findByRole('button', { name: 'Activate Rent' }))
+    const review = await screen.findByRole('group', { name: 'Activate rule?' })
+    expect(within(review).getByText('Percentage: 30% of each salary')).toBeInTheDocument()
+    expect(within(review).getByText('Wallet: Rent')).toBeInTheDocument()
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+    await user.click(within(review).getByRole('button', { name: 'Confirm activation' }))
+    expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/split-rules/r1/activate')).toHaveLength(1)
+  })
+
+  it('filters the rule list by status', async () => {
+    const paused = { ...rentRule, id: 'r2', name: 'Savings', destinationId: 'w2', destinationLabel: 'Savings', status: 'paused' }
+    mockApi({
+      ...signedIn, ...destinations, ...empty,
+      'GET /api/split-rules': { status: 200, body: { rules: [rentRule, paused] } },
+    })
+    const user = renderAt('/splits')
+    const list = await screen.findByRole('region', { name: 'Your rules' })
+    expect(await within(list).findByRole('link', { name: 'Savings' })).toBeInTheDocument()
+    await user.click(within(list).getByRole('tab', { name: 'Paused' }))
+    expect(within(list).getByRole('tab', { name: 'Paused' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(list).queryByRole('link', { name: 'Rent' })).toBeNull()
+    expect(within(list).getByRole('link', { name: 'Savings' })).toBeInTheDocument()
+  })
+
+  it('edits a rule priority with a PATCH', async () => {
+    const calls = mockApi({
+      ...signedIn, ...destinations, ...empty,
+      'GET /api/split-rules': { status: 200, body: { rules: [rentRule] } },
+      'PATCH /api/split-rules/r1': { status: 200, body: { ...rentRule, priority: 3 } },
+    })
+    const user = renderAt('/splits')
+    await user.click(await screen.findByRole('button', { name: 'Edit Rent' }))
+    const form = await screen.findByRole('form', { name: 'Edit Rent' })
+    await user.clear(within(form).getByLabelText('Priority'))
+    await user.type(within(form).getByLabelText('Priority'), '3')
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ name: 'Rent', amountKind: 'percent', amount: '', percent: '30', priority: 3 })
+  })
+
+  it('tells an unverified customer what is locked and where to finish', async () => {
+    mockApi({
+      ...signedIn, ...destinations, ...empty,
+      'GET /api/split-rules': { status: 200, body: { rules: [] } },
+      'GET /api/kyc': { status: 200, body: { status: 'in_progress', nextStep: 'identity', country: 'NG', phoneMasked: '', idType: '', idMasked: '', attemptsLeft: 3, lastFailure: '' } },
+    })
+    renderAt('/splits')
+    expect(await screen.findByText('Finish identity verification to activate rules, run splits and move money.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Continue verification' })).toHaveAttribute('href', '/onboarding')
+  })
+
+  it('rejects a priority above 10 before sending', async () => {
+    const calls = mockApi({ ...signedIn, ...destinations, ...empty, 'GET /api/split-rules': { status: 200, body: { rules: [] } } })
+    const user = renderAt('/splits')
+    await user.type(await screen.findByLabelText('Rule name'), 'Rent')
+    await user.selectOptions(await screen.findByLabelText('Send to'), await screen.findByRole('option', { name: 'Wallet: Rent' }))
+    await user.type(screen.getByLabelText('Amount (₦)'), '1000')
+    await user.clear(screen.getByLabelText('Priority'))
+    await user.type(screen.getByLabelText('Priority'), '11')
+    await user.click(screen.getByRole('button', { name: 'Add rule' }))
+    expect(await screen.findByText('Enter a whole number from 1 (first) to 10 (last)')).toBeInTheDocument()
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
   })
 })
 
@@ -116,5 +189,35 @@ describe('Wallet withdraw', () => {
     await user.click(screen.getByRole('button', { name: 'Move to salary' }))
     expect(await screen.findByText('₦1000 moved to your salary account.')).toBeInTheDocument()
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ amount: '1000' })
+  })
+})
+
+describe('Rule page', () => {
+  it('shows the configuration and why a run was skipped', async () => {
+    mockApi({
+      ...signedIn,
+      'GET /api/split-rules/r1': { status: 200, body: { ...rentRule, status: 'active' } },
+      'GET /api/split-rules/r1/history': { status: 200, body: { runs: [
+        { executionId: 'e2', createdAt: '2026-12-05T09:00:00Z', trigger: 'auto', requestedKobo: 9000000, requested: '90,000.00',
+          allocatedKobo: 0, allocated: '0.00', availableBeforeKobo: 4000000, availableBefore: '40,000.00',
+          outcome: 'skipped_insufficient_funds', reason: 'Not enough left in salary', entryId: null },
+        { executionId: 'e1', createdAt: '2026-11-05T09:00:00Z', trigger: 'manual', requestedKobo: 3000000, requested: '30,000.00',
+          allocatedKobo: 3000000, allocated: '30,000.00', availableBeforeKobo: 10000000, availableBefore: '100,000.00',
+          outcome: 'allocated', reason: '', entryId: 'j1' },
+      ] } },
+    })
+    renderAt('/splits/rules/r1')
+    expect(await screen.findByRole('heading', { name: 'Rent' })).toBeInTheDocument()
+    expect(screen.getByText('Wallet: Rent')).toBeInTheDocument()
+    expect(screen.getByText('Percentage: 30% of each salary')).toBeInTheDocument()
+    const runs = await screen.findByRole('region', { name: 'Run history' })
+    expect(await within(runs).findByText('Skipped: needed ₦90,000.00, ₦40,000.00 was left')).toBeInTheDocument()
+    expect(within(runs).getByText('₦30,000.00 allocated')).toBeInTheDocument()
+  })
+
+  it('says when a rule is not found', async () => {
+    mockApi({ ...signedIn })
+    renderAt('/splits/rules/nope')
+    expect(await screen.findByText("We couldn't find that rule.")).toBeInTheDocument()
   })
 })

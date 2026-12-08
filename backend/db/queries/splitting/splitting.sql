@@ -6,13 +6,14 @@ SELECT (account_name || ' · ' || bank_name)::text AS label, (archived_at IS NUL
 FROM beneficiaries WHERE id = $1 AND user_id = $2;
 
 -- name: InsertRule :one
-INSERT INTO split_rules (user_id, wallet_id, beneficiary_id, amount_kind, amount_kobo, percent_bps, priority)
-VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id;
+INSERT INTO split_rules (user_id, wallet_id, beneficiary_id, amount_kind, amount_kobo, percent_bps, priority, name)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id;
 
 -- name: ListRules :many
 -- Destination labels and state come from the destinations tables.
-SELECT r.id, r.wallet_id, r.beneficiary_id, r.amount_kind, r.amount_kobo, r.percent_bps, r.priority, r.status, r.created_at,
+SELECT r.id, r.wallet_id, r.beneficiary_id, r.amount_kind, r.amount_kobo, r.percent_bps, r.priority, r.status, r.created_at, r.name,
        COALESCE(w.name, b.account_name || ' · ' || b.bank_name)::text AS label,
+       COALESCE(w.category, b.category, 'other')::text AS destination_category,
        (COALESCE(w.archived_at, b.archived_at) IS NULL)::bool AS destination_active,
        COALESCE(b.bank_code, '')::text AS bank_code, COALESCE(b.bank_name, '')::text AS bank_name,
        COALESCE(b.account_number, '')::text AS account_number, COALESCE(b.account_name, '')::text AS account_name,
@@ -29,7 +30,7 @@ ORDER BY r.priority, r.created_at, r.id;
 SELECT id FROM split_rules WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR UPDATE;
 
 -- name: UpdateRuleAmount :exec
-UPDATE split_rules SET amount_kind = $3, amount_kobo = $4, percent_bps = $5, priority = $6, updated_at = now()
+UPDATE split_rules SET amount_kind = $3, amount_kobo = $4, percent_bps = $5, priority = $6, name = $7, updated_at = now()
 WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL;
 
 -- name: SetRuleStatus :exec
@@ -67,3 +68,18 @@ ORDER BY l.execution_id, l.position;
 
 -- name: Contact :one
 SELECT first_name, email FROM users WHERE id = $1;
+
+-- name: RuleRuns :many
+-- One line per execution of this rule, newest first. available_before is
+-- what was left when the rule's turn came: the execution's available amount
+-- minus what earlier lines (by position) took. FR-19 shows it on skips.
+SELECT e.id AS execution_id, e.created_at, e.trigger, l.requested_kobo, l.allocated_kobo, l.outcome, l.entry_id,
+       (e.available_kobo - COALESCE((SELECT SUM(p.allocated_kobo) FROM split_lines p
+                                     WHERE p.execution_id = l.execution_id AND p.position < l.position), 0))::bigint AS available_before,
+       COALESCE(t.status, '')::text AS transfer_status
+FROM split_lines l
+JOIN split_executions e ON e.id = l.execution_id
+LEFT JOIN transfers t ON t.split_line_id = l.id
+WHERE l.rule_id = $1 AND e.user_id = $2
+ORDER BY e.created_at DESC, e.id
+LIMIT 20;
