@@ -7,6 +7,7 @@ const links = [
   { to: '/admin', label: 'Overview', end: true },
   { to: '/admin/users', label: 'Users', end: false },
   { to: '/admin/salary-payments', label: 'Salary payments', end: false },
+  { to: '/admin/settings', label: 'Settings', end: false },
 ]
 
 // AdminShell is the admin area's layout: a dark header so it never looks

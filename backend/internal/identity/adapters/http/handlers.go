@@ -38,6 +38,8 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Post("/reset-password", h.resetPassword)
 		r.With(RequireAuth).Post("/logout", h.logout)
 		r.With(RequireAuth).Get("/me", h.me)
+		r.With(RequireAuth).Patch("/me", h.updateProfile)
+		r.With(RequireAuth).Post("/me/password", h.changePassword)
 	})
 	api.Route("/admin", func(r chi.Router) {
 		r.Post("/auth/login", h.login(domain.RoleAdmin))
@@ -51,12 +53,13 @@ type userJSON struct {
 	FirstName     string `json:"firstName"`
 	LastName      string `json:"lastName"`
 	Email         string `json:"email"`
+	Phone         string `json:"phone"`
 	Role          string `json:"role"`
 	EmailVerified bool   `json:"emailVerified"`
 }
 
 func toJSON(u domain.User) userJSON {
-	return userJSON{ID: u.ID.String(), FirstName: u.FirstName, LastName: u.LastName, Email: u.Email,
+	return userJSON{ID: u.ID.String(), FirstName: u.FirstName, LastName: u.LastName, Email: u.Email, Phone: u.Phone,
 		Role: string(u.Role), EmailVerified: u.EmailVerified()}
 }
 
@@ -151,6 +154,50 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	httpserver.WriteJSON(w, http.StatusOK, map[string]userJSON{"user": toJSON(p.User)})
+}
+
+// updateProfile serves both roles (FR-25, FR-33); only an admin's phone is
+// kept here.
+func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		FirstName string `json:"firstName"`
+		LastName  string `json:"lastName"`
+		Phone     string `json:"phone"`
+	}
+	if !httpserver.DecodeJSON(w, r, &in) {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	u, err := h.svc.UpdateProfile(r.Context(), p.User, in.FirstName, in.LastName, in.Phone, h.requestMeta(r))
+	if err != nil {
+		h.writeErr(w, r, err)
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusOK, map[string]userJSON{"user": toJSON(u)})
+}
+
+// changePassword keeps this session and signs out every other one.
+func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewPassword     string `json:"newPassword"`
+		ConfirmPassword string `json:"confirmPassword"`
+	}
+	if !httpserver.DecodeJSON(w, r, &in) {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	err := h.svc.ChangePassword(r.Context(), p.User, p.Session.ID, in.CurrentPassword, in.NewPassword, in.ConfirmPassword, h.requestMeta(r))
+	if errors.Is(err, app.ErrWrongPassword) {
+		httpserver.WriteError(w, http.StatusBadRequest, "validation_failed", "Please fix the highlighted fields.",
+			map[string]string{"currentPassword": "That isn't your current password"})
+		return
+	}
+	if err != nil {
+		h.writeErr(w, r, err)
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusOK, message{"Password changed. Other devices have been signed out."})
 }
 
 func (h *Handler) forgotPassword(w http.ResponseWriter, r *http.Request) {

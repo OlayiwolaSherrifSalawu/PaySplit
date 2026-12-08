@@ -52,6 +52,10 @@ type Tx interface {
 	TouchSession(ctx context.Context, id uuid.UUID, at time.Time) error
 	DeleteSession(ctx context.Context, id uuid.UUID) error
 	DeleteUserSessions(ctx context.Context, userID uuid.UUID) error
+	// DeleteOtherSessions signs the user out everywhere except keep.
+	DeleteOtherSessions(ctx context.Context, userID, keep uuid.UUID) error
+	// UpdateProfile saves names, and the phone when setPhone ("" clears it).
+	UpdateProfile(ctx context.Context, id uuid.UUID, first, last string, setPhone bool, phone string, at time.Time) (domain.User, error)
 
 	CountRateEvents(ctx context.Context, action, key string, since time.Time) (int, error)
 	OldestRateEventSince(ctx context.Context, action, key string, since time.Time) (time.Time, error)

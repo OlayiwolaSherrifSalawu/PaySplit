@@ -166,7 +166,7 @@ describe('Dashboard cards', () => {
       'GET /api/kyc': { status: 200, body: view() },
       'PUT /api/salary-schedule': { status: 200, body: { day: 31, nextExpectedDate: '2026-12-31' } },
     })
-    const user = renderAt('/dashboard')
+    const user = renderAt('/settings')
     await user.selectOptions(await screen.findByLabelText('Salary day'), '31')
     await user.click(screen.getByRole('button', { name: 'Save salary day' }))
     expect(await screen.findByText('Next expected salary: Thu 31 Dec 2026 (estimate)')).toBeInTheDocument()

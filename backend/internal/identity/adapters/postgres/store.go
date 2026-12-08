@@ -54,7 +54,7 @@ func notFound(err error) error {
 
 func toUser(u sqlcdb.User) domain.User {
 	return domain.User{
-		ID: u.ID, FirstName: u.FirstName, LastName: u.LastName, Email: u.Email,
+		ID: u.ID, FirstName: u.FirstName, LastName: u.LastName, Email: u.Email, Phone: deref(u.Phone),
 		Role: domain.Role(u.Role), EmailVerifiedAt: u.EmailVerifiedAt, CreatedAt: u.CreatedAt,
 	}
 }
@@ -137,6 +137,18 @@ func (t *tx) CreateEmailToken(ctx context.Context, userID uuid.UUID, purpose dom
 func (t *tx) ConsumeEmailToken(ctx context.Context, hash []byte, purpose domain.TokenPurpose, now time.Time) (uuid.UUID, error) {
 	id, err := t.q.ConsumeEmailToken(ctx, sqlcdb.ConsumeEmailTokenParams{Now: &now, TokenHash: hash, Purpose: string(purpose)})
 	return id, notFound(err)
+}
+
+func (t *tx) DeleteOtherSessions(ctx context.Context, userID, keep uuid.UUID) error {
+	return t.q.DeleteOtherSessions(ctx, sqlcdb.DeleteOtherSessionsParams{UserID: userID, ID: keep})
+}
+
+func (t *tx) UpdateProfile(ctx context.Context, id uuid.UUID, first, last string, setPhone bool, phone string, at time.Time) (domain.User, error) {
+	u, err := t.q.UpdateProfile(ctx, sqlcdb.UpdateProfileParams{FirstName: first, LastName: last, SetPhone: setPhone, Phone: strPtr(phone), At: at, ID: id})
+	if err != nil {
+		return domain.User{}, notFound(err)
+	}
+	return toUser(u), nil
 }
 
 func (t *tx) CreateSession(ctx context.Context, s app.Session) (uuid.UUID, error) {

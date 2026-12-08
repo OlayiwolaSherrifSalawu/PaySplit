@@ -24,3 +24,12 @@ WHERE id = sqlc.arg(id);
 
 -- name: UpdatePasswordHash :exec
 UPDATE users SET password_hash = $2, updated_at = $3 WHERE id = $1;
+
+-- name: UpdateProfile :one
+-- phone NULL keeps the current one (a customer's form never sends it).
+UPDATE users
+SET first_name = sqlc.arg(first_name), last_name = sqlc.arg(last_name),
+    phone = CASE WHEN sqlc.arg(set_phone)::bool THEN sqlc.narg(phone) ELSE phone END,
+    updated_at = sqlc.arg(at)
+WHERE id = sqlc.arg(id)
+RETURNING *;

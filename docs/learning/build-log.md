@@ -1178,3 +1178,24 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - helpers (`runState`, `kycTone`) live in `api/admin.ts`, because a component file should only export components (fast refresh);
   - the 30-second give-up uses a timer effect, not `Date.now()` during render.
 - **Tests (`admin.test.tsx`, 6):** users with eligibility reasons and search, no panel for an ineligible user, pay-in posts `userId` and opens the run page, waiting until salary is confirmed, masked numbers, the test badge. All failed first, then passed.
+
+### M5 Task 9: profile and settings (FR-25, FR-33)
+- **Profile:** `PATCH /api/auth/me {firstName, lastName, phone}`, for both roles.
+  - Names use the same validator as registration.
+  - **Only admins keep a phone here** (migration `00017_user_phone.sql`, checked by a database CHECK). A customer's phone is the one given in verification, so a customer sending one gets "Your phone number is managed in verification".
+  - Each change writes `profile_updated` to the audit log.
+- **Password change:** `POST /api/auth/me/password {currentPassword, newPassword, confirmPassword}`.
+  - **Rate limited:** 5 attempts per user per 15 minutes. Every attempt counts, recorded in its own transaction before anything is checked, so a stolen session can't guess the current password.
+  - **Wrong current password:** answered as a field error on `currentPassword`, not as a sign-in failure.
+  - **On success**, in one transaction: the new hash is saved; **every other session is deleted, this one is kept** (`DeleteOtherSessions`); the `password_changed` email is queued (outbox); and `password_changed` is audited.
+- **Customer Settings** (`/settings`, added to the nav):
+  - Profile and Password;
+  - Verification status, with "Continue verification" until approved;
+  - the salary account with a Copy button;
+  - the expected salary day. That control moved here from the dashboard, which now shows it as read-only text with a Change link.
+- **Admin Settings** (`/admin/settings`, added to the admin nav): Profile with phone, and Password.
+- **Tests:**
+  - `TestUpdateProfile` (names saved and trimmed, admin phone saved, a bad phone refused, a customer phone refused, audit row).
+  - `TestChangePassword`: a wrong current password → no change and sessions untouched; a weak new password → field errors; success → old password fails, new one works, the other session is gone and this one stays, email queued, audited; the 6th attempt in 15 minutes is limited, and it works again after the window.
+  - `TestProfileAndPasswordRoutes` (HTTP).
+  - Web: the password change shows its confirmation, a wrong current password shows on its field, profile save and the verification link, the admin phone field. The salary-day test now runs on `/settings`.

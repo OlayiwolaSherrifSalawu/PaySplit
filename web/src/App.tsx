@@ -12,6 +12,7 @@ import Dashboard from './pages/Dashboard'
 import Onboarding from './pages/onboarding/Onboarding'
 import Wallets from './pages/Wallets'
 import Beneficiaries from './pages/Beneficiaries'
+import Settings from './pages/Settings'
 import BeneficiaryDetail from './pages/BeneficiaryDetail'
 import WalletDetail from './pages/WalletDetail'
 import Splits from './pages/Splits'
@@ -20,6 +21,7 @@ import Transactions from './pages/Transactions'
 import TransactionDetail from './pages/TransactionDetail'
 import AdminHome from './pages/admin/AdminHome'
 import AdminPayIn from './pages/admin/AdminPayIn'
+import AdminSettings from './pages/admin/AdminSettings'
 import AdminSalaryPayments from './pages/admin/AdminSalaryPayments'
 import AdminUser from './pages/admin/AdminUser'
 import AdminUsers from './pages/admin/AdminUsers'
@@ -48,6 +50,7 @@ export default function App() {
           <Route path="/splits" element={<RequireAuth role="customer"><Splits /></RequireAuth>} />
           <Route path="/splits/rules/:id" element={<RequireAuth role="customer"><SplitRule /></RequireAuth>} />
           <Route path="/transactions" element={<RequireAuth role="customer"><Transactions /></RequireAuth>} />
+          <Route path="/settings" element={<RequireAuth role="customer"><Settings /></RequireAuth>} />
           <Route path="/transactions/:id" element={<RequireAuth role="customer"><TransactionDetail /></RequireAuth>} />
 
           {/* The admin area is separate: its own sign-in, reset pages and role check. */}
@@ -59,6 +62,7 @@ export default function App() {
           <Route path="/admin/users/:id" element={<RequireAuth role="admin"><AdminUser /></RequireAuth>} />
           <Route path="/admin/salary-payments" element={<RequireAuth role="admin"><AdminSalaryPayments /></RequireAuth>} />
           <Route path="/admin/pay-ins/:id" element={<RequireAuth role="admin"><AdminPayIn /></RequireAuth>} />
+          <Route path="/admin/settings" element={<RequireAuth role="admin"><AdminSettings /></RequireAuth>} />
 
           <Route path="*" element={<NotFound />} />
         </Routes>

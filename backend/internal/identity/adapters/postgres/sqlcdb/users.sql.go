@@ -15,7 +15,7 @@ import (
 const createAdmin = `-- name: CreateAdmin :one
 INSERT INTO users (first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at)
 VALUES ($1, $2, $3, $4, 'admin', $5, $5, $5)
-RETURNING id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at
+RETURNING id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone
 `
 
 type CreateAdminParams struct {
@@ -45,6 +45,7 @@ func (q *Queries) CreateAdmin(ctx context.Context, arg CreateAdminParams) (User,
 		&i.EmailVerifiedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Phone,
 	)
 	return i, err
 }
@@ -53,7 +54,7 @@ const createUser = `-- name: CreateUser :one
 INSERT INTO users (first_name, last_name, email, password_hash, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $5)
 ON CONFLICT (email) DO NOTHING
-RETURNING id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at
+RETURNING id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone
 `
 
 type CreateUserParams struct {
@@ -85,12 +86,13 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.EmailVerifiedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Phone,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at FROM users WHERE email = $1
+SELECT id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -106,12 +108,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.EmailVerifiedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Phone,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at FROM users WHERE id = $1
+SELECT id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -127,6 +130,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.EmailVerifiedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Phone,
 	)
 	return i, err
 }
@@ -160,4 +164,48 @@ type UpdatePasswordHashParams struct {
 func (q *Queries) UpdatePasswordHash(ctx context.Context, arg UpdatePasswordHashParams) error {
 	_, err := q.db.Exec(ctx, updatePasswordHash, arg.ID, arg.PasswordHash, arg.UpdatedAt)
 	return err
+}
+
+const updateProfile = `-- name: UpdateProfile :one
+UPDATE users
+SET first_name = $1, last_name = $2,
+    phone = CASE WHEN $3::bool THEN $4 ELSE phone END,
+    updated_at = $5
+WHERE id = $6
+RETURNING id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone
+`
+
+type UpdateProfileParams struct {
+	FirstName string
+	LastName  string
+	SetPhone  bool
+	Phone     *string
+	At        time.Time
+	ID        uuid.UUID
+}
+
+// phone NULL keeps the current one (a customer's form never sends it).
+func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateProfile,
+		arg.FirstName,
+		arg.LastName,
+		arg.SetPhone,
+		arg.Phone,
+		arg.At,
+		arg.ID,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.FirstName,
+		&i.LastName,
+		&i.Email,
+		&i.PasswordHash,
+		&i.Role,
+		&i.EmailVerifiedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Phone,
+	)
+	return i, err
 }

@@ -17,3 +17,7 @@ DELETE FROM sessions WHERE id = $1;
 
 -- name: DeleteUserSessions :exec
 DELETE FROM sessions WHERE user_id = $1;
+
+-- name: DeleteOtherSessions :exec
+-- After a password change: sign out everywhere except where it was changed.
+DELETE FROM sessions WHERE user_id = $1 AND id <> $2;

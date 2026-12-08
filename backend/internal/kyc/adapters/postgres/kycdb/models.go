@@ -230,6 +230,7 @@ type User struct {
 	EmailVerifiedAt *time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	Phone           *string
 }
 
 type VirtualAccount struct {

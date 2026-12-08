@@ -310,3 +310,29 @@ func TestResetPasswordEndpoint(t *testing.T) {
 		t.Fatalf("reused token = %d %s", rec.Code, rec.Body)
 	}
 }
+
+// FR-25: the signed-in user edits their profile and changes their password;
+// a wrong current password is a field error, not a sign-in failure.
+func TestProfileAndPasswordRoutes(t *testing.T) {
+	a := newAPI(t, false)
+	_, c := loginCustomer(t, a)
+	cookies := []*http.Cookie{c}
+	rec := a.do(t, "PATCH", "/api/auth/me", map[string]string{"firstName": "Adaeze", "lastName": "Obi", "phone": ""}, cookies)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"firstName":"Adaeze"`) {
+		t.Fatalf("profile = %d %s", rec.Code, rec.Body)
+	}
+	rec = a.do(t, "POST", "/api/auth/me/password", map[string]string{"currentPassword": "Wrong2026x", "newPassword": "Payday2027", "confirmPassword": "Payday2027"}, cookies)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), `"currentPassword"`) {
+		t.Fatalf("wrong current = %d %s", rec.Code, rec.Body)
+	}
+	rec = a.do(t, "POST", "/api/auth/me/password", map[string]string{"currentPassword": "Salary2026", "newPassword": "Payday2027", "confirmPassword": "Payday2027"}, cookies)
+	if rec.Code != 200 {
+		t.Fatalf("change = %d %s", rec.Code, rec.Body)
+	}
+	if rec := a.do(t, "GET", "/api/auth/me", nil, cookies); rec.Code != 200 {
+		t.Fatalf("this session should stay signed in: %d", rec.Code)
+	}
+	if rec := a.do(t, "PATCH", "/api/auth/me", map[string]string{"firstName": "A", "lastName": "B"}, nil); rec.Code != 401 {
+		t.Fatalf("signed out = %d", rec.Code)
+	}
+}

@@ -1,11 +1,7 @@
-import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
 import { useMe } from '../auth/useMe'
-import { errorText } from '../api/client'
 import { statusLabel, useKyc, type KycView } from '../api/kyc'
-import { formatDate, setSalaryDay, useSalarySchedule } from '../api/salary'
-import { SelectField } from '../components/ui'
+import { formatDate, useSalarySchedule } from '../api/salary'
 import { AppShell, card } from '../components/AppShell'
 import { formatPaidAt, useSalaryAccount } from '../api/money'
 import { useDashboard } from '../api/dashboard'
@@ -27,7 +23,7 @@ export default function Dashboard() {
       {kyc?.status === 'approved' && <MonthCard />}
       {kyc?.status === 'approved' && <SalaryAccountCard />}
       <KycCard />
-      <SalaryCard />
+      <SalaryDaySummary />
       {kyc?.status === 'approved' && (
         <>
           <WalletsCard />
@@ -250,58 +246,27 @@ function KycCard() {
   )
 }
 
-// SalaryCard sets the expected salary day. It's configuration, so it's
-// allowed before verification; the server works out the next date.
-function SalaryCard() {
-  const queryClient = useQueryClient()
+// SalaryDaySummary shows the expected salary day; it is changed in
+// Settings (FR-08, FR-25).
+function SalaryDaySummary() {
   const { data: schedule } = useSalarySchedule()
-  const [picked, setPicked] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const day = picked ?? (schedule?.day ? String(schedule.day) : '')
-
-  const save = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!day) {
-      setError('Choose the day your salary usually arrives')
-      return
-    }
-    setBusy(true)
-    setError(null)
-    try {
-      queryClient.setQueryData(['salary-schedule'], await setSalaryDay(Number(day)))
-      setPicked(null)
-    } catch (err) {
-      setError(errorText(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
+  if (!schedule) return null
   return (
     <section aria-labelledby="salary" className={card}>
       <h2 id="salary" className="text-lg font-semibold text-slate-900">Expected salary day</h2>
-      <p className="mt-1 mb-4 text-sm text-slate-600">
-        If a month is shorter than your day (for example the 31st), we expect it on the last day of that month.
-      </p>
-      <form noValidate onSubmit={save} className="sm:flex sm:items-end sm:gap-3">
-        <div className="sm:w-48">
-          <SelectField label="Salary day" name="salaryDay" value={day} error={error ?? undefined}
-            onChange={(e) => setPicked(e.target.value)}>
-            <option value="">Choose a day</option>
-            {Array.from({ length: 31 }, (_, i) => (
-              <option key={i + 1} value={String(i + 1)}>{i + 1}</option>
-            ))}
-          </SelectField>
-        </div>
-        <button type="submit" disabled={busy}
-          className="mb-4 rounded-md bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:opacity-60">
-          {busy ? 'Saving…' : 'Save salary day'}
-        </button>
-      </form>
-      {schedule?.nextExpectedDate && (
-        <p className="text-sm text-slate-700">Next expected salary: {formatDate(schedule.nextExpectedDate)} (estimate)</p>
+      {schedule.day ? (
+        <p className="mt-1 text-sm text-slate-700">
+          The {schedule.day}{ordinal(schedule.day)} of each month
+          {schedule.nextExpectedDate && <>. Next expected salary: {formatDate(schedule.nextExpectedDate)} (estimate)</>}.{' '}
+          <Link to="/settings" className="font-medium text-emerald-700 underline-offset-2 hover:underline">Change</Link>
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-slate-700">
+          Not set yet. <Link to="/settings" className="font-medium text-emerald-700 underline-offset-2 hover:underline">Set your salary day</Link>
+        </p>
       )}
     </section>
   )
 }
+
+const ordinal = (n: number) => (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th')

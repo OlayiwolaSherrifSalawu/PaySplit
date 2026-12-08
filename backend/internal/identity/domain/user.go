@@ -25,6 +25,7 @@ type User struct {
 	FirstName       string
 	LastName        string
 	Email           string
+	Phone           string // admins only; a customer's phone is in verification
 	Role            Role
 	EmailVerifiedAt *time.Time
 	CreatedAt       time.Time
