@@ -37,7 +37,23 @@ func FindAccount(ctx context.Context, db DBTX, kind string, owner uuid.UUID) (uu
 
 // ProviderClearing is the system account money from the provider arrives through.
 func ProviderClearing(ctx context.Context, db DBTX) (uuid.UUID, error) {
-	return ledgerdb.New(db).SystemAccount(ctx, domain.KindProviderClearing)
+	return SystemAccount(ctx, db, domain.KindProviderClearing)
+}
+
+// SystemAccount returns one of the single, ownerless accounts.
+func SystemAccount(ctx context.Context, db DBTX, kind string) (uuid.UUID, error) {
+	return ledgerdb.New(db).SystemAccount(ctx, kind)
+}
+
+// LockOwnedAccount locks the owner's account row (creating it if needed)
+// until the transaction ends. Every operation that spends from it takes
+// this lock first, so two of them can't both spend the same balance.
+func LockOwnedAccount(ctx context.Context, db DBTX, kind string, owner uuid.UUID) (uuid.UUID, error) {
+	id, err := EnsureAccount(ctx, db, kind, &owner)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return id, ledgerdb.New(db).LockAccount(ctx, id)
 }
 
 // Post validates the entry, then writes it and its postings atomically.

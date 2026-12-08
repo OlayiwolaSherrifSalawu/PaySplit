@@ -147,3 +147,35 @@ func TestLedgerAppendOnly(t *testing.T) {
 		t.Fatalf("balance = %d; want 100", bal)
 	}
 }
+
+func TestTransferSystemAccounts(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := context.Background()
+	user := newUser(t, pool)
+	salary, _ := postgres.EnsureAccount(ctx, pool, domain.KindSalary, &user)
+	inFlight, err := postgres.SystemAccount(ctx, pool, domain.KindTransfersInFlight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payouts, err := postgres.SystemAccount(ctx, pool, domain.KindExternalPayouts)
+	if err != nil || payouts == inFlight {
+		t.Fatalf("payouts account: %v", err)
+	}
+	clearing, _ := postgres.ProviderClearing(ctx, pool)
+	for _, e := range []domain.Entry{
+		{Reference: "t:" + uuid.NewString(), Kind: "salary_in", Postings: []domain.Posting{{AccountID: clearing, Amount: -1000}, {AccountID: salary, Amount: 1000}}},
+		{Reference: "t:" + uuid.NewString(), Kind: "transfer_out", Postings: []domain.Posting{{AccountID: salary, Amount: -600}, {AccountID: inFlight, Amount: 600}}},
+		{Reference: "t:" + uuid.NewString(), Kind: "transfer_done", Postings: []domain.Posting{{AccountID: inFlight, Amount: -600}, {AccountID: payouts, Amount: 600}}},
+	} {
+		if _, err := postgres.Post(ctx, pool, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if bal, _ := postgres.Balance(ctx, pool, salary); bal != 400 {
+		t.Fatalf("salary = %d", bal)
+	}
+	// System accounts have no owner; a customer can't own one.
+	if _, err := postgres.EnsureAccount(ctx, pool, domain.KindTransfersInFlight, &user); err == nil {
+		t.Fatal("a customer-owned in-flight account was created")
+	}
+}

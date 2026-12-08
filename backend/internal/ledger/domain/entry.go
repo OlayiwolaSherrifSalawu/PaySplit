@@ -9,11 +9,13 @@ import (
 )
 
 // Account kinds. A salary account is owned by a user, a wallet account by a
-// wallet; provider_clearing is a single system account.
+// wallet; the others are single system accounts.
 const (
-	KindSalary           = "salary"
-	KindWallet           = "wallet"
-	KindProviderClearing = "provider_clearing"
+	KindSalary            = "salary"
+	KindWallet            = "wallet"
+	KindProviderClearing  = "provider_clearing"
+	KindTransfersInFlight = "transfers_in_flight" // sent, outcome unknown
+	KindExternalPayouts   = "external_payouts"    // confirmed paid out
 )
 
 var (

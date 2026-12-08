@@ -19,3 +19,6 @@ INSERT INTO postings (entry_id, account_id, amount) VALUES ($1, $2, $3);
 
 -- name: Balance :one
 SELECT COALESCE(SUM(amount), 0)::bigint FROM postings WHERE account_id = $1;
+
+-- name: LockAccount :exec
+SELECT id FROM ledger_accounts WHERE id = $1 FOR UPDATE;
