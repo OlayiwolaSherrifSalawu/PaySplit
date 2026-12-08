@@ -890,3 +890,19 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **New read-only context `internal/reporting`:** it may read any table and never writes. That's how the transaction list, statements and admin views come from the ledger with no second copy.
 - **Tests share one Postgres and packages run in parallel,** so admin stats are tested with relative checks (deltas and invariants), not exact counts.
 - **Statement test:** the period is cut by an instant taken between operations, so no append-only row is edited.
+
+### FR audit (2026-12-08)
+- The user asked whether the plan covered every FR. I checked FR-01 to FR-33 in the PRD against the built code.
+- **Found and added as Tasks 16–23:**
+  - wallet and beneficiary categories, and the other missing fields;
+  - rule names, and priority limited to 1–10 (we allowed 999);
+  - rule edit, activation review, status tabs and a rule page;
+  - duplicate-safe withdraw and Run Now, with a withdraw review step;
+  - wallet and beneficiary detail pages;
+  - share, test pay-in labels and "salary still awaited";
+  - recorded transfer attempts;
+  - verification result, welcome and monthly summary notifications;
+  - audit logging of admin views, and a salary status filter;
+  - account closure.
+- **Still out of scope:** international KYC (Nigeria only). The README will say so.
+- **Migrations:** numbered at execution time in run order, because goose refuses out-of-order versions on the shared test DB.

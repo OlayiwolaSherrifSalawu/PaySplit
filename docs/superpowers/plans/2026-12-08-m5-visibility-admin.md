@@ -43,6 +43,23 @@
 - No Co-Authored-By or "Generated with" lines in commits.
 - Append to `docs/learning/build-log.md` in the same commit as each task.
 - **Strict CSP:** no inline styles or scripts. The service worker is the static file `/sw.js`.
+- **Migration numbers:** `NNNNN_name.sql` means the next free goose version **at the time the task runs**, starting at 00011 and taken in execution order. Goose refuses out-of-order versions on the shared test database.
+- **Product rules from the FR audit:**
+  - Priority is **1–10**, with 1 the highest (FR-15).
+  - Wallet categories: Savings, Emergency, Rent, Bills, Education, Travel, Investment, Other (FR-09).
+  - Beneficiary categories: Family, Personal, Rent, Utilities, Education, Bills, Other (FR-12).
+
+## Execution order
+
+Tasks 16–23 came from the FR-01 to FR-33 audit (see "FR coverage" at the end). Run them in this order:
+
+| Tier | Order |
+|---|---|
+| 1 | 16 → 17 → 18 → 1 → 2 → 3 → 21 → 4 → 20 → 19 → 5 → 6 → 7 → 8 |
+| 2 | 9 → 23 → 10 → 22 → 11 |
+| 3 | 12 → 13 → 14 → 15 |
+
+The data-model fixes (categories, rule names, request IDs) come first, so the reporting views are built on the final columns.
 
 ## Review Focus
 
@@ -378,7 +395,7 @@ export function useDashboard()                       // key ['dashboard']
 ### Task 5: Split history detail (FR-20)
 
 **Files**
-- Create: `backend/db/migrations/00011_split_line_priority.sql`. It holds `ALTER TABLE split_lines ADD COLUMN priority int`, nullable; older lines fall back to the rule's priority.
+- Create: `backend/db/migrations/NNNNN_split_line_priority.sql`. It holds `ALTER TABLE split_lines ADD COLUMN priority int`, nullable; older lines fall back to the rule's priority.
 - Modify:
   - `db/queries/splitting/splitting.sql`: `InsertLine` adds priority; `LinesOf` returns `COALESCE(l.priority, r.priority)`, `l.entry_id` and `l.position`.
   - `splitting/app/execute.go`, the splitting store, `web/src/api/splits.ts`, `web/src/pages/Splits.tsx`.
@@ -460,7 +477,11 @@ type SalaryRow struct {
     PaidAt            time.Time `json:"paidAt"`
     SplitStatus       string    `json:"splitStatus"` // derived like splitting.Status, or "not_split"
 }
-type SalaryFilter struct{ Query string; From, To *time.Time; Page int }
+type SalaryFilter struct{ Query string; From, To *time.Time; SplitStatus string; Page int } // FR-31: filter by status too
+// FR-29: opening a customer's details is logged. The reporting admin handler writes an audit_events row
+// (action "admin_viewed_user", actor = admin, target = user) through an AuditFunc port passed in from main,
+// which wraps identity's store.Audit, so reporting stays read-only.
+// FR-31: the admin wallet and beneficiary views include `category` (from Task 16).
 func (s *Service) AdminStats(ctx context.Context) (StatsView, error)
 func (s *Service) AdminUsers(ctx context.Context, q string, page int) (UserPage, error)
 func (s *Service) AdminUser(ctx context.Context, id uuid.UUID) (AdminUserView, error)
@@ -489,7 +510,8 @@ func (s *Service) AdminSalaryPayments(ctx context.Context, f SalaryFilter) (Sala
     - `q` matches by email substring, ignoring case.
   - `TestAdminUserMasksAccounts`: the JSON from `/api/admin/users/{id}` and `/api/admin/users/{id}/beneficiaries` contains `******7890` and not `1234567890`.
   - `TestAdminRoutesForbidCustomers`: a customer session on each of the 8 admin GET routes → 403.
-  - `TestAdminSalaryPaymentsFilter`: the email query and the date range narrow the list. `SplitStatus` is `successful` after an auto split and `not_split` without one.
+  - `TestAdminSalaryPaymentsFilter`: the email query and the date range narrow the list. `SplitStatus` is `successful` after an auto split and `not_split` without one. Filtering `SplitStatus=not_split` returns only the unsplit one.
+  - `TestAdminViewIsAudited`: `GET /api/admin/users/{id}` writes one `audit_events` row with action `admin_viewed_user` and the admin as actor.
 - [ ] **2. Run.** Expected: FAIL.
 - [ ] **3. Implement.**
 - [ ] **4. Run.** Expected: PASS.
@@ -498,7 +520,7 @@ func (s *Service) AdminSalaryPayments(ctx context.Context, f SalaryFilter) (Sala
 ### Task 7: Admin pay-in runs (FR-32)
 
 **Files**
-- Create: `backend/db/migrations/00012_admin_pay_ins.sql`. It holds `admin_pay_ins (id uuid PK default, admin_id uuid NOT NULL REFERENCES users, user_id uuid NOT NULL REFERENCES users, amount_kobo bigint NOT NULL CHECK (>0), reference text NOT NULL UNIQUE, outcome text NOT NULL, created_at timestamptz NOT NULL default now())`, with an index on `(created_at DESC)` and the append-only trigger.
+- Create: `backend/db/migrations/NNNNN_admin_pay_ins.sql`. It holds `admin_pay_ins (id uuid PK default, admin_id uuid NOT NULL REFERENCES users, user_id uuid NOT NULL REFERENCES users, amount_kobo bigint NOT NULL CHECK (>0), reference text NOT NULL UNIQUE, outcome text NOT NULL, created_at timestamptz NOT NULL default now())`, with an index on `(created_at DESC)` and the append-only trigger.
 - Modify:
   - `payments/app/money_in.go`: `PayIn`;
   - `payments/app/ports.go`: `Store.RecordPayIn`;
@@ -604,7 +626,7 @@ func (s *Service) AdminPayIn(ctx context.Context, id uuid.UUID) (PayInRunView, e
 
 **Files**
 - Create:
-  - `backend/db/migrations/00013_user_phone.sql`: `ALTER TABLE users ADD COLUMN phone text`.
+  - `backend/db/migrations/NNNNN_user_phone.sql`: `ALTER TABLE users ADD COLUMN phone text`.
   - `backend/internal/identity/app/profile.go`
   - `backend/internal/identity/profile_test.go`
   - `web/src/pages/Settings.tsx`
@@ -658,7 +680,7 @@ func (s *Service) ChangePassword(ctx context.Context, actor domain.User, session
 
 **Files**
 - Create:
-  - `backend/db/migrations/00014_notifications.sql`:
+  - `backend/db/migrations/NNNNN_notifications.sql`:
     - `notifications (id uuid PK default, user_id uuid NOT NULL REFERENCES users, event text NOT NULL, key text NOT NULL UNIQUE, title text NOT NULL, body text NOT NULL, read_at timestamptz, created_at timestamptz NOT NULL default now())` with an index on `(user_id, created_at DESC)`;
     - `notification_preferences (user_id uuid REFERENCES users, event text, channel text, enabled bool NOT NULL, updated_at timestamptz NOT NULL default now(), PRIMARY KEY (user_id, event, channel))`;
     - `push_subscriptions (id uuid PK default, user_id uuid NOT NULL REFERENCES users, endpoint text NOT NULL UNIQUE, p256dh text NOT NULL, auth text NOT NULL, created_at timestamptz NOT NULL default now())`.
@@ -894,3 +916,391 @@ func (s *Service) HandleSMS(ctx context.Context, payload json.RawMessage) error
 - [ ] **5. Deploy notes for the user:**
   - `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`: the user runs `go run ./cmd/vapidkeys` locally and pastes the result into Render. Optional; push is off without them.
   - `SMS_ENABLED`: optional.
+
+---
+
+## Tasks from the FR audit (16–23)
+
+These come from checking FR-01 to FR-33 against the built code on 2026-12-08. The "Execution order" table at the top says where each one runs.
+
+### Task 16: Wallet and beneficiary fields (FR-09, FR-12)
+
+**Files**
+- Create: `backend/db/migrations/NNNNN_destination_details.sql`. It adds:
+  - `wallets.category text NOT NULL DEFAULT 'other' CHECK (category IN ('savings','emergency','rent','bills','education','travel','investment','other'))`;
+  - `wallets.description text NOT NULL DEFAULT ''` (≤ 200);
+  - `beneficiaries.nickname text NOT NULL DEFAULT ''`, the "Beneficiary name" (≤ 60; the UI shows `nickname || account_name`);
+  - `beneficiaries.category text NOT NULL DEFAULT 'other' CHECK (category IN ('family','personal','rent','utilities','education','bills','other'))`;
+  - `beneficiaries.narration text NOT NULL DEFAULT ''` (≤ 100);
+  - `transfers.narration text NOT NULL DEFAULT ''`.
+- Modify:
+  - `destinations/domain` (category lists and validators), `destinations/app/wallets.go`, `beneficiaries.go`, the store, queries and handlers;
+  - the splitting adapter `InsertTransfer`, which copies the beneficiary narration;
+  - `payments/app/transfers.go`: `Payout.Narration` = `transfers.narration`, or "PaySplit salary split" when empty;
+  - `web/src/api/wallets.ts`, `beneficiaries.ts`, `pages/Wallets.tsx`, `Beneficiaries.tsx`, `pages/Splits.tsx` (preselect).
+
+**Interfaces (produces)**
+
+```go
+type WalletInput struct{ Name, Category, Target, Description string }
+func (s *Service) CreateWallet(ctx context.Context, userID uuid.UUID, in WalletInput) (WalletView, error) // category required, else field "category"
+func (s *Service) UpdateWallet(ctx context.Context, userID, id uuid.UUID, in WalletInput) (WalletView, error)
+// WalletView gains Category, Description.
+type BeneficiaryInput struct{ BankCode, AccountNumber, Nickname, Category, Narration string }
+func (s *Service) AddBeneficiary(ctx context.Context, userID uuid.UUID, in BeneficiaryInput) (BeneficiaryView, error)
+func (s *Service) UpdateBeneficiary(ctx context.Context, userID, id uuid.UUID, nickname, category, narration string) (BeneficiaryView, error)
+// Bank and account number can't be edited: delete and add again, which re-runs the account lookup (FR-12 "revalidated").
+// BeneficiaryView gains Nickname, Category, Narration, CreatedAt.
+```
+
+- **New route:** `PATCH /api/beneficiaries/{id}`.
+- **UI:**
+  - Both forms get a category select and the optional fields.
+  - Two submit buttons: **"Save wallet"** and **"Save and create split rule"**. The second navigates to `/splits?destination=wallet:<id>` (or `beneficiary:<id>`). `NewRule` preselects from that parameter, and when a rule already exists for it, shows "This wallet already has a rule. Edit it below."
+  - The beneficiary account number shows masked (`******7890`) with a "Show" toggle.
+
+**Steps**
+- [ ] **1. Write the failing tests:**
+  - `TestWalletCategoryRequired`;
+  - `TestBeneficiaryDetailsAndEdit`: nickname, category and narration saved; an unknown category → field error; the PATCH can't change the account number (the field isn't accepted);
+  - `TestTransferUsesNarration`: the fake payouts sees the narration;
+  - web: `save and create split rule preselects the wallet`, `beneficiary number is masked until Show`.
+- [ ] **2. Run.** Expected: FAIL.
+- [ ] **3. Implement.**
+- [ ] **4. Run.** Expected: PASS.
+- [ ] **5. Commit** `feat(destinations): wallet and beneficiary categories, description, nickname, narration; save and create rule`, with a build-log entry.
+
+### Task 17: Split rule fixes (FR-02, FR-08, FR-14 to FR-17, FR-19)
+
+**Files**
+- Create: `backend/db/migrations/NNNNN_rule_name.sql`. It adds `split_rules.name text NOT NULL DEFAULT ''`, then backfills `name` with the destination label for existing rows.
+- Modify: `splitting/app/rules.go`, the store, queries and handlers; `web/src/api/splits.ts`, `pages/Splits.tsx`.
+- Create: `web/src/pages/SplitRule.tsx` (route `/splits/rules/:id`).
+
+**Rules**
+- `RuleInput` gains `Name` (required, 1–60, trimmed).
+- **Priority is validated 1–10:** "Priority must be a whole number from 1 (first) to 10 (last)". Existing rules above 10 keep running, and editing one forces a value from 1 to 10.
+- `RuleView` gains `Name`, plus `DestinationCategory` (from Task 16).
+
+**Interfaces (produces)**
+
+```go
+type RuleRun struct {
+    ExecutionID     uuid.UUID
+    CreatedAt       time.Time
+    Trigger         string
+    Requested       string
+    Allocated       string // + Kobo twins
+    Outcome         string
+    Reason          string
+    AvailableBefore string // + Kobo
+    TransferStatus  string
+    EntryID         *uuid.UUID
+}
+func (s *Service) Rule(ctx context.Context, userID, id uuid.UUID) (RuleView, error)
+func (s *Service) RuleHistory(ctx context.Context, userID, id uuid.UUID) ([]RuleRun, error) // newest 20
+```
+
+- `AvailableBefore` is derived as the execution's `available_kobo` minus the allocations of earlier lines (by position). It needs no new column, and FR-19 shows it on skipped lines.
+- **Routes:** `GET /api/split-rules/{id}` and `GET /api/split-rules/{id}/history`.
+
+**UI**
+- **The rule list:**
+  - Filter tabs: All / Active / Paused / Draft.
+  - Each row shows name, destination, category, method and value, priority and status.
+  - An **Edit** form, inline (name, amount or percent, priority).
+  - Each row links to the rule page.
+- **Activate** opens a review panel: "Activate rule?" with name, destination, category, method, value and priority, and **Confirm activation** / Cancel. Nothing is sent until Confirm.
+- **The rule page** shows the full configuration and the rule's run history. Skipped lines say "Skipped: needed ₦x, ₦y was left".
+- **The Splits page:**
+  - "Next expected split: {date}, when your salary arrives". The date comes from the salary schedule.
+  - "Salary still awaited" when Task 20's `awaiting` is true.
+  - A banner when KYC isn't approved: "Finish identity verification to activate rules, run splits and move money" (FR-02), with a link to `/onboarding`.
+
+**Steps**
+- [ ] **1. Write the failing tests:**
+  - `TestRuleNameRequiredAndPriorityRange`: no name → field; priority 11 → field; 10 → OK.
+  - `TestRuleHistoryShowsAvailableBefore`: rules ₦60,000 (priority 1) and ₦50,000 (priority 2) on ₦100,000. The rule 2 history shows skipped, with `AvailableBeforeKobo == 4000000`.
+  - Web tests:
+    - `activate asks for confirmation first`: no POST until Confirm;
+    - `filter tabs show only paused rules`;
+    - `edit changes priority with a PATCH`;
+    - `unverified customer sees the verification banner`.
+- [ ] **2. Run.** Expected: FAIL.
+- [ ] **3. Implement.**
+- [ ] **4. Run.** Expected: PASS.
+- [ ] **5. Commit** `feat(splitting): rule names, priority 1-10, edit, activation review, status tabs, rule page with history`, with a build-log entry.
+
+### Task 18: Duplicate-safe withdraw and Run Now (FR-11, FR-18)
+
+**Files**
+- Create: `backend/db/migrations/NNNNN_request_ids.sql`. It adds `split_executions.request_id uuid` with `CREATE UNIQUE INDEX split_executions_request_key ON split_executions (user_id, request_id) WHERE request_id IS NOT NULL`.
+- Modify:
+  - destinations `Withdraw`, its handler, and the test;
+  - splitting `RunNow`, the store `InsertExecution`, its handler and tests;
+  - `web/src/pages/Wallets.tsx` (a confirm step) and `Splits.tsx` (sends the request ID).
+
+**Interfaces (produces)**
+
+```go
+func (s *Service) Withdraw(ctx context.Context, userID, id, requestID uuid.UUID, rawAmount string) (WalletView, error)
+// Ledger reference "withdraw:<requestID>". If that reference already exists for THIS wallet,
+// return the current WalletView with no second move. If it exists for another wallet or user → ErrNotFound.
+func (s *Service) RunNow(ctx context.Context, userID, requestID uuid.UUID) (ExecutionView, error)
+// Insert with request_id. On a conflict, return the existing execution's view (no second run).
+```
+
+- **HTTP:** both bodies require `requestId` (a UUID), otherwise 400 with field `requestId`.
+- **UI:**
+  - **Withdraw:** amount → **review step** "Move ₦x from {wallet} to your salary account. Fee: ₦0.00" with Confirm and Cancel. `crypto.randomUUID()` is made when the review opens and reused on a retry.
+  - **Run Now:** the request ID is made when the preview opens.
+
+**Steps**
+- [ ] **1. Write the failing tests:**
+  - `TestWithdrawSameRequestMovesOnce`: two calls with the same request ID → the wallet balance drops once and there is one entry. 5 parallel calls with the same ID → one move.
+  - `TestRunNowSameRequestRunsOnce`: two calls with the same ID → one execution, the same ID returned.
+  - Web: `withdraw shows a review with the fee before moving`.
+- [ ] **2. Run.** Expected: FAIL.
+- [ ] **3. Implement.**
+- [ ] **4. Run.** Expected: PASS.
+- [ ] **5. Commit** `feat: request IDs make withdraw and Run Now safe to retry; withdraw review step`, with a build-log entry. Remove the "no idempotency key" known limit from `M4-notes.md`.
+
+### Task 19: Wallet and beneficiary detail pages (FR-10, FR-13)
+
+**Files**
+- Modify:
+  - reporting: `app/destinations.go`, queries, handlers;
+  - destinations `GET /api/wallets/{id}` and `GET /api/beneficiaries/{id}`.
+- Create: `web/src/pages/WalletDetail.tsx` (`/wallets/:id`) and `web/src/pages/BeneficiaryDetail.tsx` (`/beneficiaries/:id`).
+
+**Interfaces (produces)**
+
+```go
+type WalletActivity struct {
+    AllocatedKobo int64
+    Allocated     string // total ever allocated in
+    MovedBackKobo int64
+    MovedBack     string // total withdrawn to salary
+}
+func (s *Service) WalletActivity(ctx context.Context, userID, walletID uuid.UUID) (WalletActivity, error) // ErrNotFound if not theirs
+type BeneficiaryActivity struct {
+    SentKobo    int64
+    Sent        string // successful transfers
+    PendingKobo int64
+    Pending     string
+}
+func (s *Service) BeneficiaryActivity(ctx context.Context, userID, beneficiaryID uuid.UUID) (BeneficiaryActivity, error)
+```
+
+- **Routes:** `GET /api/wallets/{id}/activity` and `GET /api/beneficiaries/{id}/activity`.
+
+**Pages**
+- **Wallet:**
+  - name, category, description;
+  - target and progress, only when a target is set;
+  - balance, total allocated, moved back;
+  - the linked rule, with "View or edit rule", or "Create split rule" → `/splits?destination=…`;
+  - the 10 most recent transactions (`useTransactions({walletId})`), with "See all" → `/transactions?walletId=…`;
+  - Move to salary;
+  - edit and archive.
+- **Beneficiary:**
+  - nickname or account name, category, bank, the account number masked with Show, narration, date added;
+  - the linked rule, or "Create split rule";
+  - recent transfers (`useTransactions({beneficiaryId})`), each linking to its detail and receipt;
+  - edit and delete.
+  - No wallet balance is shown.
+- The list pages link each item to its detail page.
+
+**Steps**
+- [ ] **1. Write the failing tests:**
+  - `TestWalletActivityTotals`: allocations of ₦30,000 then ₦10,000, a withdrawal of ₦5,000 → allocated 4000000, moved back 500000, which agrees with the ledger balance of 3500000.
+  - Another user's wallet → `ErrNotFound`.
+  - Web: `wallet page shows totals, target progress and linked rule`, `beneficiary page offers create rule when none exists`.
+- [ ] **2. Run.** Expected: FAIL.
+- [ ] **3. Implement.**
+- [ ] **4. Run.** Expected: PASS.
+- [ ] **5. Commit** `feat: wallet and beneficiary detail pages with totals, linked rule and activity`, with a build-log entry.
+
+### Task 20: Share, test pay-in labels, salary awaited (FR-07, FR-08, FR-21, FR-23, FR-32)
+
+**Files**
+- Create: `web/src/components/ShareButton.tsx`.
+- Modify:
+  - `payments/app/salary.go`: `SalaryView` gains `Awaiting bool`;
+  - the reporting transaction mapping;
+  - the reporting admin salary rows;
+  - `Dashboard.tsx`, `TransactionDetail.tsx`, admin pages.
+
+**Rules**
+- **Share button:**
+  - It uses `navigator.share` when available, otherwise it copies and says "Copied".
+  - **Account details** share as text: "Pay my salary into: {bank}, {account number}, {account name}".
+  - **Receipt:** fetch the PDF as a blob → `navigator.canShare({files})` ? share the file : download it.
+- **Test pay-ins:** a salary payment whose `provider_reference` starts with `SIM-` is a **test pay-in**.
+  - In the customer list and detail, the description is "Salary received (test pay-in)".
+  - Admin rows get `Test bool` and a "Test" badge.
+  - The admin stats `SalaryPaid` stays the total of confirmed receipts, plus a `TestSalaryPaidKobo` share shown under it.
+- **Salary awaited:** `Awaiting` = the expected date of the current cycle has passed (Lagos) **and** there is no salary payment since that date. Payments reads its own `salary_payments`.
+  - The dashboard shows "Salary expected {date} hasn't arrived yet" instead of any split success.
+
+**Steps**
+- [ ] **1. Write the failing tests:**
+  - `TestSalaryAwaiting` (payments, with a fixed clock): day 5, now the 7th with no payment since the 5th → true. After a payment on the 6th → false. Now the 3rd → false.
+  - `TestTestPayInLabelled` (reporting): a `SIM-` reference → "Salary received (test pay-in)". In admin, `Test` is true.
+  - Web: `share falls back to copy`, `dashboard says salary still awaited`.
+- [ ] **2. Run.** Expected: FAIL.
+- [ ] **3. Implement.**
+- [ ] **4. Run.** Expected: PASS.
+- [ ] **5. Commit** `feat: share account details and receipts, label test pay-ins, show salary still awaited`, with a build-log entry.
+
+### Task 21: Transfer attempts (FR-22, FR-28)
+
+**Files**
+- Create: `backend/db/migrations/NNNNN_transfer_attempts.sql`. It adds `transfers.attempts int NOT NULL DEFAULT 0`, `last_attempt_at timestamptz` and `last_error text NOT NULL DEFAULT ''`.
+- Modify:
+  - `payments/app/transfers.go` (`HandleSendTransfer`) and `ports.go` (`Tx.RecordAttempt`);
+  - the store and queries;
+  - the reporting transaction mapping and `TxDetail`.
+
+**Rules**
+- **Before** each provider call, `RecordAttempt(id, at)` runs `attempts = attempts + 1`, in its own committed transaction, so a crash still counts.
+- On an error, `last_error` gets a **safe summary**: "Provider timed out", "Provider error 5xx" or "Rejected: {Monnify message ≤ 120 chars}". Never raw bodies or keys.
+- `TxDetail` gains `Attempts int` and `LastAttemptAt *time.Time`.
+- A pending transfer with `attempts > 1` gets the status label "Processing (attempt n)", and the API adds `retrying: true`.
+
+**Steps**
+- [ ] **1. Write the failing tests:**
+  - `TestSendAttemptsRecorded`: timeout, then success → `attempts == 2` and `last_error == "Provider timed out"`; the reporting detail shows `Attempts == 2`.
+  - Web: `pending transfer with attempts shows Processing (attempt 2)`.
+- [ ] **2. Run.** Expected: FAIL.
+- [ ] **3. Implement.**
+- [ ] **4. Run.** Expected: PASS.
+- [ ] **5. Commit** `feat(payments): record every transfer attempt and its outcome; show retrying in history`, with a build-log entry.
+
+### Task 22: More notifications (FR-24): verification result, welcome, monthly summary
+
+**Files**
+- Modify:
+  - `kyc/app`: queue `notifications.notify` on the move to `approved`, `rejected` or `action_required`;
+  - `identity/app` email verification: queue a `welcome` email job;
+  - notifications: events, the monthly job, templates `welcome.html`, `verification_result.html`, `monthly_summary.html`;
+  - `cmd/server/main.go`: seed the monthly job at startup.
+
+**Rules**
+- **Verification result:**
+  - Event `verification_result`, key `verification_result:<user>:<status>:<kyc updated_at unix>`, **required**.
+  - Titles: "You're verified" / "We couldn't verify you" / "We need a bit more from you".
+  - No BVN or NIN in the body.
+- **Welcome:** sent once, after the email is verified, by identity as an email job. The `email_tokens` consumption makes it one-off. It's a service notice, outside preferences.
+- **Monthly summary:**
+  - Event `monthly_summary`, optional, key `monthly_summary:<user>:<YYYY-MM>`.
+  - It covers the previous Lagos month: salary received, allocated to wallets, sent to beneficiaries, skipped rules, and number of runs.
+
+**Monthly scheduling**
+
+```go
+const KindMonthlySummaries = "notifications.monthly_summaries"
+func (s *Service) HandleMonthlySummaries(ctx context.Context, payload json.RawMessage) error
+// For every customer with a split execution or salary payment in the previous month, enqueue notify (deduped by key).
+// Then enqueue itself for the 1st of next month at 08:00 Lagos.
+func EnsureMonthlyJob(ctx context.Context, db DBTX, now time.Time) error
+// At startup: INSERT a monthly_summaries job for the next 1st 08:00 Lagos only if no queued one exists
+// (one statement, INSERT … WHERE NOT EXISTS).
+```
+
+- The figures come through a `MonthlyFigures(ctx, user, from, to)` port, implemented in main by the reporting service.
+
+**Steps**
+- [ ] **1. Write the failing tests:**
+  - `TestKycApprovalNotifies`: approve → one notify job, event `verification_result`, required.
+  - `TestWelcomeAfterVerify`: verify → a `welcome` email job; verifying again is refused and there's no second welcome.
+  - `TestMonthlySummaryOncePerMonth`: run the handler twice for the same month → one notify per customer, and the next run is scheduled for the 1st at 08:00 Lagos.
+  - `TestEnsureMonthlyJobIdempotent`: called twice → one queued job.
+  - Render tests for the 3 new templates.
+- [ ] **2. Run.** Expected: FAIL.
+- [ ] **3. Implement.**
+- [ ] **4. Run.** Expected: PASS.
+- [ ] **5. Commit** `feat(notifications): verification result, welcome email, monthly split summary`, with a build-log entry.
+
+### Task 23: Account closure (FR-25)
+
+**Files**
+- Create: `backend/db/migrations/NNNNN_user_closed.sql`. It adds `users.closed_at timestamptz`.
+- Modify:
+  - identity: app (`CloseAccount`), login (refuses closed accounts), `Authenticate` (rejects sessions of closed users), handlers;
+  - `cmd/server/main.go` (the `ClosureCheck` port);
+  - reporting admin (a "Closed" status in the user list; not eligible);
+  - `web/src/pages/Settings.tsx`: the danger zone;
+  - template `account_closed.html`.
+
+**Interfaces (produces)**
+
+```go
+type ClosureCheck func(ctx context.Context, userID uuid.UUID) (blocker string, err error)
+// "" when closable. Otherwise "Move the money out of your wallets and salary account first"
+// or "Wait for your transfers in progress to finish".
+// Implemented by reporting: salary balance + wallet balances == 0 and no pending transfers.
+var ErrAccountClosed = errors.New("identity: account closed")
+func (s *Service) CloseAccount(ctx context.Context, actor domain.User, password string, meta RequestMeta) error
+// Customer only. Wrong password → ErrWrongPassword. A blocker → ValidationError{"account": blocker}.
+// Otherwise: closed_at = now, delete all sessions, audit "account_closed", email account_closed.
+// Records are kept (nothing deleted).
+```
+
+- **Route:** `POST /api/auth/me/close {password}`.
+- **Login of a closed account** → 403 `account_closed` "This account is closed. Contact support to reopen it."
+- **Money arriving after closure:** a salary still sent to the virtual account is **still recorded** (money must never be lost). Admins see it on the user, who shows as closed. Known limit: the Monnify reserved account isn't deactivated.
+- **UI:** Settings → "Close account" explains what happens (records kept, sign-in blocked, money must be moved out first), then asks for the password and confirmation.
+
+**Steps**
+- [ ] **1. Write the failing tests:**
+  - `TestCloseAccountBlockedByBalance`;
+  - `TestCloseAccountBlockedByPendingTransfer`;
+  - `TestCloseAccount`: zero balances → closed, sessions gone, login → `ErrAccountClosed`, the ledger rows still there, audit and email queued;
+  - web: `close account asks for password and explains`.
+- [ ] **2. Run.** Expected: FAIL.
+- [ ] **3. Implement.**
+- [ ] **4. Run.** Expected: PASS.
+- [ ] **5. Commit** `feat(identity): account closure that keeps records and requires empty balances`, with a build-log entry.
+
+---
+
+## FR coverage (audit 2026-12-08)
+
+✅ = built in M1–M4. Otherwise the task that closes the gap.
+
+| FR | Status |
+|---|---|
+| FR-01 Register and verify | ✅ (M1) |
+| FR-02 Dashboard and resume onboarding | ✅. The "explain locked actions" banner on Splits and Wallets is Task 17. |
+| FR-03 Country and phone | ✅ (M2) |
+| FR-04 Identity and liveness | ✅ Nigeria (BVN/NIN + liveness). **International: the config-driven country list is in place, but only Nigeria is enabled.** This was a deliberate scope cut in the main design and goes in the README. The provider OTP step doesn't apply: the Dojah lookup has none. |
+| FR-05 Verification status | ✅ (M2) |
+| FR-06 Eligibility on the backend | ✅ (M2–M4) |
+| FR-07 Salary account | ✅. Share is Task 20. |
+| FR-08 Expected salary date | ✅ date and clamping. Expected split date on Splits is Task 17; "salary still awaited" is Task 20. |
+| FR-09 Wallets | ✅ name and target. Category and description, and "Save and create split rule", are Task 16. |
+| FR-10 Wallet detail | Task 19 |
+| FR-11 Wallet → salary | ✅ move. Review step with fee, and duplicate-safe requests, are Task 18. |
+| FR-12 Beneficiaries | ✅ lookup. Name, category, narration, edit, "Save and create rule" and masking are Task 16. |
+| FR-13 Beneficiary detail | Task 19 |
+| FR-14 Create rule | ✅. Rule name and preselected destination are Tasks 16 and 17. |
+| FR-15 Allocation and priority | ✅ algorithm. **Priority 1–10** and editing priority in the UI are Task 17. |
+| FR-16 Review and activate | Task 17 (activation review) |
+| FR-17 Manage rules | Task 17 (status tabs, edit, rule page with history) |
+| FR-18 Auto and manual split | ✅ (M4). Duplicate-safe Run Now is Task 18. |
+| FR-19 Insufficient funds | ✅. "Available" shown on skipped lines is Task 17. |
+| FR-20 Split history | Task 5 |
+| FR-21 Dashboard | Tasks 3, 4, 20 |
+| FR-22 Transaction history | Tasks 1, 3, 4, 21 |
+| FR-23 Detail and receipts | Tasks 1, 2, 4, 20 |
+| FR-24 Notifications | Tasks 10, 11, 22 (plus 12–14 for in-app, push and SMS) |
+| FR-25 Profile and settings | Tasks 9, 23 |
+| FR-26 Access control | ✅, plus 404 and 403 tests in Tasks 3 and 6 |
+| FR-27 Ledger | ✅ (M3) |
+| FR-28 Duplicates and failures | ✅ (M4). Recorded attempts are Task 21. |
+| FR-29 Admin access | ✅ (M1). Logging admin views of a customer is Task 6. |
+| FR-30 Users | Task 6 |
+| FR-31 Salary and destinations | Task 6 (status filter, categories, masking) |
+| FR-32 Pay-ins | Tasks 7, 8, 20 (test labels) |
+| FR-33 Admin settings | Task 9 |

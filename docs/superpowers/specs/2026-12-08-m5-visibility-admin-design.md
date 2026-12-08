@@ -185,3 +185,36 @@ The history already exists. Add these to each run:
   - a required event is sent even when "disabled";
   - a preference change doesn't touch the ledger.
 - Push: a 410 response deletes the subscription.
+
+## Additions from the FR-01 to FR-33 audit (2026-12-08, approved by the user: "add all")
+
+The plan's Tasks 16–23 implement these. The plan's "FR coverage" table maps every FR to its task.
+
+**Destinations and rules**
+- Wallet and beneficiary **categories** (fixed lists from FR-09 and FR-12), wallet description, and beneficiary name and narration.
+- "Save and create split rule".
+- The beneficiary account number is **masked by default**.
+- Split rule **names**.
+- **Priority 1–10.**
+- Rule edit, an activation review, status tabs, and a rule page with its run history.
+- "Available" shown on skipped lines.
+
+**Money and history**
+- **Request IDs** make withdraw and Run Now safe to retry, and withdraw gets a review step with the fee.
+- **Wallet and beneficiary detail pages.**
+- **Share** for account details and receipts.
+- **Test pay-ins labelled** as tests.
+- **"Salary still awaited"**, and the expected split date.
+- **Transfer attempts recorded**, shown as "Processing (attempt n)".
+
+**Notifications**
+- Verification result (required), welcome email, and a **monthly** split summary.
+
+**Admin**
+- Admin views of a customer are written to the audit log.
+- The salary payments list can be filtered by status.
+
+**Accounts**
+- **Account closure** is possible only with zero balances and no transfers in progress. Records are kept, sign-in is blocked, and any money that arrives later is still recorded.
+
+**Still out of scope:** international KYC beyond Nigeria (decided in the main design; the README says so).
