@@ -777,3 +777,9 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - a status check settles, or reschedules with a longer wait;
   - simulated success and failure;
   - Monnify adapter tests against a fake server.
+
+### Task 6: wallet → salary (FR-11)
+- `destinations.Withdraw(user, wallet, amount)`: **locks the salary ledger account, then the wallet row** (the same order as a split, so the two can't deadlock). It checks `amount ≤ wallet balance` under both locks, then posts `wallet −x, salary +x`.
+- More than the balance → 400 on `amount` ("Your Rent wallet holds ₦3,000.00"). Another customer's wallet → 404.
+- **Race found and fixed:** archiving a wallet only locked the wallet row, but a split pays wallets under the *salary* lock. A split could pass the "active" check, the archive could commit at balance 0, and then the split would pay an archived wallet. **Archiving now takes the salary lock first**, so the two run one after the other.
+- **Tests:** a withdrawal moves the money; bad amounts and overdrafts → 400; another user → 404; **five ₦2,000 withdrawals at once from ₦5,000 → exactly two succeed.**

@@ -4,6 +4,8 @@ package destinations_test
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -207,5 +209,70 @@ func TestBeneficiaryValidation(t *testing.T) {
 	e.bank.Fail = paymentsapp.ErrProviderUnavailable
 	if _, err := e.svc.ResolveAccount(ctx, "044", "1234567890"); !errors.Is(err, app.ErrProviderUnavailable) {
 		t.Errorf("provider down: %v", err)
+	}
+}
+
+func (e *env) salary(t *testing.T, user uuid.UUID) int64 {
+	t.Helper()
+	acct, err := ledgerpg.FindAccount(context.Background(), e.pool, ledger.KindSalary, user)
+	if err != nil {
+		return 0
+	}
+	b, _ := ledgerpg.Balance(context.Background(), e.pool, acct)
+	return b
+}
+
+// FR-11: money in a wallet can go back to the salary account.
+func TestWithdrawToSalary(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	ctx := context.Background()
+	w, _ := e.svc.CreateWallet(ctx, u, "Rent", "")
+	e.fund(t, w.ID, 500000)
+	got, err := e.svc.Withdraw(ctx, u, w.ID, "2000")
+	if err != nil || got.BalanceKobo != 300000 || got.Balance != "3,000.00" {
+		t.Fatalf("wallet = %+v, %v", got, err)
+	}
+	if s := e.salary(t, u); s != 200000 {
+		t.Fatalf("salary = %d", s)
+	}
+}
+
+func TestWithdrawValidationAndOwnership(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	ctx := context.Background()
+	w, _ := e.svc.CreateWallet(ctx, u, "Rent", "")
+	e.fund(t, w.ID, 500000)
+	for _, amount := range []string{"0", "abc", "5000.01"} {
+		if _, err := e.svc.Withdraw(ctx, u, w.ID, amount); !field(err, "amount") {
+			t.Errorf("%q: err = %v", amount, err)
+		}
+	}
+	if _, err := e.svc.Withdraw(ctx, e.user(t), w.ID, "10"); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("other user: %v", err)
+	}
+}
+
+// Five withdrawals of ₦2,000 at once from ₦5,000: the locks let two
+// through and refuse the rest, so the wallet never goes below zero.
+func TestConcurrentWithdrawsCannotOverdraw(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	ctx := context.Background()
+	w, _ := e.svc.CreateWallet(ctx, u, "Rent", "")
+	e.fund(t, w.ID, 500000)
+	var wg sync.WaitGroup
+	var ok atomic.Int32
+	for range 5 {
+		wg.Go(func() {
+			if _, err := e.svc.Withdraw(ctx, u, w.ID, "2000"); err == nil {
+				ok.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if ok.Load() != 2 || e.salary(t, u) != 400000 {
+		t.Fatalf("succeeded = %d, salary = %d", ok.Load(), e.salary(t, u))
 	}
 }
