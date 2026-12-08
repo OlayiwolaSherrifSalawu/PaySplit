@@ -30,6 +30,7 @@ import (
 	notifyhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/http"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/logmail"
 	notifypg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/postgres"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/webpush"
 	notifyapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/fakebank"
 	paymentshttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/http"
@@ -176,15 +177,22 @@ func run(logger *slog.Logger) error {
 	logger.Info("mailer ready", "brevo", cfg.BrevoAPIKey != "")
 
 	// Notifications (FR-24): each event's notify job writes the in-app
-	// notice and queues the deliveries the customer allows. Push and SMS
-	// come later; until then only email goes out.
-	notifications := notifyapp.NewService(notifypg.NewStore(pool), notifyapp.Channels{}, time.Now)
+	// notice and queues the deliveries the customer allows: email always,
+	// web push when the VAPID keys are set. SMS comes later.
+	notifications := notifyapp.NewService(notifypg.NewStore(pool), notifyapp.Channels{Push: cfg.Push()}, time.Now)
+	if cfg.Push() {
+		notifications.Push = webpush.New(cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.AppBaseURL)
+	}
+	logger.Info("web push", "enabled", cfg.Push())
 	notifications.Monthly = monthlySource{reporting}
 	// The monthly summary books itself; this books the first run once.
 	if err := notifypg.EnsureMonthlyJob(ctx, pool, time.Now()); err != nil {
 		return err
 	}
 	notificationsHTTP := notifyhttp.NewHandler(notifications, logger)
+	if cfg.Push() {
+		notificationsHTTP.PushPublicKey = cfg.VAPIDPublicKey
+	}
 
 	// Background worker: notices, emails, salary accounts, automatic splits, and
 	// sending and reconciling transfers.
@@ -192,6 +200,7 @@ func run(logger *slog.Logger) error {
 	worker := &jobs.Worker{Pool: pool, Logger: logger, Handlers: map[string]jobs.Handler{
 		notifyapp.KindNotify:             notifications.HandleNotify,
 		notifyapp.KindMonthlySummaries:   notifications.HandleMonthlySummaries,
+		notifyapp.KindPushSend:           notifications.HandlePush,
 		notifyapp.KindEmailSend:          notifyapp.HandleEmailJob(mailer),
 		paymentsapp.KindProvisionAccount: payments.HandleProvisionJob,
 		splittingapp.KindAutoSplit:       splitting.HandleAutoSplit,

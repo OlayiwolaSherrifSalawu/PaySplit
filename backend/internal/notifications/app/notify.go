@@ -15,7 +15,7 @@ import (
 // channel the customer's preferences allow.
 const KindNotify = "notifications.notify"
 
-// Delivery job kinds. Push and SMS are handled from Tasks 13 and 14.
+// Delivery job kinds: push.go handles push; SMS comes in Task 14.
 const (
 	KindPushSend = "notifications.push"
 	KindSMSSend  = "notifications.sms"
@@ -78,6 +78,12 @@ type Store interface {
 	// Inbox is the newest 30 notices and the unread count.
 	Inbox(ctx context.Context, userID uuid.UUID) ([]NotificationView, int, error)
 	MarkAllRead(ctx context.Context, userID uuid.UUID, at time.Time) error
+
+	// Web push subscriptions (Task 13).
+	PushSubscriptions(ctx context.Context, userID uuid.UUID) ([]PushSubscription, error)
+	UpsertPushSubscription(ctx context.Context, userID uuid.UUID, sub PushSubscription) error
+	DeletePushSubscription(ctx context.Context, endpoint string) error
+	DeleteUserPushSubscription(ctx context.Context, userID uuid.UUID, endpoint string) error
 }
 
 type Tx interface {
@@ -96,6 +102,8 @@ type Service struct {
 	// Monthly is where the monthly summary's figures come from (reporting,
 	// wired in main). Nil: the monthly job does nothing.
 	Monthly MonthlySource
+	// Push sends web push messages; nil when push isn't configured.
+	Push PushSender
 }
 
 func NewService(store Store, ch Channels, now func() time.Time) *Service {

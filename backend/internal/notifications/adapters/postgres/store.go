@@ -104,3 +104,27 @@ func (s *Store) Inbox(ctx context.Context, userID uuid.UUID) ([]app.Notification
 func (s *Store) MarkAllRead(ctx context.Context, userID uuid.UUID, at time.Time) error {
 	return s.q.MarkAllRead(ctx, notificationsdb.MarkAllReadParams{UserID: userID, ReadAt: &at})
 }
+
+func (s *Store) PushSubscriptions(ctx context.Context, userID uuid.UUID) ([]app.PushSubscription, error) {
+	rows, err := s.q.PushSubscriptions(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]app.PushSubscription, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, app.PushSubscription{Endpoint: r.Endpoint, P256dh: r.P256dh, Auth: r.Auth})
+	}
+	return out, nil
+}
+
+func (s *Store) UpsertPushSubscription(ctx context.Context, userID uuid.UUID, sub app.PushSubscription) error {
+	return s.q.UpsertPushSubscription(ctx, notificationsdb.UpsertPushSubscriptionParams{UserID: userID, Endpoint: sub.Endpoint, P256dh: sub.P256dh, Auth: sub.Auth})
+}
+
+func (s *Store) DeletePushSubscription(ctx context.Context, endpoint string) error {
+	return s.q.DeletePushSubscription(ctx, endpoint)
+}
+
+func (s *Store) DeleteUserPushSubscription(ctx context.Context, userID uuid.UUID, endpoint string) error {
+	return s.q.DeleteUserPushSubscription(ctx, notificationsdb.DeleteUserPushSubscriptionParams{UserID: userID, Endpoint: endpoint})
+}

@@ -233,3 +233,19 @@ func TestLoadPayoutsSetting(t *testing.T) {
 		t.Fatalf("dev without Monnify must simulate: %+v, %v", dev, err)
 	}
 }
+
+// Web push needs both VAPID keys or neither; push is on only with both.
+func TestLoadVAPIDKeysTogether(t *testing.T) {
+	base := map[string]string{"DATABASE_URL": "x", "APP_ENV": "development"}
+	if cfg, err := Load(env(base)); err != nil || cfg.Push() {
+		t.Fatalf("no keys: push %v, %v", cfg.Push(), err)
+	}
+	base["VAPID_PUBLIC_KEY"] = "pub"
+	if _, err := Load(env(base)); err == nil || !strings.Contains(err.Error(), "VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY") || strings.Contains(err.Error(), "pub") {
+		t.Fatalf("one key: err = %v", err)
+	}
+	base["VAPID_PRIVATE_KEY"] = "priv"
+	if cfg, err := Load(env(base)); err != nil || !cfg.Push() || cfg.VAPIDPublicKey != "pub" || cfg.VAPIDPrivateKey != "priv" {
+		t.Fatalf("both keys: %v", err)
+	}
+}

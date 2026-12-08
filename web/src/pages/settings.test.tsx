@@ -143,4 +143,31 @@ describe('Settings', () => {
     expect(await within(section).findByText('Something went wrong. Please try again.')).toBeInTheDocument()
     expect(box).toBeChecked()
   })
+
+  it('push toggle hidden when push is disabled', async () => {
+    mockApi({
+      ...signedIn, ...kyc('in_progress'), ...unsetSalary,
+      'GET /api/notification-preferences': { status: 200, body: prefs() },
+      'GET /api/push/key': { status: 404, body: { error: 'push_disabled', message: "Browser notifications aren't available here." } },
+    })
+    renderAt('/settings')
+    const section = await screen.findByRole('region', { name: 'Notifications' })
+    await within(section).findByRole('checkbox', { name: 'Salary received by email' })
+    expect(within(section).queryByRole('switch', { name: 'Browser notifications' })).not.toBeInTheDocument()
+  })
+
+  it('push toggle shows when push is on and the browser supports it', async () => {
+    vi.stubGlobal('PushManager', function PushManager() {})
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => undefined } })
+    mockApi({
+      ...signedIn, ...kyc('in_progress'), ...unsetSalary,
+      'GET /api/notification-preferences': { status: 200, body: prefs() },
+      'GET /api/push/key': { status: 200, body: { publicKey: 'BPublic' } },
+    })
+    renderAt('/settings')
+    const section = await screen.findByRole('region', { name: 'Notifications' })
+    const toggle = await within(section).findByRole('switch', { name: 'Browser notifications' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    Reflect.deleteProperty(navigator, 'serviceWorker')
+  })
 })

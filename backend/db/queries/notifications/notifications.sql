@@ -25,3 +25,18 @@ SELECT count(*)::int FROM notifications WHERE user_id = $1 AND read_at IS NULL;
 
 -- name: MarkAllRead :exec
 UPDATE notifications SET read_at = $2 WHERE user_id = $1 AND read_at IS NULL;
+
+-- name: PushSubscriptions :many
+SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at;
+
+-- name: UpsertPushSubscription :exec
+-- An endpoint is one browser. Signing in there as someone else moves it.
+INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth;
+
+-- name: DeletePushSubscription :exec
+DELETE FROM push_subscriptions WHERE endpoint = $1;
+
+-- name: DeleteUserPushSubscription :exec
+DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2;

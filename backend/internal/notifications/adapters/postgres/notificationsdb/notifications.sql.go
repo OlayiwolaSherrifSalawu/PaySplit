@@ -12,6 +12,29 @@ import (
 	"github.com/google/uuid"
 )
 
+const deletePushSubscription = `-- name: DeletePushSubscription :exec
+DELETE FROM push_subscriptions WHERE endpoint = $1
+`
+
+func (q *Queries) DeletePushSubscription(ctx context.Context, endpoint string) error {
+	_, err := q.db.Exec(ctx, deletePushSubscription, endpoint)
+	return err
+}
+
+const deleteUserPushSubscription = `-- name: DeleteUserPushSubscription :exec
+DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2
+`
+
+type DeleteUserPushSubscriptionParams struct {
+	UserID   uuid.UUID
+	Endpoint string
+}
+
+func (q *Queries) DeleteUserPushSubscription(ctx context.Context, arg DeleteUserPushSubscriptionParams) error {
+	_, err := q.db.Exec(ctx, deleteUserPushSubscription, arg.UserID, arg.Endpoint)
+	return err
+}
+
 const inbox = `-- name: Inbox :many
 SELECT id, event, title, body, read_at, created_at FROM notifications
 WHERE user_id = $1
@@ -131,6 +154,36 @@ func (q *Queries) Preferences(ctx context.Context, userID uuid.UUID) ([]Preferen
 	return items, nil
 }
 
+const pushSubscriptions = `-- name: PushSubscriptions :many
+SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at
+`
+
+type PushSubscriptionsRow struct {
+	Endpoint string
+	P256dh   string
+	Auth     string
+}
+
+func (q *Queries) PushSubscriptions(ctx context.Context, userID uuid.UUID) ([]PushSubscriptionsRow, error) {
+	rows, err := q.db.Query(ctx, pushSubscriptions, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PushSubscriptionsRow
+	for rows.Next() {
+		var i PushSubscriptionsRow
+		if err := rows.Scan(&i.Endpoint, &i.P256dh, &i.Auth); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setPreference = `-- name: SetPreference :exec
 INSERT INTO notification_preferences (user_id, event, channel, enabled, updated_at)
 VALUES ($1, $2, $3, $4, $5)
@@ -165,4 +218,28 @@ func (q *Queries) UnreadCount(ctx context.Context, userID uuid.UUID) (int32, err
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const upsertPushSubscription = `-- name: UpsertPushSubscription :exec
+INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth
+`
+
+type UpsertPushSubscriptionParams struct {
+	UserID   uuid.UUID
+	Endpoint string
+	P256dh   string
+	Auth     string
+}
+
+// An endpoint is one browser. Signing in there as someone else moves it.
+func (q *Queries) UpsertPushSubscription(ctx context.Context, arg UpsertPushSubscriptionParams) error {
+	_, err := q.db.Exec(ctx, upsertPushSubscription,
+		arg.UserID,
+		arg.Endpoint,
+		arg.P256dh,
+		arg.Auth,
+	)
+	return err
 }

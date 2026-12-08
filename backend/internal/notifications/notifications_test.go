@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -386,5 +387,104 @@ func TestInboxAndMarkRead(t *testing.T) {
 	theirs, err := e.svc.Inbox(ctx, other)
 	if err != nil || theirs.Unread != 0 || len(theirs.Items) != 0 {
 		t.Fatalf("another customer sees %+v, %v", theirs, err)
+	}
+}
+
+// fakePush records sends; endpoints in gone answer 410.
+type fakePush struct {
+	gone map[string]bool
+	sent []string
+}
+
+func (f *fakePush) Send(_ context.Context, sub app.PushSubscription, payload []byte) (bool, error) {
+	f.sent = append(f.sent, sub.Endpoint+" "+string(payload))
+	return f.gone[sub.Endpoint], nil
+}
+
+const pushHost = "https://fcm.googleapis.com/fcm/send/"
+
+func TestPushGoneDeletesSubscription(t *testing.T) {
+	e := newEnv(t, app.Channels{Push: true})
+	ctx := context.Background()
+	user, _ := e.user(t)
+	a, b := pushHost+uuid.NewString(), pushHost+uuid.NewString()
+	for _, ep := range []string{a, b} {
+		if err := e.svc.Subscribe(ctx, user, app.PushSubscription{Endpoint: ep, P256dh: "BKey", Auth: "auth"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sender := &fakePush{gone: map[string]bool{a: true}}
+	e.svc.Push = sender
+	payload, _ := json.Marshal(app.PushJob{UserID: user, Title: "Salary received", Body: "₦1,000.00 arrived in your salary account.", URL: "/"})
+	if err := e.svc.HandlePush(ctx, payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.sent) != 2 || !strings.Contains(sender.sent[0], `"title":"Salary received"`) || !strings.Contains(sender.sent[0], `"url":"/"`) {
+		t.Fatalf("sent = %v", sender.sent)
+	}
+	if n := e.count(t, `SELECT count(*) FROM push_subscriptions WHERE endpoint = $1`, a); n != 0 {
+		t.Fatal("a gone subscription was kept")
+	}
+	if n := e.count(t, `SELECT count(*) FROM push_subscriptions WHERE endpoint = $1`, b); n != 1 {
+		t.Fatal("a live subscription was deleted")
+	}
+	if err := e.svc.Unsubscribe(ctx, user, b); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM push_subscriptions WHERE user_id = $1`, user); n != 0 {
+		t.Fatalf("subscriptions left = %d", n)
+	}
+}
+
+func TestSubscribeValidation(t *testing.T) {
+	e := newEnv(t, app.Channels{Push: true})
+	ctx := context.Background()
+	user, _ := e.user(t)
+	other, _ := e.user(t)
+	for _, ep := range []string{
+		"http://fcm.googleapis.com/fcm/send/x",    // not https
+		"https://10.0.0.5/push",                   // not a push service: we'd be made to call it
+		"https://evil.example/fcm.googleapis.com", // the host is what counts
+		pushHost + strings.Repeat("x", 2048),      // too long
+	} {
+		var ve app.ValidationError
+		if err := e.svc.Subscribe(ctx, user, app.PushSubscription{Endpoint: ep, P256dh: "BKey", Auth: "auth"}); !errors.As(err, &ve) {
+			t.Errorf("Subscribe(%.40s…) = %v, want ValidationError", ep, err)
+		}
+	}
+	var ve app.ValidationError
+	if err := e.svc.Subscribe(ctx, user, app.PushSubscription{Endpoint: pushHost + "k", P256dh: "", Auth: "auth"}); !errors.As(err, &ve) {
+		t.Errorf("missing key: %v", err)
+	}
+	// The same browser signing in as someone else moves to them.
+	ep := "https://updates.push.services.mozilla.com/wpush/v2/" + uuid.NewString()
+	for _, u := range []uuid.UUID{user, other} {
+		if err := e.svc.Subscribe(ctx, u, app.PushSubscription{Endpoint: ep, P256dh: "BKey", Auth: "auth"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := e.count(t, `SELECT count(*) FROM push_subscriptions WHERE endpoint = $1 AND user_id = $2`, ep, other); n != 1 {
+		t.Fatal("the subscription didn't move to the new user")
+	}
+}
+
+func TestPushRoutes(t *testing.T) {
+	pool := dbtest.Pool(t)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	off := notifyhttp.NewHandler(app.NewService(notifypg.NewStore(pool), app.Channels{}, time.Now), logger)
+	on := notifyhttp.NewHandler(app.NewService(notifypg.NewStore(pool), app.Channels{Push: true}, time.Now), logger)
+	on.PushPublicKey = "BPublicKey"
+	for _, c := range []struct {
+		h    *notifyhttp.Handler
+		code int
+		body string
+	}{{off, 404, "push_disabled"}, {on, 200, `"publicKey":"BPublicKey"`}} {
+		r := chi.NewRouter()
+		c.h.Mount(r)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest("GET", "/push/key", nil))
+		if rec.Code != c.code || !strings.Contains(rec.Body.String(), c.body) {
+			t.Errorf("key = %d %s", rec.Code, rec.Body)
+		}
 	}
 }

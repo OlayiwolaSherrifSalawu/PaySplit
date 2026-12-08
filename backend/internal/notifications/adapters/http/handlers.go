@@ -18,6 +18,9 @@ import (
 type Handler struct {
 	svc *app.Service
 	log *slog.Logger
+	// PushPublicKey is the VAPID public key browsers subscribe with; ""
+	// when push is off. It's public by design.
+	PushPublicKey string
 }
 
 func NewHandler(svc *app.Service, log *slog.Logger) *Handler {
@@ -25,12 +28,15 @@ func NewHandler(svc *app.Service, log *slog.Logger) *Handler {
 }
 
 func (h *Handler) Mount(api chi.Router) {
+	api.Get("/push/key", h.pushKey)
 	api.Group(func(r chi.Router) {
 		r.Use(identityhttp.RequireRole(identitydomain.RoleCustomer))
 		r.Get("/notification-preferences", h.preferences)
 		r.Put("/notification-preferences", h.setPreference)
 		r.Get("/notifications", h.inbox)
 		r.Post("/notifications/read", h.markRead)
+		r.Post("/push/subscriptions", h.subscribe)
+		r.Delete("/push/subscriptions", h.unsubscribe)
 	})
 }
 
@@ -80,6 +86,54 @@ func (h *Handler) inbox(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) markRead(w http.ResponseWriter, r *http.Request) {
 	p, _ := identityhttp.PrincipalFrom(r.Context())
 	if err := h.svc.MarkAllRead(r.Context(), p.User.ID); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) pushKey(w http.ResponseWriter, r *http.Request) {
+	if h.PushPublicKey == "" {
+		httpserver.WriteError(w, http.StatusNotFound, "push_disabled", "Browser notifications aren't available here.", nil)
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusOK, map[string]string{"publicKey": h.PushPublicKey})
+}
+
+// subscribe takes the browser's PushSubscription.toJSON() as is.
+func (h *Handler) subscribe(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Endpoint string `json:"endpoint"`
+		Keys     struct {
+			P256dh string `json:"p256dh"`
+			Auth   string `json:"auth"`
+		} `json:"keys"`
+	}
+	if !httpserver.DecodeJSON(w, r, &in) {
+		return
+	}
+	p, _ := identityhttp.PrincipalFrom(r.Context())
+	err := h.svc.Subscribe(r.Context(), p.User.ID, app.PushSubscription{Endpoint: in.Endpoint, P256dh: in.Keys.P256dh, Auth: in.Keys.Auth})
+	var ve app.ValidationError
+	switch {
+	case errors.As(err, &ve):
+		httpserver.WriteError(w, http.StatusBadRequest, "validation_failed", "This browser can't receive notifications from PaySplit.", ve.Fields)
+	case err != nil:
+		h.fail(w, r, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (h *Handler) unsubscribe(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Endpoint string `json:"endpoint"`
+	}
+	if !httpserver.DecodeJSON(w, r, &in) {
+		return
+	}
+	p, _ := identityhttp.PrincipalFrom(r.Context())
+	if err := h.svc.Unsubscribe(r.Context(), p.User.ID, in.Endpoint); err != nil {
 		h.fail(w, r, err)
 		return
 	}

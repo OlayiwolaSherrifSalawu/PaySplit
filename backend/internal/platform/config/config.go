@@ -41,6 +41,11 @@ type Config struct {
 	// an OTP for every transfer. Nothing leaves Monnify.
 	PayoutsSimulated bool
 
+	// Web push (FR-24): the VAPID key pair from `go run ./cmd/vapidkeys`.
+	// Both or neither; push is on only with both. The private key is secret.
+	VAPIDPublicKey  string
+	VAPIDPrivateKey string
+
 	// TrustedProxyHops is how many proxies in front of the app append to
 	// X-Forwarded-For (0 = trust none). Measured on Render, not guessed.
 	TrustedProxyHops int
@@ -70,6 +75,9 @@ func Load(getenv func(string) string) (Config, error) {
 		MonnifyContractCode:  strings.TrimSpace(getenv("MONNIFY_CONTRACT_CODE")),
 		MonnifyBaseURL:       strings.TrimRight(withDefault(getenv("MONNIFY_BASE_URL"), "https://sandbox.monnify.com"), "/"),
 		MonnifyWalletAccount: strings.TrimSpace(getenv("MONNIFY_WALLET_ACCOUNT")),
+
+		VAPIDPublicKey:  strings.TrimSpace(getenv("VAPID_PUBLIC_KEY")),
+		VAPIDPrivateKey: strings.TrimSpace(getenv("VAPID_PRIVATE_KEY")),
 	}
 
 	var problems []string
@@ -84,6 +92,10 @@ func Load(getenv func(string) string) (Config, error) {
 			problems = append(problems, "TRUSTED_PROXY_HOPS must be a whole number from 0 to 10")
 		}
 		cfg.TrustedProxyHops = n
+	}
+
+	if (cfg.VAPIDPublicKey == "") != (cfg.VAPIDPrivateKey == "") {
+		problems = append(problems, "set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, or neither")
 	}
 
 	var missing []string
@@ -163,3 +175,6 @@ func (c Config) RealPayouts() bool {
 func (c Config) Monnify() bool {
 	return c.MonnifyAPIKey != "" && c.MonnifySecretKey != "" && c.MonnifyContractCode != ""
 }
+
+// Push reports whether web push is configured (both VAPID keys).
+func (c Config) Push() bool { return c.VAPIDPublicKey != "" && c.VAPIDPrivateKey != "" }

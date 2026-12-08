@@ -1265,3 +1265,20 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - **Escape** closes the panel and puts focus back on the bell, so keyboard users aren't stranded;
   - an empty inbox says what will appear there.
 - **Tests:** `TestInboxAndMarkRead` (2 unread → 0 after reading, items kept, another customer sees nothing), the routes inside `TestPreferenceRoutes`, and web `bell shows unread count and marks read when opened` (count, panel, read call, count drops, Escape returns focus). All failed first.
+
+### M5 Task 13: web push with our own VAPID keys (FR-24)
+- **No third-party account.** Web push works with a key pair we generate (VAPID). The browser's own push service (Google's for Chrome, Mozilla's for Firefox, Apple's for Safari) delivers the message, encrypted so it can't read it.
+  - `go run ./cmd/vapidkeys` prints a pair. **You run it yourself** and put the two values in `.env` and in Render (`render.yaml` has `sync: false` for both).
+  - Config: both keys or neither, otherwise startup fails (`TestLoadVAPIDKeysTogether`). Push is on only with both; without them `/api/push/key` answers 404 `push_disabled` and the UI shows no switch.
+- **Flow:**
+  1. Settings → "Browser notifications on this device" (a `role="switch"`).
+  2. It asks permission, registers `/sw.js`, and calls `pushManager.subscribe({userVisibleOnly: true, applicationServerKey})`.
+  3. It POSTs the subscription (endpoint + keys) to `/api/push/subscriptions`. Turning it off DELETEs it and unsubscribes.
+  4. A notify job queues `notifications.push`; `HandlePush` encrypts and sends to each of the customer's browsers.
+- **Dead browsers:** a 404/410 from the push service means the browser unsubscribed, so we delete that subscription. Any other failure is returned so the job retries (best effort: a retry may repeat a browser that already got it).
+- **Security: SSRF.** The endpoint is a URL a client hands us and our server then POSTs to. So we only accept `https://` on the known push services' hosts (fcm.googleapis.com, push.services.mozilla.com, notify.windows.com, push.apple.com, and their subdomains), with no IPs, no ports, no userinfo and at most 2048 characters. The sender never follows redirects and has a 10 s timeout.
+- **Other details:**
+  - The same browser signing in as someone else moves the subscription to them (upsert by endpoint), so a shared laptop doesn't get the previous user's notices.
+  - The VAPID "subscriber" is the app's URL, not a personal email.
+  - `sw.js` only shows notices and opens a path inside the app (it ignores anything that isn't `/…`). No caching, no offline mode. The CSP needed no change: `default-src 'self'` covers the worker.
+- **Tests:** `TestPushGoneDeletesSubscription`, `TestSubscribeValidation` (http, IP host, look-alike host, too long, missing keys, moving to a new user), `TestPushRoutes`, `TestLoadVAPIDKeysTogether`, web `push toggle hidden when push is disabled` and `push toggle shows when push is on and the browser supports it`. Live: no keys → 404 `push_disabled`, `/sw.js` served as JavaScript.

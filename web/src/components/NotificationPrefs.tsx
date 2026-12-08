@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { errorText } from '../api/client'
 import { channelLabel, requiredReason, setPreference, useNotificationPrefs, type Preferences } from '../api/notifications'
 import { card } from './AppShell'
+import { PushToggle } from './PushToggle'
 import { Alert } from './ui'
 
 // NotificationPrefs (FR-24): one row per notice, one switch per channel.
@@ -31,6 +32,7 @@ export function NotificationPrefs() {
     <section aria-labelledby="notifications" className={card}>
       <h2 id="notifications" className="text-lg font-semibold text-slate-900">Notifications</h2>
       <p className="mt-1 text-sm text-slate-600">You always see every notice in PaySplit. Choose where else they reach you.</p>
+      <PushToggle />
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
       {data && (
         <table className="mt-4 w-full text-sm">
