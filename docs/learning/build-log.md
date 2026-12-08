@@ -683,6 +683,10 @@ A standards audit (OWASP ASVS L2, API Top 10, NIST 800-63B, NDPA) found the M1 l
 - Add `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY` and `MONNIFY_CONTRACT_CODE` (sandbox) in Render. **Production refuses to start without them.**
 - Demo: register a **new** customer → verify → selfie → the salary account appears (a few seconds) → admin pays in → balance, payment list and email.
 
+### M3 deployed and demoed live (2026-12-08)
+- PR #5 merged to `main`; Render deployed it (Monnify keys added by the user first).
+- **Live demo (user):** new customer → KYC → salary account appeared → admin simulated pay-in → balance, payment and email. Wallets and beneficiaries worked.
+
 ### Next
 - M4: split rules, the split engine, payouts.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
