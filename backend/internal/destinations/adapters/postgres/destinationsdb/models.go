@@ -204,6 +204,9 @@ type Transfer struct {
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	Narration         string
+	Attempts          int32
+	LastAttemptAt     *time.Time
+	LastError         string
 }
 
 type User struct {

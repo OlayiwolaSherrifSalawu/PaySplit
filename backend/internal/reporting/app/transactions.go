@@ -42,6 +42,10 @@ type TxView struct {
 	Amount      string    `json:"amount"`
 	Status      string    `json:"status"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// Attempts is how many times a transfer has been sent. A pending
+	// transfer sent more than once is retrying (FR-22).
+	Attempts int  `json:"attempts"`
+	Retrying bool `json:"retrying"`
 }
 
 type TxPage struct {
@@ -60,6 +64,7 @@ type TxDetail struct {
 	RuleID            *uuid.UUID `json:"ruleId"`
 	Trigger           string     `json:"trigger"` // "auto" | "manual" | ""
 	ReceiptAvailable  bool       `json:"receiptAvailable"`
+	LastAttemptAt     *time.Time `json:"lastAttemptAt"`
 }
 
 // Transactions is one page of the customer's history, newest first.
@@ -114,7 +119,7 @@ func (s *Service) Transaction(ctx context.Context, userID, id uuid.UUID) (TxDeta
 		return TxDetail{}, err
 	}
 	d := TxDetail{TxView: view(r), FailureReason: r.FailureReason, Fee: money.FormatNaira(0),
-		ExecutionID: r.ExecutionID, RuleID: r.RuleID, Trigger: r.Trigger}
+		ExecutionID: r.ExecutionID, RuleID: r.RuleID, Trigger: r.Trigger, LastAttemptAt: r.LastAttemptAt}
 	d.ProviderReference = r.TransferProvider
 	if r.Kind == entryKinds[TypeSalary] {
 		d.ProviderReference = r.SalaryProvider
@@ -130,6 +135,10 @@ func (s *Service) Transaction(ctx context.Context, userID, id uuid.UUID) (TxDeta
 func view(r TxRecord) TxView {
 	v := TxView{ID: r.EntryID, Reference: r.EntryReference, Description: r.Description, AmountKobo: r.AmountKobo,
 		Amount: money.FormatNaira(r.AmountKobo), Status: r.Status, CreatedAt: r.CreatedAt}
+	if r.Kind == entryKinds[TypeTransfer] {
+		v.Attempts = r.Attempts
+		v.Retrying = r.Status == StatusPending && r.Attempts > 1
+	}
 	switch r.Kind {
 	case "salary_in":
 		v.Type, v.Source, v.Destination, v.Direction = TypeSalary, "Employer payment", salaryLabel, "in"

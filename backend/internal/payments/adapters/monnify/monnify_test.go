@@ -336,3 +336,25 @@ func TestParseTransferEvent(t *testing.T) {
 		t.Fatalf("round trip = %+v, %v", back, err)
 	}
 }
+
+// A failed send is stored as a safe summary, so the adapter says what kind
+// of failure it was: an HTTP status, or a timeout.
+func TestProviderFailuresAreTyped(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) }))
+	t.Cleanup(srv.Close)
+	c := monnify.New(srv.URL, "key", "secret", "contract")
+	_, err := c.Banks(context.Background())
+	if got := app.AttemptSummary(err); got != "Provider error 503" || !errors.Is(err, app.ErrProviderUnavailable) {
+		t.Fatalf("503: %v → %q", err, got)
+	}
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	t.Cleanup(slow.Close)
+	c = monnify.New(slow.URL, "key", "secret", "contract")
+	c.HTTP.Timeout = 50 * time.Millisecond
+	_, err = c.Banks(context.Background())
+	if got := app.AttemptSummary(err); got != "Provider timed out" || !errors.Is(err, app.ErrProviderUnavailable) {
+		t.Fatalf("timeout: %v → %q", err, got)
+	}
+}

@@ -159,3 +159,11 @@ func (t *tx) LedgerAccountID(ctx context.Context, kind string, userID uuid.UUID)
 func (t *tx) EnqueueAt(ctx context.Context, kind string, payload any, runAt time.Time) error {
 	return jobs.EnqueueAt(ctx, t.db, kind, payload, runAt)
 }
+
+func (s *Store) RecordAttempt(ctx context.Context, id uuid.UUID, at time.Time) error {
+	return s.q.RecordAttempt(ctx, paymentsdb.RecordAttemptParams{ID: id, LastAttemptAt: &at})
+}
+
+func (s *Store) RecordAttemptError(ctx context.Context, id uuid.UUID, summary string) error {
+	return s.q.RecordAttemptError(ctx, paymentsdb.RecordAttemptErrorParams{ID: id, LastError: summary})
+}

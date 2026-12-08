@@ -25,6 +25,11 @@ type Store interface {
 	RecentSalaryPayments(ctx context.Context, userID uuid.UUID, limit int) ([]SalaryPayment, error)
 	SalaryBalance(ctx context.Context, userID uuid.UUID) (int64, error) // 0 when no account yet
 	Transfer(ctx context.Context, id uuid.UUID) (Transfer, error)       // ErrNotFound
+	// RecordAttempt counts a send attempt; it commits on its own, before
+	// the provider is called, so a crash mid-call still counts.
+	RecordAttempt(ctx context.Context, id uuid.UUID, at time.Time) error
+	// RecordAttemptError keeps a safe summary of why the last attempt failed.
+	RecordAttemptError(ctx context.Context, id uuid.UUID, summary string) error
 
 	// InTx runs fn in one database transaction: commit if it returns nil.
 	InTx(ctx context.Context, fn func(Tx) error) error

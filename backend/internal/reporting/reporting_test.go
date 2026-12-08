@@ -573,3 +573,22 @@ func TestDashboardFigures(t *testing.T) {
 		t.Fatalf("new customer = %+v, %v", empty, err)
 	}
 }
+
+// A transfer sent more than once shows its attempts, and that it's retrying.
+func TestTransferAttemptsInDetail(t *testing.T) {
+	e := newEnv(t)
+	s := e.scenario(t) // one send, still pending
+	ctx := context.Background()
+	payload, _ := json.Marshal(map[string]string{"transferId": s.transfer.String()})
+	if err := e.pay.HandleSendTransfer(ctx, payload); err != nil {
+		t.Fatal(err)
+	}
+	tr := byType(e.list(t, s.user, app.TxFilter{}), app.TypeTransfer)[0]
+	if tr.Attempts != 2 || !tr.Retrying {
+		t.Fatalf("list row = %+v", tr)
+	}
+	d, err := e.svc.Transaction(ctx, s.user, tr.ID)
+	if err != nil || d.Attempts != 2 || d.LastAttemptAt == nil || !d.Retrying {
+		t.Fatalf("detail = %+v, %v", d, err)
+	}
+}

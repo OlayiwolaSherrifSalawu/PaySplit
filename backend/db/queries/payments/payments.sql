@@ -42,3 +42,11 @@ UPDATE transfers SET status = $2, failure_reason = $3,
        provider_reference = CASE WHEN sqlc.arg(provider_reference)::text = '' THEN provider_reference ELSE sqlc.arg(provider_reference)::text END,
        updated_at = now()
 WHERE id = $1;
+
+-- name: RecordAttempt :exec
+-- Counted before the provider is called, in its own transaction, so an
+-- attempt that crashes mid-call still counts.
+UPDATE transfers SET attempts = attempts + 1, last_attempt_at = $2, updated_at = now() WHERE id = $1;
+
+-- name: RecordAttemptError :exec
+UPDATE transfers SET last_error = $2, updated_at = now() WHERE id = $1;

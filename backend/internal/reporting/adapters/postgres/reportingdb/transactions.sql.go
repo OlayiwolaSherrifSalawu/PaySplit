@@ -13,7 +13,7 @@ import (
 )
 
 const transactions = `-- name: Transactions :many
-SELECT x.id, x.entry_reference, x.kind, x.created_at, x.amount_kobo, x.wallet_id, x.wallet_name, x.line_label, x.execution_id, x.rule_id, x.run_trigger, x.beneficiary_id, x.transfer_id, x.transfer_reference, x.account_name, x.bank_name, x.account_number, x.transfer_status, x.failure_reason, x.transfer_provider_reference, x.salary_provider_reference, x.status, x.description FROM (
+SELECT x.id, x.entry_reference, x.kind, x.created_at, x.amount_kobo, x.wallet_id, x.wallet_name, x.line_label, x.execution_id, x.rule_id, x.run_trigger, x.beneficiary_id, x.transfer_id, x.transfer_reference, x.account_name, x.bank_name, x.account_number, x.transfer_status, x.failure_reason, x.transfer_provider_reference, x.salary_provider_reference, x.attempts, x.last_attempt_at, x.status, x.description FROM (
     SELECT je.id, je.reference AS entry_reference, je.kind, je.created_at,
            m.amount_kobo, w.id AS wallet_id,
            COALESCE(w.name, '')::text AS wallet_name,
@@ -30,6 +30,8 @@ SELECT x.id, x.entry_reference, x.kind, x.created_at, x.amount_kobo, x.wallet_id
            COALESCE(t.failure_reason, '')::text AS failure_reason,
            COALESCE(t.provider_reference, '')::text AS transfer_provider_reference,
            COALESCE(sp.provider_reference, '')::text AS salary_provider_reference,
+           COALESCE(t.attempts, 0)::int AS attempts,
+           t.last_attempt_at,
            (CASE
                WHEN je.kind <> 'transfer_out' THEN 'successful'
                WHEN t.status = 'success' THEN 'successful'
@@ -118,6 +120,8 @@ type TransactionsRow struct {
 	FailureReason             string
 	TransferProviderReference string
 	SalaryProviderReference   string
+	Attempts                  int32
+	LastAttemptAt             *time.Time
 	Status                    string
 	Description               string
 }
@@ -172,6 +176,8 @@ func (q *Queries) Transactions(ctx context.Context, arg TransactionsParams) ([]T
 			&i.FailureReason,
 			&i.TransferProviderReference,
 			&i.SalaryProviderReference,
+			&i.Attempts,
+			&i.LastAttemptAt,
 			&i.Status,
 			&i.Description,
 		); err != nil {

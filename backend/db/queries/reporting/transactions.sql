@@ -22,6 +22,8 @@ SELECT x.* FROM (
            COALESCE(t.failure_reason, '')::text AS failure_reason,
            COALESCE(t.provider_reference, '')::text AS transfer_provider_reference,
            COALESCE(sp.provider_reference, '')::text AS salary_provider_reference,
+           COALESCE(t.attempts, 0)::int AS attempts,
+           t.last_attempt_at,
            (CASE
                WHEN je.kind <> 'transfer_out' THEN 'successful'
                WHEN t.status = 'success' THEN 'successful'

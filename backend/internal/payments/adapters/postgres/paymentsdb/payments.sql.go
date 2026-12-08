@@ -262,6 +262,36 @@ func (q *Queries) RecentSalaryPayments(ctx context.Context, arg RecentSalaryPaym
 	return items, nil
 }
 
+const recordAttempt = `-- name: RecordAttempt :exec
+UPDATE transfers SET attempts = attempts + 1, last_attempt_at = $2, updated_at = now() WHERE id = $1
+`
+
+type RecordAttemptParams struct {
+	ID            uuid.UUID
+	LastAttemptAt *time.Time
+}
+
+// Counted before the provider is called, in its own transaction, so an
+// attempt that crashes mid-call still counts.
+func (q *Queries) RecordAttempt(ctx context.Context, arg RecordAttemptParams) error {
+	_, err := q.db.Exec(ctx, recordAttempt, arg.ID, arg.LastAttemptAt)
+	return err
+}
+
+const recordAttemptError = `-- name: RecordAttemptError :exec
+UPDATE transfers SET last_error = $2, updated_at = now() WHERE id = $1
+`
+
+type RecordAttemptErrorParams struct {
+	ID        uuid.UUID
+	LastError string
+}
+
+func (q *Queries) RecordAttemptError(ctx context.Context, arg RecordAttemptErrorParams) error {
+	_, err := q.db.Exec(ctx, recordAttemptError, arg.ID, arg.LastError)
+	return err
+}
+
 const setTransferStatus = `-- name: SetTransferStatus :exec
 UPDATE transfers SET status = $2, failure_reason = $3,
        provider_reference = CASE WHEN $4::text = '' THEN provider_reference ELSE $4::text END,

@@ -79,6 +79,8 @@ type TxRecord struct {
 	FailureReason    string
 	TransferProvider string // the provider's reference for a transfer
 	SalaryProvider   string // the provider's reference for a salary payment
+	Attempts         int    // send attempts, for a transfer
+	LastAttemptAt    *time.Time
 }
 
 // Cursor is the last row of a page: the next page starts after it.

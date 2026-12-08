@@ -46,7 +46,7 @@ func (p *Payouts) Disburse(_ context.Context, po app.Payout) (app.PayoutResult, 
 	p.status[po.Reference] = s
 	if p.FailAfterAccept > 0 {
 		p.FailAfterAccept--
-		return app.PayoutResult{}, app.ErrProviderUnavailable
+		return app.PayoutResult{}, app.ErrProviderTimeout
 	}
 	return app.PayoutResult{Status: s, ProviderReference: "FAKE-" + po.Reference}, nil
 }

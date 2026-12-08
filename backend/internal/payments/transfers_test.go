@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -283,5 +284,45 @@ func TestTransferUsesNarration(t *testing.T) {
 	}
 	if got := e.payouts.Last().Narration; got != "PaySplit salary split" {
 		t.Fatalf("default narration = %q", got)
+	}
+}
+
+// FR-28: every send attempt is counted before the provider is called, so a
+// crash mid-call still counts, and a failure leaves a safe summary.
+func TestSendAttemptsRecorded(t *testing.T) {
+	e := newTransferEnv(t)
+	e.payouts.Outcome = app.PayoutSuccess
+	e.payouts.FailAfterAccept = 1 // the provider takes the payout, then we time out
+	_, id, _ := e.transfer(t, 100000, 40000)
+	ctx := context.Background()
+	if err := e.svc.HandleSendTransfer(ctx, sendPayload(id)); !errors.Is(err, app.ErrProviderUnavailable) {
+		t.Fatalf("first send: %v", err)
+	}
+	if err := e.svc.HandleSendTransfer(ctx, sendPayload(id)); err != nil {
+		t.Fatal(err)
+	}
+	var attempts int
+	var lastErr string
+	var at *time.Time
+	if err := e.pool.QueryRow(ctx, `SELECT attempts, last_error, last_attempt_at FROM transfers WHERE id = $1`, id).Scan(&attempts, &lastErr, &at); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 2 || lastErr != "Provider timed out" || at == nil || e.status(t, id) != "success" {
+		t.Fatalf("attempts = %d, last error = %q, at = %v, status = %s", attempts, lastErr, at, e.status(t, id))
+	}
+}
+
+func TestAttemptErrorSummaries(t *testing.T) {
+	long := strings.Repeat("x", 200)
+	for err, want := range map[error]string{
+		app.ErrProviderTimeout:                   "Provider timed out",
+		app.ProviderStatusError{Code: 503}:       "Provider error 503",
+		app.PayoutRejected{Reason: "Bad acct"}:   "Rejected: Bad acct",
+		app.PayoutRejected{Reason: long}:         "Rejected: " + long[:120],
+		errors.New("dial tcp: secret=sk_live_x"): "Provider unavailable",
+	} {
+		if got := app.AttemptSummary(err); got != want {
+			t.Errorf("%v → %q; want %q", err, got, want)
+		}
 	}
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -10,6 +11,10 @@ var (
 	// ErrProviderUnavailable: the provider failed or answered unexpectedly.
 	// Our problem, not the customer's: retry later.
 	ErrProviderUnavailable = errors.New("payments: provider unavailable")
+	// ErrProviderTimeout: we stopped waiting for the provider. It may have
+	// acted, so the outcome is checked before anything is retried. It is
+	// also an ErrProviderUnavailable.
+	ErrProviderTimeout = fmt.Errorf("%w: timed out", ErrProviderUnavailable)
 	// ErrAccountNotFound: the bank says this account number doesn't exist.
 	ErrAccountNotFound = errors.New("payments: bank account not found")
 
@@ -63,3 +68,13 @@ type WebhookCodec interface {
 	ParseTransfer(body []byte) (TransferEvent, error)
 	BuildTransfer(ev TransferEvent) (body []byte, signature string, err error)
 }
+
+// ProviderStatusError: the provider answered with an HTTP error status. It
+// is an ErrProviderUnavailable.
+type ProviderStatusError struct{ Code int }
+
+func (e ProviderStatusError) Error() string {
+	return fmt.Sprintf("payments: provider answered %d", e.Code)
+}
+
+func (e ProviderStatusError) Unwrap() error { return ErrProviderUnavailable }

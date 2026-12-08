@@ -72,7 +72,7 @@ func (c *Client) Disburse(ctx context.Context, p app.Payout) (app.PayoutResult, 
 	if (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && !env.RequestSuccessful {
 		return app.PayoutResult{}, app.PayoutRejected{Reason: env.ResponseMessage}
 	}
-	return app.PayoutResult{}, unavailable("disburse status %d", status)
+	return app.PayoutResult{}, statusError(status)
 }
 
 // PayoutStatus reads a payout by our reference (reconciliation).
@@ -89,5 +89,5 @@ func (c *Client) PayoutStatus(ctx context.Context, reference string) (app.Payout
 	if status == http.StatusNotFound || (status == http.StatusBadRequest && !env.RequestSuccessful) {
 		return app.PayoutResult{}, app.ErrPayoutNotFound
 	}
-	return app.PayoutResult{}, unavailable("payout status %d", status)
+	return app.PayoutResult{}, statusError(status)
 }

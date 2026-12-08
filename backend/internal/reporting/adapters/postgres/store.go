@@ -71,7 +71,8 @@ func record(r reportingdb.TransactionsRow) app.TxRecord {
 		WalletName: r.WalletName, LineLabel: r.LineLabel, ExecutionID: r.ExecutionID, RuleID: r.RuleID,
 		Trigger: r.RunTrigger, TransferID: r.TransferID, TransferRef: r.TransferReference, AccountName: r.AccountName,
 		BankName: r.BankName, AccountNumber: r.AccountNumber, FailureReason: r.FailureReason,
-		TransferProvider: r.TransferProviderReference, SalaryProvider: r.SalaryProviderReference}
+		TransferProvider: r.TransferProviderReference, SalaryProvider: r.SalaryProviderReference,
+		Attempts: int(r.Attempts), LastAttemptAt: r.LastAttemptAt}
 }
 
 func (s *Store) StatementData(ctx context.Context, userID uuid.UUID, from, to time.Time) (int64, []app.StatementLine, error) {

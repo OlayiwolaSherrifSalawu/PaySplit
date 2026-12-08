@@ -70,8 +70,16 @@ func (s *Service) HandleSendTransfer(ctx context.Context, payload json.RawMessag
 	if narration == "" {
 		narration = DefaultNarration
 	}
+	if err := s.Store.RecordAttempt(ctx, t.ID, s.Now()); err != nil {
+		return err
+	}
 	res, err := s.Payouts.Disburse(ctx, Payout{Reference: t.Reference, AmountKobo: t.AmountKobo, BankCode: t.BankCode,
 		AccountNumber: t.AccountNumber, AccountName: t.AccountName, Narration: narration})
+	if err != nil {
+		// Best effort: the attempt is already counted, and the summary is
+		// only for people reading the history.
+		_ = s.Store.RecordAttemptError(ctx, t.ID, AttemptSummary(err))
+	}
 	var rejected PayoutRejected
 	if errors.As(err, &rejected) {
 		_, err = s.settleTransfer(ctx, TransferEvent{Reference: t.Reference, Status: PayoutFailed, Reason: rejected.Reason})
@@ -213,4 +221,24 @@ func (s *Service) settleTransfer(ctx context.Context, ev TransferEvent) (Outcome
 		return "", err
 	}
 	return outcome, nil
+}
+
+// AttemptSummary says why a send failed in words safe to store and show:
+// never a raw response body, a URL or a key.
+func AttemptSummary(err error) string {
+	var rejected PayoutRejected
+	var status ProviderStatusError
+	switch {
+	case errors.As(err, &rejected):
+		reason := []rune(rejected.Reason)
+		if len(reason) > 120 {
+			reason = reason[:120]
+		}
+		return "Rejected: " + string(reason)
+	case errors.Is(err, ErrProviderTimeout), errors.Is(err, context.DeadlineExceeded):
+		return "Provider timed out"
+	case errors.As(err, &status):
+		return fmt.Sprintf("Provider error %d", status.Code)
+	}
+	return "Provider unavailable"
 }

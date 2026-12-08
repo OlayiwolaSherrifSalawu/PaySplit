@@ -1005,3 +1005,16 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - `TestDashboardFigures`: a pending transfer isn't allocated, and becomes allocated after the SUCCESS webhook.
   - HTTP: another customer's entry, receipt and a bad UUID → 404; statement headers; bad filters → 400 on the right field.
 - **Checked live:** ran the server locally, registered a throwaway user (verified in the dev DB), and curled `/api/dashboard`, `/api/transactions`, `/api/statements` and a bad filter. All answered as expected.
+
+### M5 Task 21: transfer attempts (FR-22, FR-28)
+- **Migration `00014_transfer_attempts`:** `transfers.attempts`, `last_attempt_at`, `last_error` (≤200 chars).
+- **Counted before the call:** `HandleSendTransfer` runs `RecordAttempt` (attempts + 1) as its own committed statement **before** calling the provider. If the process dies mid-call, the attempt still counts. It's on `Store`, not `Tx`, for exactly that reason: it must not roll back with anything else.
+- **A safe summary of a failure** (`AttemptSummary`): "Provider timed out", "Provider error 503", "Rejected: {Monnify's message, ≤120 chars}", else "Provider unavailable". Never a raw body, URL or key. A test feeds it an error string containing a fake key and checks that it comes out as "Provider unavailable".
+- **The Monnify adapter now types its failures:**
+  - an HTTP client timeout → `ErrProviderTimeout`;
+  - an unexpected status → `ProviderStatusError{Code}`.
+  - Both still unwrap to `ErrProviderUnavailable`, so every existing retry and check path behaves exactly as before.
+  - The fake's "accepted, then timed out" now returns `ErrProviderTimeout`.
+- **Reporting:** transfer rows carry `attempts` and `retrying` (pending and attempts > 1), and the detail adds `lastAttemptAt`. The web shows "Processing (attempt n)" (built with the Transactions page in Task 4).
+- **Tests:** `TestSendAttemptsRecorded` (timeout then success → 2 attempts, "Provider timed out"), `TestAttemptErrorSummaries`, `TestProviderFailuresAreTyped` (a real httptest server answering 503, and one that never answers), `TestTransferAttemptsInDetail`. All failed first, then passed.
+- **Gotcha found along the way:** a `go test` run without `TEST_DATABASE_URL` skips the DB tests and still prints "ok". Always run through `make test`, or export the variable in the same shell.

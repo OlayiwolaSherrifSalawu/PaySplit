@@ -11,8 +11,10 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -62,6 +64,12 @@ func unavailable(format string, a ...any) error {
 	return fmt.Errorf("%w (monnify: %s)", app.ErrProviderUnavailable, fmt.Sprintf(format, a...))
 }
 
+// statusError is an unexpected HTTP status, kept as a number so a failed
+// send can be summarised safely ("Provider error 503").
+func statusError(code int) error {
+	return fmt.Errorf("monnify: %w", app.ProviderStatusError{Code: code})
+}
+
 // accessToken logs in once and reuses the token until a minute before it
 // expires (about an hour). Logging in on every call would double our
 // traffic and trip Monnify's rate limits.
@@ -85,7 +93,7 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 		ExpiresIn   int    `json:"expiresIn"`
 	}
 	if status != 200 || !env.RequestSuccessful || json.Unmarshal(env.ResponseBody, &body) != nil || body.AccessToken == "" {
-		return "", unavailable("login status %d", status)
+		return "", statusError(status)
 	}
 	c.token = body.AccessToken
 	c.expires = c.Now().Add(time.Duration(body.ExpiresIn)*time.Second - time.Minute)
@@ -132,6 +140,10 @@ func (c *Client) call(ctx context.Context, method, path string, body any) (int, 
 func (c *Client) send(req *http.Request) (int, envelope, error) {
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
+		var ne net.Error
+		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+			return 0, envelope{}, fmt.Errorf("%w (monnify)", app.ErrProviderTimeout)
+		}
 		return 0, envelope{}, unavailable("unreachable")
 	}
 	defer resp.Body.Close()
@@ -140,7 +152,7 @@ func (c *Client) send(req *http.Request) (int, envelope, error) {
 		if resp.StatusCode == http.StatusUnauthorized {
 			return resp.StatusCode, env, unavailable("status 401")
 		}
-		return resp.StatusCode, env, unavailable("status %d, unreadable body", resp.StatusCode)
+		return resp.StatusCode, env, statusError(resp.StatusCode)
 	}
 	return resp.StatusCode, env, nil
 }
