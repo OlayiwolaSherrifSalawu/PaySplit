@@ -126,8 +126,20 @@ func (s *Service) VerifyEmail(ctx context.Context, rawToken string, meta Request
 		if err != nil {
 			return err
 		}
+		user, err := tx.UserByID(ctx, userID)
+		if err != nil {
+			return err
+		}
 		if err := tx.MarkEmailVerified(ctx, userID, now); err != nil {
 			return err
+		}
+		// FR-24: welcome them once, on the first verification only (a
+		// second unused link still verifies, but welcomes nobody).
+		if !user.EmailVerified() {
+			if err := tx.EnqueueEmail(ctx, EmailJob{To: user.Email, ToName: user.FirstName, Template: "welcome",
+				Data: map[string]string{"firstName": user.FirstName}}); err != nil {
+				return err
+			}
 		}
 		return tx.Audit(ctx, AuditEvent{ActorUserID: &userID, ActorRole: string(domain.RoleCustomer), Action: "user.email_verified",
 			TargetType: "user", TargetID: userID.String(), Meta: meta, At: now})

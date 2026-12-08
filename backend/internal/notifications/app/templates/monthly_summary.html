@@ -1,0 +1,10 @@
+<p>Hi {{.firstName}},</p>
+<p>Here is your PaySplit summary for {{.month}}.</p>
+<table cellpadding="4">
+  <tr><td>Salary received</td><td>₦{{.salary}}</td></tr>
+  <tr><td>Put in your wallets</td><td>₦{{.wallets}}</td></tr>
+  <tr><td>Sent to people you pay</td><td>₦{{.beneficiaries}}</td></tr>
+  <tr><td>Split runs</td><td>{{.runs}}</td></tr>
+  <tr><td>Rules skipped (not enough money)</td><td>{{.skipped}}</td></tr>
+</table>
+<p>You can turn this summary off in Settings.</p>

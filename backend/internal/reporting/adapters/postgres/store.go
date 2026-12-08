@@ -248,3 +248,24 @@ func (s *Store) ClosureState(ctx context.Context, userID uuid.UUID) (int64, int,
 	}
 	return r.Balance, int(r.PendingTransfers), nil
 }
+
+func (s *Store) MonthlyCustomers(ctx context.Context, from, to time.Time) ([]app.MonthRecipient, error) {
+	rows, err := s.q.MonthlyCustomers(ctx, reportingdb.MonthlyCustomersParams{FromAt: from, ToAt: to})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]app.MonthRecipient, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, app.MonthRecipient{UserID: r.ID, FirstName: r.FirstName, Email: r.Email})
+	}
+	return out, nil
+}
+
+func (s *Store) MonthlyFigures(ctx context.Context, userID uuid.UUID, from, to time.Time) (app.MonthFigures, error) {
+	r, err := s.q.MonthlyFigures(ctx, reportingdb.MonthlyFiguresParams{UserID: userID, FromAt: from, ToAt: to})
+	if err != nil {
+		return app.MonthFigures{}, err
+	}
+	return app.MonthFigures{SalaryReceived: r.SalaryReceived, ToWallets: r.ToWallets, ToBeneficiaries: r.ToBeneficiaries,
+		Skipped: int(r.Skipped), Runs: int(r.Runs)}, nil
+}

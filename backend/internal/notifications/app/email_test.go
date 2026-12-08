@@ -109,3 +109,24 @@ func TestRenderTransferReceipt(t *testing.T) {
 		}
 	}
 }
+
+// The three FR-24 notices added in Task 22 render with exactly the keys
+// their senders provide.
+func TestRenderNoticeTemplates(t *testing.T) {
+	cases := []struct {
+		tmpl, subject string
+		data          map[string]string
+		want          string
+	}{
+		{"welcome", "Welcome to PaySplit", map[string]string{"firstName": "Ada"}, "Ada"},
+		{"verification_result", "Your PaySplit verification", map[string]string{"firstName": "Ada", "title": "You're verified", "message": "Your salary account is being set up."}, "Your salary account is being set up."},
+		{"monthly_summary", "Your PaySplit month", map[string]string{"firstName": "Ada", "month": "November 2026", "salary": "100,000.00",
+			"wallets": "30,000.00", "beneficiaries": "10,000.00", "skipped": "1", "runs": "2"}, "November 2026"},
+	}
+	for _, c := range cases {
+		msg, err := Render(EmailJob{To: "a@x.com", Template: c.tmpl, Data: c.data})
+		if err != nil || msg.Subject != c.subject || !strings.Contains(msg.HTML, c.want) {
+			t.Errorf("%s: subject %q, err %v", c.tmpl, msg.Subject, err)
+		}
+	}
+}

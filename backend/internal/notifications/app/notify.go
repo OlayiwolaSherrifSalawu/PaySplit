@@ -27,6 +27,9 @@ const (
 	EventSplitSummary    = "split_summary"
 	EventTransferReceipt = "transfer_receipt"
 	EventTransferFailed  = "transfer_failed"
+	// Task 22: queued by kyc, and by the monthly job here.
+	EventVerificationResult = "verification_result"
+	EventMonthlySummary     = "monthly_summary"
 )
 
 // Channels a notice can go out on, besides the in-app notice (always).
@@ -38,7 +41,9 @@ const (
 
 // Required events can't be switched off: a customer must always hear that
 // money didn't arrive where they sent it.
-var Required = map[string]bool{EventTransferFailed: true}
+// The verification result is required too: it says whether they can use
+// PaySplit at all.
+var Required = map[string]bool{EventTransferFailed: true, EventVerificationResult: true}
 
 // NotifyJob is the notify payload. Its JSON is a contract with every
 // context that queues it (they can't import this package).
@@ -67,6 +72,9 @@ type Store interface {
 	InTx(ctx context.Context, fn func(Tx) error) error
 	Tx
 	SetPreference(ctx context.Context, userID uuid.UUID, event, channel string, enabled bool, at time.Time) error
+	// EnsureMonthlyJob books the monthly summaries run for NextMonthlyRun(now)
+	// unless one is already booked for later.
+	EnsureMonthlyJob(ctx context.Context, now time.Time) error
 }
 
 type Tx interface {
@@ -82,6 +90,9 @@ type Service struct {
 	Store    Store
 	Channels Channels
 	Now      func() time.Time
+	// Monthly is where the monthly summary's figures come from (reporting,
+	// wired in main). Nil: the monthly job does nothing.
+	Monthly MonthlySource
 }
 
 func NewService(store Store, ch Channels, now func() time.Time) *Service {
@@ -90,10 +101,12 @@ func NewService(store Store, ch Channels, now func() time.Time) *Service {
 
 // links are where a push notice opens.
 var links = map[string]string{
-	EventSalaryReceived:  "/",
-	EventSplitSummary:    "/splits",
-	EventTransferReceipt: "/transactions",
-	EventTransferFailed:  "/transactions",
+	EventSalaryReceived:     "/",
+	EventSplitSummary:       "/splits",
+	EventTransferReceipt:    "/transactions",
+	EventTransferFailed:     "/transactions",
+	EventVerificationResult: "/onboarding",
+	EventMonthlySummary:     "/splits",
 }
 
 // HandleNotify writes the in-app notice and queues the deliveries, in one
@@ -104,6 +117,11 @@ func (s *Service) HandleNotify(ctx context.Context, payload json.RawMessage) err
 	if err := json.Unmarshal(payload, &job); err != nil {
 		return fmt.Errorf("notifications: decode notify job: %w", err)
 	}
+	return s.notify(ctx, job)
+}
+
+// notify is HandleNotify for an already decoded job.
+func (s *Service) notify(ctx context.Context, job NotifyJob) error {
 	return s.Store.InTx(ctx, func(tx Tx) error {
 		inserted, err := tx.InsertNotification(ctx, Notification{UserID: job.UserID, Event: job.Event, Key: job.Key,
 			Title: job.Title, Body: job.Body, At: s.Now()})

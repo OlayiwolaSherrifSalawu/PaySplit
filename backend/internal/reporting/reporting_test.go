@@ -1028,3 +1028,44 @@ func (e *env) countRows(t *testing.T, q string, args ...any) int {
 	}
 	return n
 }
+
+// FR-24: the monthly summary's figures and who gets one, for a Lagos month.
+func TestMonthlyFigures(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	s := scene{user: e.user(t)}
+	s.rent = e.wallet(t, s.user, "Rent")
+	s.ben = e.beneficiary(t, s.user)
+	e.salary(t, s.user, 10000000)
+	e.rule(t, s.user, splitapp.RuleInput{Name: "Rent", DestinationType: "wallet", DestinationID: s.rent, AmountKind: "fixed", Amount: "30000", Priority: 1})
+	e.rule(t, s.user, splitapp.RuleInput{Name: "Mum", DestinationType: "beneficiary", DestinationID: s.ben, AmountKind: "fixed", Amount: "10000", Priority: 2})
+	car := e.wallet(t, s.user, "Car")
+	e.rule(t, s.user, splitapp.RuleInput{Name: "Car", DestinationType: "wallet", DestinationID: car, AmountKind: "fixed", Amount: "500000", Priority: 3})
+	if _, err := e.split.RunNow(ctx, s.user, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT id, reference FROM transfers WHERE user_id = $1`, s.user).Scan(&s.transfer, &s.ref); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(map[string]string{"transferId": s.transfer.String()})
+	if err := e.pay.HandleSendTransfer(ctx, payload); err != nil {
+		t.Fatal(err)
+	}
+	e.event(t, s, payapp.PayoutSuccess)
+
+	now := time.Now().In(app.Lagos)
+	from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, app.Lagos)
+	to := from.AddDate(0, 1, 0)
+	f, err := e.svc.MonthlyFigures(ctx, s.user, from, to)
+	if err != nil || f.SalaryReceived != 10000000 || f.ToWallets != 3000000 || f.ToBeneficiaries != 1000000 || f.Skipped != 1 || f.Runs != 1 {
+		t.Fatalf("figures = %+v, %v", f, err)
+	}
+	who, err := e.svc.ActiveCustomers(ctx, from, to)
+	if err != nil || !slices.ContainsFunc(who, func(r app.MonthRecipient) bool { return r.UserID == s.user && r.FirstName == "Ada" }) {
+		t.Fatalf("active customers lack this one: %v", err)
+	}
+	who, err = e.svc.ActiveCustomers(ctx, from.AddDate(0, -1, 0), from)
+	if err != nil || slices.ContainsFunc(who, func(r app.MonthRecipient) bool { return r.UserID == s.user }) {
+		t.Fatalf("last month's list has this customer: %v", err)
+	}
+}

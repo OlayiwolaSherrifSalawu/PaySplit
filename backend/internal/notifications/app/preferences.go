@@ -33,6 +33,8 @@ var events = []struct{ event, label string }{
 	{EventSalaryReceived, "Salary received"},
 	{EventSplitSummary, "Split summary"},
 	{EventTransferReceipt, "Transfer receipts"},
+	{EventMonthlySummary, "Monthly summary"},
+	{EventVerificationResult, "Verification results (always on)"},
 	{EventTransferFailed, "Failed transfers (always on)"},
 }
 

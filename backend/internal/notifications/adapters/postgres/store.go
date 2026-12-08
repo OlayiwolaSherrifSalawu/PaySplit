@@ -67,3 +67,20 @@ func (t *tx) Preferences(ctx context.Context, userID uuid.UUID) (map[string]map[
 func (t *tx) Enqueue(ctx context.Context, kind string, payload any) error {
 	return jobs.Enqueue(ctx, t.db, kind, payload)
 }
+
+func (s *Store) EnsureMonthlyJob(ctx context.Context, now time.Time) error {
+	return EnsureMonthlyJob(ctx, s.pool, now)
+}
+
+// EnsureMonthlyJob books the next monthly summaries run unless one is
+// already booked for later (main calls it at startup; the job calls it when
+// it finishes). One statement, so two instances starting together can't
+// both book it. The run in progress (run_at in the past) doesn't count.
+func EnsureMonthlyJob(ctx context.Context, db jobs.DBTX, now time.Time) error {
+	_, err := db.Exec(ctx, `
+		INSERT INTO jobs (kind, payload, run_at)
+		SELECT $1::text, '{}'::jsonb, $2
+		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = $1::text AND status = 'pending' AND run_at > $3)`,
+		app.KindMonthlySummaries, app.NextMonthlyRun(now), now)
+	return err
+}

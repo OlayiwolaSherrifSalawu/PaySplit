@@ -34,15 +34,18 @@ type EmailJob struct {
 }
 
 var subjects = map[string]string{
-	"verify_email":       "Verify your PaySplit email",
-	"already_registered": "You already have a PaySplit account",
-	"reset_password":     "Reset your PaySplit password",
-	"password_changed":   "Your PaySplit password was changed",
-	"account_closed":     "Your PaySplit account is closed",
-	"transfer_receipt":   "Transfer receipt",
-	"salary_received":    "Your salary has arrived",
-	"split_summary":      "Your salary was split",
-	"transfer_failed":    "A transfer did not go through",
+	"verify_email":        "Verify your PaySplit email",
+	"already_registered":  "You already have a PaySplit account",
+	"reset_password":      "Reset your PaySplit password",
+	"password_changed":    "Your PaySplit password was changed",
+	"account_closed":      "Your PaySplit account is closed",
+	"transfer_receipt":    "Transfer receipt",
+	"welcome":             "Welcome to PaySplit",
+	"verification_result": "Your PaySplit verification",
+	"monthly_summary":     "Your PaySplit month",
+	"salary_received":     "Your salary has arrived",
+	"split_summary":       "Your salary was split",
+	"transfer_failed":     "A transfer did not go through",
 }
 
 //go:embed templates/*.html

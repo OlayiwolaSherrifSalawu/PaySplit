@@ -114,6 +114,10 @@ type Store interface {
 	// ClosureState is the money still held for a customer (salary plus
 	// wallets) and how many of their transfers are in flight (FR-25).
 	ClosureState(ctx context.Context, userID uuid.UUID) (balance int64, pendingTransfers int, err error)
+
+	// The monthly summary (FR-24), for [from, to).
+	MonthlyCustomers(ctx context.Context, from, to time.Time) ([]MonthRecipient, error)
+	MonthlyFigures(ctx context.Context, userID uuid.UUID, from, to time.Time) (MonthFigures, error)
 }
 
 type Service struct {

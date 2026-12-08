@@ -100,6 +100,9 @@ func (s *Service) finish(ctx context.Context, tx Tx, a Applicant, c domain.Case,
 	if err := s.audit(ctx, tx, a, action, meta, map[string]any{"idType": string(check.IDType), "reason": check.Reason}); err != nil {
 		return err
 	}
+	if err := notifyResult(ctx, tx, a, c, check.At.Unix()); err != nil {
+		return err
+	}
 	if c.Status == domain.StatusRejected {
 		return s.audit(ctx, tx, a, "kyc.rejected", meta, nil)
 	}

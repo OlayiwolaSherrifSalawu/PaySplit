@@ -336,7 +336,56 @@ func TestResendForVerifiedUserSendsNothing(t *testing.T) {
 	if err := e.svc.ResendVerification(ctx, email, meta); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(e.emailJobs(t, email)); n != 1 {
-		t.Fatalf("jobs = %d, want 1 (no resend to a verified user)", n)
+	verifies := 0
+	for _, j := range e.emailJobs(t, email) {
+		if j.Template == "verify_email" {
+			verifies++
+		}
+	}
+	if verifies != 1 {
+		t.Fatalf("verification emails = %d, want 1 (no resend to a verified user)", verifies)
+	}
+}
+
+// FR-24: one welcome email, after the email is verified, however many
+// verification links the customer clicks.
+func TestWelcomeAfterVerify(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	email := dbtest.UniqueEmail(t)
+	first := e.registerAndGetVerifyToken(t, email)
+	// A second link (resend from another network), still unused.
+	if err := e.svc.ResendVerification(ctx, email, app.RequestMeta{IP: uniqueIP()}); err != nil {
+		t.Fatal(err)
+	}
+	jobs := e.emailJobs(t, email)
+	second := tokenFrom(t, jobs[len(jobs)-1].Data["link"])
+	welcomes := func() int {
+		n := 0
+		for _, j := range e.emailJobs(t, email) {
+			if j.Template == "welcome" {
+				n++
+				if j.Data["firstName"] != "Ada" {
+					t.Fatalf("welcome data = %v", j.Data)
+				}
+			}
+		}
+		return n
+	}
+	if welcomes() != 0 {
+		t.Fatal("welcome before verifying")
+	}
+	if err := e.svc.VerifyEmail(ctx, first, meta); err != nil {
+		t.Fatal(err)
+	}
+	if n := welcomes(); n != 1 {
+		t.Fatalf("welcomes = %d", n)
+	}
+	if err := e.svc.VerifyEmail(ctx, first, meta); !errors.Is(err, app.ErrInvalidOrExpiredToken) {
+		t.Fatalf("second use of a link: %v", err)
+	}
+	_ = e.svc.VerifyEmail(ctx, second, meta) // already verified: no second welcome either way
+	if n := welcomes(); n != 1 {
+		t.Fatalf("welcomes = %d after more clicks", n)
 	}
 }

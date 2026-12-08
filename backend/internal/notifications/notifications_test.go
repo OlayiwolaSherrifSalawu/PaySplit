@@ -24,6 +24,7 @@ import (
 	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
 	identitypg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/postgres"
 	identityapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/app"
+	kycapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/app"
 	notifyhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/http"
 	notifypg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/postgres"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/app"
@@ -269,7 +270,87 @@ func TestPreferenceRoutes(t *testing.T) {
 
 // The kind payments and splitting queue must be the kind we handle.
 func TestNotifyKindMatches(t *testing.T) {
-	if paymentsapp.KindNotify != app.KindNotify || splittingapp.KindNotify != app.KindNotify {
-		t.Fatalf("%q, %q != %q", paymentsapp.KindNotify, splittingapp.KindNotify, app.KindNotify)
+	if paymentsapp.KindNotify != app.KindNotify || splittingapp.KindNotify != app.KindNotify || kycapp.KindNotify != app.KindNotify {
+		t.Fatalf("%q, %q, %q != %q", paymentsapp.KindNotify, splittingapp.KindNotify, kycapp.KindNotify, app.KindNotify)
+	}
+}
+
+// fakeMonth stands in for reporting: one active customer and their month.
+type fakeMonth struct {
+	who      app.Recipient
+	from, to time.Time
+}
+
+func (f *fakeMonth) ActiveCustomers(_ context.Context, from, to time.Time) ([]app.Recipient, error) {
+	f.from, f.to = from, to
+	return []app.Recipient{f.who}, nil
+}
+
+func (f *fakeMonth) MonthlyFigures(_ context.Context, _ uuid.UUID, _, _ time.Time) (app.MonthFigures, error) {
+	return app.MonthFigures{SalaryReceived: 10000000, ToWallets: 3000000, ToBeneficiaries: 1000000, Skipped: 1, Runs: 2}, nil
+}
+
+var lagos = time.FixedZone("WAT", 60*60)
+
+// FR-24: the summary of last month goes out once per customer, and the
+// job books its next run for the 1st at 08:00 Lagos.
+func TestMonthlySummaryOncePerMonth(t *testing.T) {
+	e := newEnv(t, app.Channels{})
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `DELETE FROM jobs WHERE kind = $1`, app.KindMonthlySummaries); err != nil {
+		t.Fatal(err)
+	}
+	user, email := e.user(t)
+	src := &fakeMonth{who: app.Recipient{UserID: user, FirstName: "Ada", Email: email}}
+	e.svc.Monthly = src
+	e.svc.Now = func() time.Time { return time.Date(2026, 12, 1, 8, 0, 3, 0, lagos) }
+	for range 2 {
+		if err := e.svc.HandleMonthlySummaries(ctx, json.RawMessage(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !src.from.Equal(time.Date(2026, 11, 1, 0, 0, 0, 0, lagos)) || !src.to.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, lagos)) {
+		t.Fatalf("month = %v to %v; want November in Lagos", src.from, src.to)
+	}
+	if n := e.count(t, `SELECT count(*) FROM notifications WHERE user_id = $1 AND key = 'monthly_summary:' || $1::text || ':2026-11'`, user); n != 1 {
+		t.Fatalf("summaries = %d", n)
+	}
+	var data string
+	if err := e.pool.QueryRow(ctx, `SELECT payload->'data'->>'salary' || '|' || (payload->'data'->>'month') FROM jobs WHERE kind = 'email.send' AND payload->>'to' = $1 AND payload->>'template' = 'monthly_summary'`, email).Scan(&data); err != nil || data != "100,000.00|November 2026" {
+		t.Fatalf("email data = %q, %v", data, err)
+	}
+	var next time.Time
+	var queued int
+	if err := e.pool.QueryRow(ctx, `SELECT max(run_at), count(*) FROM jobs WHERE kind = $1 AND status = 'pending'`, app.KindMonthlySummaries).Scan(&next, &queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 1 || !next.Equal(time.Date(2027, 1, 1, 8, 0, 0, 0, lagos)) {
+		t.Fatalf("next run = %v (%d queued); want one, 1 Jan 08:00 Lagos", next.In(lagos), queued)
+	}
+	// Switched off, the email stops but the in-app notice stays.
+	if _, err := e.svc.SetPreference(ctx, user, app.EventMonthlySummary, app.ChannelEmail, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEnsureMonthlyJobIdempotent(t *testing.T) {
+	e := newEnv(t, app.Channels{})
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `DELETE FROM jobs WHERE kind = $1`, app.KindMonthlySummaries); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, lagos)
+	for range 2 {
+		if err := notifypg.EnsureMonthlyJob(ctx, e.pool, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var next time.Time
+	var queued int
+	if err := e.pool.QueryRow(ctx, `SELECT max(run_at), count(*) FROM jobs WHERE kind = $1 AND status = 'pending'`, app.KindMonthlySummaries).Scan(&next, &queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 1 || !next.Equal(time.Date(2027, 1, 1, 8, 0, 0, 0, lagos)) {
+		t.Fatalf("queued %d, next %v", queued, next.In(lagos))
 	}
 }

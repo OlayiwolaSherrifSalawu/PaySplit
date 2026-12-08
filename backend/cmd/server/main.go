@@ -179,6 +179,11 @@ func run(logger *slog.Logger) error {
 	// notice and queues the deliveries the customer allows. Push and SMS
 	// come later; until then only email goes out.
 	notifications := notifyapp.NewService(notifypg.NewStore(pool), notifyapp.Channels{}, time.Now)
+	notifications.Monthly = monthlySource{reporting}
+	// The monthly summary books itself; this books the first run once.
+	if err := notifypg.EnsureMonthlyJob(ctx, pool, time.Now()); err != nil {
+		return err
+	}
 	notificationsHTTP := notifyhttp.NewHandler(notifications, logger)
 
 	// Background worker: notices, emails, salary accounts, automatic splits, and
@@ -186,6 +191,7 @@ func run(logger *slog.Logger) error {
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	worker := &jobs.Worker{Pool: pool, Logger: logger, Handlers: map[string]jobs.Handler{
 		notifyapp.KindNotify:             notifications.HandleNotify,
+		notifyapp.KindMonthlySummaries:   notifications.HandleMonthlySummaries,
 		notifyapp.KindEmailSend:          notifyapp.HandleEmailJob(mailer),
 		paymentsapp.KindProvisionAccount: payments.HandleProvisionJob,
 		splittingapp.KindAutoSplit:       splitting.HandleAutoSplit,
@@ -255,4 +261,22 @@ func ignoreNotFound(err error) error {
 		return nil
 	}
 	return err
+}
+
+// monthlySource hands reporting's monthly figures to notifications (FR-24),
+// converting between the two contexts' types so neither imports the other.
+type monthlySource struct{ r *reportingapp.Service }
+
+func (m monthlySource) ActiveCustomers(ctx context.Context, from, to time.Time) ([]notifyapp.Recipient, error) {
+	rows, err := m.r.ActiveCustomers(ctx, from, to)
+	out := make([]notifyapp.Recipient, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, notifyapp.Recipient{UserID: r.UserID, FirstName: r.FirstName, Email: r.Email})
+	}
+	return out, err
+}
+
+func (m monthlySource) MonthlyFigures(ctx context.Context, userID uuid.UUID, from, to time.Time) (notifyapp.MonthFigures, error) {
+	f, err := m.r.MonthlyFigures(ctx, userID, from, to)
+	return notifyapp.MonthFigures(f), err
 }

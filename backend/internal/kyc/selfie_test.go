@@ -167,3 +167,50 @@ func TestProvisionKindMatchesPayments(t *testing.T) {
 		t.Fatalf("kyc enqueues %q, payments handles %q", app.KindProvisionAccount, paymentsapp.KindProvisionAccount)
 	}
 }
+
+// FR-24: the verification result is a required notice, with no ID number
+// in it, and a failed attempt tells the customer what's next.
+func TestKycApprovalNotifies(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	// A failed selfie: told what's next.
+	b := e.identified(t)
+	e.selfie.result = app.SelfieResult{Live: true, LivenessProbability: 40, FaceMatch: true, MatchConfidence: 99}
+	if _, err := e.svc.SubmitSelfie(ctx, b, "nin", nin, jpeg, meta); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'notifications.notify' AND payload->>'userId' = $1
+		AND payload->>'title' = 'We need a bit more from you'`, b.UserID.String()); n != 1 {
+		t.Fatalf("action required notices = %d", n)
+	}
+
+	// Approved (a fresh env: each env has its own ID key, so the same test
+	// NIN isn't "already linked" to the customer above).
+	e = newEnv(t)
+	a := e.identified(t)
+	if _, err := e.svc.SubmitSelfie(ctx, a, "nin", nin, jpeg, meta); err != nil {
+		t.Fatal(err)
+	}
+	var payload string
+	if err := e.pool.QueryRow(ctx, `SELECT payload::text FROM jobs WHERE kind = 'notifications.notify' AND payload->>'userId' = $1
+		AND payload->>'event' = 'verification_result'`, a.UserID.String()).Scan(&payload); err != nil {
+		t.Fatalf("notice: %v", err)
+	}
+	var job struct {
+		Key, Title, Body string
+		Email            struct{ To, Template string }
+	}
+	if err := json.Unmarshal([]byte(payload), &job); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(job.Key, "verification_result:"+a.UserID.String()+":approved:") || job.Title != "You're verified" ||
+		job.Email.To != a.Email || job.Email.Template != "verification_result" {
+		t.Fatalf("notice = %s", payload)
+	}
+	if strings.Contains(payload, nin) || strings.Contains(payload, nin[len(nin)-4:]) {
+		t.Fatal("the notice carries the ID number")
+	}
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'notifications.notify' AND payload->>'userId' = $1`, a.UserID.String()); n != 1 {
+		t.Fatalf("notices = %d; the identity step alone doesn't notify", n)
+	}
+}
