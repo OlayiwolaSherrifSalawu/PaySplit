@@ -1152,3 +1152,29 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - `TestPayInRunView`: confirmed but not yet split → `split` null. After `HandleAutoSplit` → successful, ₦30,000 allocated, ₦70,000 left, line #1 Rent. A run with no salary → not confirmed, no split. An unknown run → not found.
   - The HTTP pay-in test now uses `userId`.
   - All failed first, then passed.
+
+### M5 Task 8: admin web (FR-29 to FR-32)
+- **AdminShell:** a dark header, so the admin area never looks like the customer app, with Overview, Users and Salary payments, plus sign out. Settings joins the nav when its page is built in Tier 2.
+- **Overview:**
+  - customers, verified, not verified, and salary paid in, with "of which ₦x test pay-ins";
+  - the 20 latest pay-in runs, each with a badge saying exactly how far it got: Waiting for salary → Waiting for split → Split successful/partial/failed.
+- **Users:**
+  - search by name or email, applied on submit; 25 a page with Previous/Next;
+  - each customer shows a KYC badge and "Eligible for pay-in" or "Not eligible: {reason}".
+- **User detail** (opening it is audit-logged by the server):
+  - profile, KYC, salary account (masked by the server), unallocated balance and salary payments;
+  - wallets, beneficiaries (masked), rules and split history;
+  - the split history reuses the customer's `RunTotals`/`HistoryLines`, now in `components/SplitRun.tsx`, with the links to the customer's transaction pages turned off.
+  - **Pay-in panel:** only for an eligible customer (the server checks again). It shows "Rules that will run" (active rules by priority), an amount, and "Send salary". On success it opens the run page.
+- **Run page** `/admin/pay-ins/:id`:
+  - polls every 2 s (TanStack Query `refetchInterval`) until the split exists, and gives up after 30 s with "Still waiting. Refresh to check again.";
+  - shows "Waiting for the provider to confirm the salary…", then "Waiting for the split to run…", then the totals and a Priority / Destination / Requested / Moved / Status table;
+  - never claims success early.
+- **Salary payments:**
+  - filters for name/email, from/to dates and split status;
+  - a table with a **Test** badge on simulated pay-ins (the Task 20 carry-over).
+- The old email pay-in form and its two tests were removed; pay-ins now start from a chosen customer.
+- **Lint:**
+  - helpers (`runState`, `kycTone`) live in `api/admin.ts`, because a component file should only export components (fast refresh);
+  - the 30-second give-up uses a timer effect, not `Date.now()` during render.
+- **Tests (`admin.test.tsx`, 6):** users with eligibility reasons and search, no panel for an ineligible user, pay-in posts `userId` and opens the run page, waiting until salary is confirmed, masked numbers, the test badge. All failed first, then passed.

@@ -1,82 +1,73 @@
-import { useState, type FormEvent } from 'react'
-import { useMe } from '../../auth/useMe'
-import { payIn, type PayInResult } from '../../api/admin'
-import { ApiError, errorText } from '../../api/client'
-import { nairaPattern } from '../../api/money'
-import { Alert, Field } from '../../components/ui'
-import { SignOutButton } from '../SignOutButton'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+import { runState, usePayInRuns, useStats } from '../../api/admin'
+import { formatPaidAt } from '../../api/money'
+import { card } from '../../components/AppShell'
+import { AdminShell, Badge } from '../../components/AdminShell'
 
+// AdminHome (FR-30): platform figures and the latest pay-in runs. Pay-ins
+// start from a customer's page, where eligibility is shown.
 export default function AdminHome() {
-  const { data: user } = useMe()
-  if (!user) return null
   return (
-    <main className="min-h-screen bg-slate-100">
-      <header className="flex items-center justify-between bg-slate-900 px-4 py-3 text-white sm:px-8">
-        <p className="text-lg font-bold">PaySplit Admin</p>
-        <SignOutButton to="/admin/login" />
-      </header>
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-8">
-        <h1 className="text-2xl font-semibold text-slate-900">Admin dashboard</h1>
-        <p className="text-slate-600">Signed in as {user.email}.</p>
-        <PayInForm />
-      </div>
-    </main>
+    <AdminShell>
+      <h1 className="text-2xl font-semibold text-slate-900">Overview</h1>
+      <StatsCards />
+      <RecentRuns />
+    </AdminShell>
   )
 }
 
-// PayInForm simulates an employer paying salary into a verified customer's
-// account (FR-32). The server checks eligibility and records it through the
-// same webhook path as real money.
-function PayInForm() {
-  const [email, setEmail] = useState('')
-  const [amount, setAmount] = useState('')
-  const [fields, setFields] = useState<Record<string, string>>({})
-  const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState<(PayInResult & { amount: string }) | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    const local: Record<string, string> = {}
-    if (!email.trim()) local.email = "Enter the customer's email"
-    if (!nairaPattern.test(amount)) local.amount = 'Enter an amount like 250000 or 250000.50'
-    setFields(local)
-    setError(null)
-    setDone(null)
-    if (Object.keys(local).length) return
-    setBusy(true)
-    try {
-      setDone({ ...(await payIn(email.trim(), amount)), amount })
-    } catch (err) {
-      if (err instanceof ApiError && err.fields) setFields(err.fields)
-      else setError(errorText(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
+function StatsCards() {
+  const { data: s, isPending, isError } = useStats()
+  if (isPending) return <p role="status" className="text-sm text-slate-600">Loading…</p>
+  if (isError) return <p role="alert" className="text-sm text-red-700">Couldn't load the figures. Refresh to try again.</p>
   return (
-    <section aria-labelledby="pay-in" className="max-w-xl rounded-xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
-      <h2 id="pay-in" className="text-lg font-semibold text-slate-900">Simulate a salary payment</h2>
-      <p className="mt-1 mb-4 text-sm text-slate-600">
-        Sandbox only: pays into a verified customer's salary account as if their employer sent it.
+    <ul aria-label="Platform figures" className="grid gap-4 sm:grid-cols-4">
+      <Stat label="Customers">{s.totalUsers}</Stat>
+      <Stat label="Verified">{s.verifiedUsers}</Stat>
+      <Stat label="Not verified">{s.unverifiedUsers}</Stat>
+      <Stat label="Salary paid in" note={s.testSalaryPaidKobo > 0 ? `of which ₦${s.testSalaryPaid} test pay-ins` : undefined}>
+        ₦{s.salaryPaid}
+      </Stat>
+    </ul>
+  )
+}
+
+function Stat({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
+  return (
+    <li className={card}>
+      <p className="text-sm text-slate-600">{label}</p>
+      <p className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{children}</p>
+      {note && <p className="mt-1 text-xs text-slate-500">{note}</p>}
+    </li>
+  )
+}
+
+function RecentRuns() {
+  const { data: runs, isPending, isError } = usePayInRuns()
+  return (
+    <section aria-labelledby="recent-runs" className={card}>
+      <h2 id="recent-runs" className="text-lg font-semibold text-slate-900">Recent pay-ins</h2>
+      <p className="mt-1 text-sm text-slate-600">
+        To send a test salary, open a <Link to="/admin/users" className="text-slate-900 underline">customer</Link> who is eligible.
       </p>
-      {error && <Alert>{error}</Alert>}
-      {done && (
-        <p role="status" className="mb-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-900">
-          {done.outcome === 'credited' ? `₦${done.amount} paid in.` : `Not credited (${done.outcome}).`} Reference {done.reference}
-        </p>
-      )}
-      <form noValidate onSubmit={submit}>
-        <Field label="Customer email" name="customerEmail" type="email" value={email} error={fields.email}
-          onChange={(e) => setEmail(e.target.value)} />
-        <Field label="Amount (₦)" name="payInAmount" inputMode="decimal" value={amount} error={fields.amount}
-          placeholder="250000" onChange={(e) => setAmount(e.target.value)} />
-        <button type="submit" disabled={busy}
-          className="rounded-md bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-600 focus-visible:ring-offset-2 disabled:opacity-60">
-          {busy ? 'Paying in…' : 'Pay in salary'}
-        </button>
-      </form>
+      {isPending && <p role="status" className="mt-2 text-sm text-slate-600">Loading…</p>}
+      {isError && <p role="alert" className="mt-2 text-sm text-red-700">Couldn't load pay-ins. Refresh to try again.</p>}
+      {runs?.length === 0 && <p className="mt-2 text-sm text-slate-600">No pay-ins yet.</p>}
+      <ul className="mt-2 divide-y divide-slate-100">
+        {runs?.map((r) => (
+          <li key={r.id}>
+            <Link to={`/admin/pay-ins/${encodeURIComponent(r.id)}`}
+              className="flex flex-wrap items-baseline justify-between gap-2 rounded-md px-2 py-3 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-600">
+              <span>
+                <span className="block font-medium text-slate-900">₦{r.amount} to {r.customer}</span>
+                <span className="block text-sm text-slate-600">{formatPaidAt(r.createdAt)} · by {r.admin}</span>
+              </span>
+              <Badge tone={runState(r).tone}>{runState(r).text}</Badge>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }

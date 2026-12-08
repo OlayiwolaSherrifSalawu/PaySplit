@@ -19,6 +19,10 @@ import SplitRule from './pages/SplitRule'
 import Transactions from './pages/Transactions'
 import TransactionDetail from './pages/TransactionDetail'
 import AdminHome from './pages/admin/AdminHome'
+import AdminPayIn from './pages/admin/AdminPayIn'
+import AdminSalaryPayments from './pages/admin/AdminSalaryPayments'
+import AdminUser from './pages/admin/AdminUser'
+import AdminUsers from './pages/admin/AdminUsers'
 import NotFound from './pages/NotFound'
 
 export default function App() {
@@ -51,6 +55,10 @@ export default function App() {
           <Route path="/admin/forgot-password" element={<ForgotPassword admin />} />
           <Route path="/admin/reset-password" element={<ResetPassword admin />} />
           <Route path="/admin" element={<RequireAuth role="admin"><AdminHome /></RequireAuth>} />
+          <Route path="/admin/users" element={<RequireAuth role="admin"><AdminUsers /></RequireAuth>} />
+          <Route path="/admin/users/:id" element={<RequireAuth role="admin"><AdminUser /></RequireAuth>} />
+          <Route path="/admin/salary-payments" element={<RequireAuth role="admin"><AdminSalaryPayments /></RequireAuth>} />
+          <Route path="/admin/pay-ins/:id" element={<RequireAuth role="admin"><AdminPayIn /></RequireAuth>} />
 
           <Route path="*" element={<NotFound />} />
         </Routes>

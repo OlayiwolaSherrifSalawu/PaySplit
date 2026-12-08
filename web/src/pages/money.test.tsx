@@ -170,32 +170,3 @@ describe('Beneficiaries', () => {
     expect(await screen.findByText('This bank has no account with that number')).toBeInTheDocument()
   })
 })
-
-describe('Admin pay-in', () => {
-  const admin = { ...customer, role: 'admin', email: 'ops@paysplit.dev' }
-
-  it('pays in and shows the reference', async () => {
-    const calls = mockApi({
-      'GET /api/auth/me': { status: 200, body: { user: admin } },
-      'POST /api/admin/pay-ins': { status: 200, body: { outcome: 'credited', reference: 'SIM-abc' } },
-    })
-    const user = renderAt('/admin')
-    await user.type(await screen.findByLabelText('Customer email'), 'john@x.com')
-    await user.type(screen.getByLabelText('Amount (₦)'), '350000')
-    await user.click(screen.getByRole('button', { name: 'Pay in salary' }))
-    expect(await screen.findByText(/₦350000 paid in\. Reference SIM-abc/)).toBeInTheDocument()
-    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ email: 'john@x.com', amount: '350000' })
-  })
-
-  it('explains that an unverified customer cannot be paid', async () => {
-    mockApi({
-      'GET /api/auth/me': { status: 200, body: { user: admin } },
-      'POST /api/admin/pay-ins': { status: 403, body: { error: 'kyc_required', message: "This customer hasn't finished identity verification." } },
-    })
-    const user = renderAt('/admin')
-    await user.type(await screen.findByLabelText('Customer email'), 'john@x.com')
-    await user.type(screen.getByLabelText('Amount (₦)'), '1000')
-    await user.click(screen.getByRole('button', { name: 'Pay in salary' }))
-    expect(await screen.findByText("This customer hasn't finished identity verification.")).toBeInTheDocument()
-  })
-})
