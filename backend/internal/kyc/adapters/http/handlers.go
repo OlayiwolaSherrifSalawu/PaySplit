@@ -54,7 +54,7 @@ func (h *Handler) Mount(api chi.Router) {
 func (h *Handler) applicant(r *http.Request) (kycapp.Applicant, kycapp.RequestMeta) {
 	p, _ := identityhttp.PrincipalFrom(r.Context())
 	ip, ua := identityhttp.RequestMeta(r, h.hops)
-	return kycapp.Applicant{UserID: p.User.ID, FirstName: p.User.FirstName, LastName: p.User.LastName},
+	return kycapp.Applicant{UserID: p.User.ID, FirstName: p.User.FirstName, LastName: p.User.LastName, Email: p.User.Email},
 		kycapp.RequestMeta{IP: ip, UserAgent: ua}
 }
 

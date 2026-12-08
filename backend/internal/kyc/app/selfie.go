@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/domain"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/shared/sealed"
 )
 
 // KindProvisionAccount must equal payments' job kind (pinned by a test).
@@ -75,7 +76,17 @@ func (s *Service) SubmitSelfie(ctx context.Context, a Applicant, idType, number 
 			return err
 		}
 		if c.Status == domain.StatusApproved {
-			if err := tx.Enqueue(ctx, KindProvisionAccount, map[string]string{"userId": a.UserID.String()}); err != nil {
+			// The provider needs the full ID number to open the account, and
+			// we don't keep it: it rides in the job sealed (AES-GCM) and the
+			// job row is deleted once the account exists.
+			idSealed, err := sealed.Seal(s.IDKey, num)
+			if err != nil {
+				return err
+			}
+			if err := tx.Enqueue(ctx, KindProvisionAccount, map[string]string{
+				"userId": a.UserID.String(), "name": a.FirstName + " " + a.LastName, "email": a.Email,
+				"idType": string(t), "idSealed": idSealed,
+			}); err != nil {
 				return err
 			}
 			if err := s.audit(ctx, tx, a, "kyc.approved", meta, nil); err != nil {

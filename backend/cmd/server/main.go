@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/argon2"
 	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
@@ -24,7 +25,9 @@ import (
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/brevo"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/logmail"
 	notifyapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/fakebank"
 	paymentshttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/http"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/monnify"
 	paymentspg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/postgres"
 	paymentsapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/config"
@@ -92,8 +95,27 @@ func run(logger *slog.Logger) error {
 	kyc := kycapp.NewService(kycpg.NewStore(pool), idv, selfie, cfg.IDHashKey, time.Now)
 	kycHTTP := kychttp.NewHandler(kyc, cfg.TrustedProxyHops, logger)
 
-	// Payments: expected salary day (money movement arrives in M3/M4).
-	paymentsHTTP := paymentshttp.NewHandler(paymentsapp.NewService(paymentspg.NewStore(pool), time.Now), logger)
+	// Payments: Monnify when configured (config.Load guarantees it in
+	// production), otherwise the fake bank with a development webhook secret.
+	var provider paymentsapp.AccountProvider = &fakebank.Provider{}
+	webhookSecret := []byte(fakebank.WebhookSecret)
+	if cfg.Monnify() {
+		provider = monnify.New(cfg.MonnifyBaseURL, cfg.MonnifyAPIKey, cfg.MonnifySecretKey, cfg.MonnifyContractCode)
+		webhookSecret = []byte(cfg.MonnifySecretKey)
+	}
+	logger.Info("payments provider", "monnify", cfg.Monnify(), "base", cfg.MonnifyBaseURL)
+	// The sealed ID in the provision job is sealed by KYC with the same key.
+	payments := paymentsapp.NewService(paymentspg.NewStore(pool), provider, monnify.Webhook{Secret: webhookSecret}, cfg.IDHashKey, time.Now)
+	paymentsHTTP := paymentshttp.NewHandler(payments, logger, paymentshttp.AdminDeps{
+		FindCustomer: func(ctx context.Context, email string) (uuid.UUID, error) {
+			u, err := identity.CustomerByEmail(ctx, email)
+			return u.ID, err
+		},
+		Eligible: func(ctx context.Context, id uuid.UUID) (bool, error) {
+			d, err := kyc.CheckEligibility(ctx, id, kycapp.ActionReceiveSalary)
+			return d.Allowed, err
+		},
+	})
 
 	// Email: Brevo when configured (config.Load guarantees it in production),
 	// otherwise the development log mailer.
@@ -103,10 +125,11 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("mailer ready", "brevo", cfg.BrevoAPIKey != "")
 
-	// Background worker: sends queued emails (and later, money jobs).
+	// Background worker: sends queued emails and creates salary accounts.
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	worker := &jobs.Worker{Pool: pool, Logger: logger, Handlers: map[string]jobs.Handler{
-		notifyapp.KindEmailSend: notifyapp.HandleEmailJob(mailer),
+		notifyapp.KindEmailSend:          notifyapp.HandleEmailJob(mailer),
+		paymentsapp.KindProvisionAccount: payments.HandleProvisionJob,
 	}}
 	workerDone := make(chan struct{})
 	go func() { worker.Run(workerCtx); close(workerDone) }()

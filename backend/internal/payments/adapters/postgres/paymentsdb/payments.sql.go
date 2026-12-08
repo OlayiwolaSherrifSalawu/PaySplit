@@ -23,6 +23,157 @@ func (q *Queries) GetSalaryDay(ctx context.Context, userID uuid.UUID) (int32, er
 	return day, err
 }
 
+const getVirtualAccount = `-- name: GetVirtualAccount :one
+SELECT user_id, provider, account_reference, bank_name, bank_code, account_number, account_name, created_at FROM virtual_accounts WHERE user_id = $1
+`
+
+func (q *Queries) GetVirtualAccount(ctx context.Context, userID uuid.UUID) (VirtualAccount, error) {
+	row := q.db.QueryRow(ctx, getVirtualAccount, userID)
+	var i VirtualAccount
+	err := row.Scan(
+		&i.UserID,
+		&i.Provider,
+		&i.AccountReference,
+		&i.BankName,
+		&i.BankCode,
+		&i.AccountNumber,
+		&i.AccountName,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getVirtualAccountByRef = `-- name: GetVirtualAccountByRef :one
+SELECT va.user_id, va.provider, va.account_reference, va.bank_name, va.bank_code, va.account_number, va.account_name, va.created_at, u.first_name, u.email
+FROM virtual_accounts va JOIN users u ON u.id = va.user_id
+WHERE va.account_reference = $1
+`
+
+type GetVirtualAccountByRefRow struct {
+	UserID           uuid.UUID
+	Provider         string
+	AccountReference string
+	BankName         string
+	BankCode         string
+	AccountNumber    string
+	AccountName      string
+	CreatedAt        time.Time
+	FirstName        string
+	Email            string
+}
+
+// The customer's name and email come along for the "salary received" email.
+func (q *Queries) GetVirtualAccountByRef(ctx context.Context, accountReference string) (GetVirtualAccountByRefRow, error) {
+	row := q.db.QueryRow(ctx, getVirtualAccountByRef, accountReference)
+	var i GetVirtualAccountByRefRow
+	err := row.Scan(
+		&i.UserID,
+		&i.Provider,
+		&i.AccountReference,
+		&i.BankName,
+		&i.BankCode,
+		&i.AccountNumber,
+		&i.AccountName,
+		&i.CreatedAt,
+		&i.FirstName,
+		&i.Email,
+	)
+	return i, err
+}
+
+const insertSalaryPayment = `-- name: InsertSalaryPayment :exec
+INSERT INTO salary_payments (user_id, provider, provider_reference, amount_kobo, paid_at, entry_id)
+VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type InsertSalaryPaymentParams struct {
+	UserID            uuid.UUID
+	Provider          string
+	ProviderReference string
+	AmountKobo        int64
+	PaidAt            time.Time
+	EntryID           uuid.UUID
+}
+
+func (q *Queries) InsertSalaryPayment(ctx context.Context, arg InsertSalaryPaymentParams) error {
+	_, err := q.db.Exec(ctx, insertSalaryPayment,
+		arg.UserID,
+		arg.Provider,
+		arg.ProviderReference,
+		arg.AmountKobo,
+		arg.PaidAt,
+		arg.EntryID,
+	)
+	return err
+}
+
+const insertVirtualAccount = `-- name: InsertVirtualAccount :exec
+INSERT INTO virtual_accounts (user_id, provider, account_reference, bank_name, bank_code, account_number, account_name, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (user_id) DO NOTHING
+`
+
+type InsertVirtualAccountParams struct {
+	UserID           uuid.UUID
+	Provider         string
+	AccountReference string
+	BankName         string
+	BankCode         string
+	AccountNumber    string
+	AccountName      string
+	CreatedAt        time.Time
+}
+
+func (q *Queries) InsertVirtualAccount(ctx context.Context, arg InsertVirtualAccountParams) error {
+	_, err := q.db.Exec(ctx, insertVirtualAccount,
+		arg.UserID,
+		arg.Provider,
+		arg.AccountReference,
+		arg.BankName,
+		arg.BankCode,
+		arg.AccountNumber,
+		arg.AccountName,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const recentSalaryPayments = `-- name: RecentSalaryPayments :many
+SELECT provider_reference, amount_kobo, paid_at FROM salary_payments
+WHERE user_id = $1 ORDER BY paid_at DESC, created_at DESC LIMIT $2
+`
+
+type RecentSalaryPaymentsParams struct {
+	UserID uuid.UUID
+	Limit  int32
+}
+
+type RecentSalaryPaymentsRow struct {
+	ProviderReference string
+	AmountKobo        int64
+	PaidAt            time.Time
+}
+
+func (q *Queries) RecentSalaryPayments(ctx context.Context, arg RecentSalaryPaymentsParams) ([]RecentSalaryPaymentsRow, error) {
+	rows, err := q.db.Query(ctx, recentSalaryPayments, arg.UserID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecentSalaryPaymentsRow
+	for rows.Next() {
+		var i RecentSalaryPaymentsRow
+		if err := rows.Scan(&i.ProviderReference, &i.AmountKobo, &i.PaidAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertSalaryDay = `-- name: UpsertSalaryDay :exec
 INSERT INTO salary_schedules (user_id, day, updated_at) VALUES ($1, $2, $3)
 ON CONFLICT (user_id) DO UPDATE SET day = EXCLUDED.day, updated_at = EXCLUDED.updated_at

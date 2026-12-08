@@ -104,6 +104,17 @@ type RateEvent struct {
 	CreatedAt time.Time
 }
 
+type SalaryPayment struct {
+	ID                uuid.UUID
+	UserID            uuid.UUID
+	Provider          string
+	ProviderReference string
+	AmountKobo        int64
+	PaidAt            time.Time
+	EntryID           uuid.UUID
+	CreatedAt         time.Time
+}
+
 type SalarySchedule struct {
 	UserID    uuid.UUID
 	Day       int32
@@ -132,4 +143,15 @@ type User struct {
 	EmailVerifiedAt *time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+type VirtualAccount struct {
+	UserID           uuid.UUID
+	Provider         string
+	AccountReference string
+	BankName         string
+	BankCode         string
+	AccountNumber    string
+	AccountName      string
+	CreatedAt        time.Time
 }

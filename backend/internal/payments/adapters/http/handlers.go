@@ -1,13 +1,15 @@
-// Package paymentshttp exposes payment settings over HTTP. In M2 that is
-// only the expected salary day; money routes arrive in M3/M4.
+// Package paymentshttp exposes payments over HTTP: the salary day, the
+// salary account, the provider's webhook and the admin's simulated pay-in.
 package paymentshttp
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
 	identitydomain "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/domain"
@@ -16,22 +18,42 @@ import (
 )
 
 type Handler struct {
-	svc *paymentsapp.Service
-	log *slog.Logger
+	svc   *paymentsapp.Service
+	log   *slog.Logger
+	admin AdminDeps
 }
 
-func NewHandler(svc *paymentsapp.Service, log *slog.Logger) *Handler {
-	return &Handler{svc: svc, log: log}
+// AdminDeps is what the pay-in route needs from other contexts, passed in
+// by main so payments doesn't depend on identity or KYC internals.
+type AdminDeps struct {
+	// FindCustomer returns the customer's ID, or an error when no customer
+	// has that email (any error is answered 404).
+	FindCustomer func(ctx context.Context, email string) (uuid.UUID, error)
+	// Eligible is the KYC eligibility check for receiving salary (FR-06).
+	Eligible func(ctx context.Context, userID uuid.UUID) (bool, error)
+}
+
+func NewHandler(svc *paymentsapp.Service, log *slog.Logger, admin AdminDeps) *Handler {
+	return &Handler{svc: svc, log: log, admin: admin}
 }
 
 // Mount adds customer-only routes in a Group (never api.Use; see kychttp).
 // Setting the salary day is configuration, so it is allowed before KYC
 // approval: no eligibility check here.
 func (h *Handler) Mount(api chi.Router) {
+	// Public: the provider calls it server to server. The signature on the
+	// body is the authentication, checked before anything else.
+	api.Post("/webhooks/monnify", h.webhook)
+
 	api.Group(func(r chi.Router) {
 		r.Use(identityhttp.RequireRole(identitydomain.RoleCustomer))
 		r.Get("/salary-schedule", h.get)
 		r.Put("/salary-schedule", h.put)
+		r.Get("/salary-account", h.salaryAccount)
+	})
+	api.Group(func(r chi.Router) {
+		r.Use(identityhttp.RequireRole(identitydomain.RoleAdmin))
+		r.Post("/admin/pay-ins", h.payIn)
 	})
 }
 

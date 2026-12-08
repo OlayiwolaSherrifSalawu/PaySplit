@@ -38,6 +38,7 @@ var subjects = map[string]string{
 	"already_registered": "You already have a PaySplit account",
 	"reset_password":     "Reset your PaySplit password",
 	"password_changed":   "Your PaySplit password was changed",
+	"salary_received":    "Your salary has arrived",
 }
 
 //go:embed templates/*.html

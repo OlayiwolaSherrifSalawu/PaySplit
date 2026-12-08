@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/domain"
 	paymentsapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/shared/sealed"
 )
 
 var jpeg = []byte{0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10}
@@ -36,8 +38,17 @@ func TestSelfiePassApprovesAndQueuesProvision(t *testing.T) {
 		t.Fatalf("provision job: %v", err)
 	}
 	var job paymentsapp.ProvisionAccountJob
-	if err := json.Unmarshal(payload, &job); err != nil || job.UserID != a.UserID.String() {
+	if err := json.Unmarshal(payload, &job); err != nil || job.UserID != a.UserID.String() ||
+		job.Name != "John Musa" || job.Email != a.Email || job.IDType != "nin" {
 		t.Fatalf("payload = %s", payload)
+	}
+	// Monnify needs the full NIN, but it must never sit in the jobs table in
+	// plain text: it travels sealed, and only the ID key opens it.
+	if strings.Contains(string(payload), nin) {
+		t.Fatal("provision payload contains the plain ID number")
+	}
+	if got, err := sealed.Open(e.svc.IDKey, job.IDSealed); err != nil || got != nin {
+		t.Fatalf("sealed ID opens to %q, %v", got, err)
 	}
 	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'payments.provision_account' AND payload->>'userId' = $1`, a.UserID.String()); n != 1 {
 		t.Fatalf("provision jobs = %d, want exactly 1", n)

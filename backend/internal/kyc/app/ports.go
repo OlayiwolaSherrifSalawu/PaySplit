@@ -19,6 +19,7 @@ var ErrNotFound = errors.New("kyc: not found")
 type Applicant struct {
 	UserID              uuid.UUID
 	FirstName, LastName string
+	Email               string // passed on to the salary account provider
 }
 
 // RequestMeta is who-and-where, for the audit log.

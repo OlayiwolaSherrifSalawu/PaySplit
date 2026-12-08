@@ -6,17 +6,59 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	ledger "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/domain"
 )
 
-var ErrNotFound = errors.New("payments: not found")
+var (
+	ErrNotFound = errors.New("payments: not found")
+	// ErrDuplicateEntry: this event's ledger entry already exists.
+	ErrDuplicateEntry = errors.New("payments: already recorded")
+)
 
-// Store persists payments data (M2: the salary day only).
+// Store persists payments data.
 type Store interface {
 	SalaryDay(ctx context.Context, userID uuid.UUID) (int, error) // ErrNotFound when unset
 	SetSalaryDay(ctx context.Context, userID uuid.UUID, day int, now time.Time) error
+
+	VirtualAccount(ctx context.Context, userID uuid.UUID) (VirtualAccount, error) // ErrNotFound
+	RecentSalaryPayments(ctx context.Context, userID uuid.UUID, limit int) ([]SalaryPayment, error)
+	SalaryBalance(ctx context.Context, userID uuid.UUID) (int64, error) // 0 when no account yet
+
+	// InTx runs fn in one database transaction: commit if it returns nil.
+	InTx(ctx context.Context, fn func(Tx) error) error
+}
+
+// Tx is what a money-in transaction can do. Everything in it commits or
+// rolls back together: the payment row, the ledger entry and the email job.
+type Tx interface {
+	VirtualAccountByRef(ctx context.Context, ref string) (VirtualAccount, Customer, error) // ErrNotFound
+	SaveVirtualAccount(ctx context.Context, userID uuid.UUID, va VirtualAccount, now time.Time) error
+	SalaryAccountID(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) // created on first use
+	ClearingAccountID(ctx context.Context) (uuid.UUID, error)
+	Post(ctx context.Context, e ledger.Entry) (uuid.UUID, error) // ErrDuplicateEntry
+	InsertSalaryPayment(ctx context.Context, p SalaryPayment) error
+	SalaryBalance(ctx context.Context, userID uuid.UUID) (int64, error)
+	Enqueue(ctx context.Context, kind string, payload any) error
+}
+
+// Customer is who a salary account belongs to (for the email).
+type Customer struct {
+	UserID    uuid.UUID
+	FirstName string
+	Email     string
+}
+
+type SalaryPayment struct {
+	UserID     uuid.UUID
+	Provider   string
+	Reference  string
+	AmountKobo int64
+	PaidAt     time.Time
+	EntryID    uuid.UUID
 }
 
 // ValidationError carries one message per invalid field.
 type ValidationError struct{ Fields map[string]string }
 
-func (e ValidationError) Error() string { return "invalid salary schedule" }
+func (e ValidationError) Error() string { return "payments: invalid input" }
