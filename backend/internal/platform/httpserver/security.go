@@ -32,6 +32,9 @@ func securityHeaders(production bool) func(http.Handler) http.Handler {
 			h.Set("Referrer-Policy", "no-referrer")
 			h.Set("X-Frame-Options", "DENY") // no clickjacking via iframes
 			h.Set("Cross-Origin-Opener-Policy", "same-origin")
+			// Only our own pages may use the camera (the selfie step);
+			// nothing may use the microphone or location.
+			h.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
 			next.ServeHTTP(w, r)
 		})
 	}

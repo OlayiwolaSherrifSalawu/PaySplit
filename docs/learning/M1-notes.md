@@ -132,7 +132,8 @@ They're stored in a `rate_events` table, so they survive restarts and would work
 ## 11. The audit log
 
 - `audit_events` records who did what, when, from which IP and user agent: registrations, logins (with which door), resets and so on.
-- **Append-only, enforced by the database:** a trigger raises an error on UPDATE or DELETE. Even a bug or a compromised app account can't rewrite history.
+- **Append-only against the app's own code:** a trigger raises an error on UPDATE or DELETE, so a bug (or SQL injection through the app) can't rewrite history.
+- **Correction (security audit):** that does *not* stop someone holding the database password. The app's DB role owns the tables (it runs the migrations), and an owner can `TRUNCATE` (row triggers don't fire), disable the trigger or drop the table. The proper fix is two roles: a migration role that owns the schema, and an app role granted only `INSERT, SELECT` on the audit tables, plus a `BEFORE TRUNCATE` trigger. Planned with the M3 ledger, which needs the same protection.
 
 ## 12. Admins
 
@@ -176,8 +177,11 @@ They're stored in a `rate_events` table, so they survive restarts and would work
 
 ## 17. Known limits (say these before the interviewer does)
 
-- No per-IP cap across *different* emails, so one IP can trigger verification emails to many addresses. Brevo's 300/day quota bounds it.
-- Rate-limit checks aren't atomic, so bursts can slightly exceed a limit.
+- No per-IP cap across *different* emails for **verification emails**, so one IP can trigger them to many addresses. Brevo's 300/day quota bounds it. (Logins now do have a per-IP cap; see the hardening entry in the build log.)
+- ~~Rate-limit checks aren't atomic.~~ Fixed after the security audit: a burst *did* bypass the login lockout entirely (1,000 simultaneous guesses all got through), not "slightly". Limits now reserve atomically under a Postgres advisory lock.
+- Password policy is 8+ characters with a letter and a digit. Current NIST/ASVS guidance prefers 12–15+ characters, no composition rules, and a breached-password check. Planned.
+- The Argon2 concurrency limit (4 at once) doesn't give up when the client disconnects, so a flood can still queue work. The per-IP and sign-up limits now bound it.
+- Audit IPs, rate events and dead jobs are never cleaned up (no retention schedule yet).
 - Dead email jobs keep their payload, including the token link. They expire in ≤24 h, but a cleanup job would be tidier.
 - No 2FA for admins yet.
 - `TRUSTED_PROXY_HOPS` depends on Render's proxy chain and must be re-measured if it changes.

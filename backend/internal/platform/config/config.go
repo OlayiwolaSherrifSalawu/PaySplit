@@ -41,7 +41,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Port:        withDefault(getenv("PORT"), "8080"),
 		DatabaseURL: strings.TrimSpace(getenv("DATABASE_URL")),
-		AppEnv:      withDefault(getenv("APP_ENV"), "development"),
+		AppEnv:      strings.TrimSpace(getenv("APP_ENV")),
 		AppBaseURL:  strings.TrimRight(strings.TrimSpace(getenv("APP_BASE_URL")), "/"),
 		BrevoAPIKey: strings.TrimSpace(getenv("BREVO_API_KEY")),
 		MailFrom:    strings.TrimSpace(getenv("MAIL_FROM")),
@@ -53,6 +53,11 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	var problems []string
+	// No default: a missing APP_ENV must not quietly mean "development"
+	// (fake KYC, a non-Secure cookie, no HSTS) on a production server.
+	if cfg.AppEnv != "development" && cfg.AppEnv != "production" {
+		problems = append(problems, `APP_ENV must be "development" or "production"`)
+	}
 	if v := strings.TrimSpace(getenv("TRUSTED_PROXY_HOPS")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > 10 {
@@ -79,10 +84,13 @@ func Load(getenv func(string) string) (Config, error) {
 				missing = append(missing, req.name)
 			}
 		}
+		if !strings.HasPrefix(cfg.DojahBaseURL, "https://") {
+			problems = append(problems, "DOJAH_BASE_URL must use https://")
+		}
 		if n := len(cfg.IDHashKey); n > 0 && n < 32 {
 			problems = append(problems, "ID_HASH_KEY must be at least 32 characters")
 		}
-	} else {
+	} else if cfg.AppEnv == "development" {
 		if cfg.AppBaseURL == "" {
 			cfg.AppBaseURL = "http://localhost:5173" // the Vite dev server
 		}
@@ -105,3 +113,7 @@ func withDefault(v, def string) string {
 	}
 	return def
 }
+
+// DojahSandbox reports whether KYC calls go to Dojah's sandbox, which
+// returns canned "pass" answers for any BVN or face.
+func (c Config) DojahSandbox() bool { return strings.Contains(c.DojahBaseURL, "sandbox.") }

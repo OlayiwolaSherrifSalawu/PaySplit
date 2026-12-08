@@ -18,7 +18,7 @@ web:               ## build the frontend into the Go embed directory
 	cd web && npm run build
 
 run: web           ## build frontend, then run the server against local Postgres
-	cd backend && DATABASE_URL='$(LOCAL_DB)' go run ./cmd/server
+	cd backend && APP_ENV=development DATABASE_URL='$(LOCAL_DB)' go run ./cmd/server
 
 docker:            ## build the production image
 	docker build -t paysplit .

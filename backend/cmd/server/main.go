@@ -84,7 +84,11 @@ func run(logger *slog.Logger) error {
 		d := dojah.New(cfg.DojahBaseURL, cfg.DojahAppID, cfg.DojahSecretKey)
 		idv, selfie = d, d
 	}
-	logger.Info("kyc provider", "dojah", cfg.DojahAppID != "" && cfg.DojahSecretKey != "")
+	logger.Info("kyc provider", "dojah", cfg.DojahAppID != "" && cfg.DojahSecretKey != "", "sandbox", cfg.DojahSandbox())
+	if cfg.IsProduction() && cfg.DojahSandbox() {
+		// Say it loudly: the sandbox returns "pass" for any BVN and any face.
+		logger.Warn("KYC is using the Dojah SANDBOX: identity and selfie results are canned, not real verification")
+	}
 	kyc := kycapp.NewService(kycpg.NewStore(pool), idv, selfie, cfg.IDHashKey, time.Now)
 	kycHTTP := kychttp.NewHandler(kyc, cfg.TrustedProxyHops, logger)
 

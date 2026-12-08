@@ -152,7 +152,11 @@ func TestKycRoutesNeedCustomer(t *testing.T) {
 
 func TestKycStatusJSON(t *testing.T) {
 	a := newAPI(t, fake.Provider{})
-	m := expect(t, a.do(t, "GET", "/api/kyc", nil, a.login(t, "customer")), 200, "")
+	rec := a.do(t, "GET", "/api/kyc", nil, a.login(t, "customer"))
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store (personal data)", cc)
+	}
+	m := expect(t, rec, 200, "")
 	for _, k := range []string{"status", "nextStep", "country", "phoneMasked", "idType", "idMasked", "attemptsLeft", "lastFailure"} {
 		if _, ok := m[k]; !ok {
 			t.Errorf("missing key %q in %v", k, m)

@@ -575,6 +575,21 @@ A standards audit (OWASP ASVS L2, API Top 10, NIST 800-63B, NDPA) found the M1 l
 - **Config:** `ID_HASH_KEY` is required in production (32+ characters) and never echoed in errors. Development uses a fixed non-secret default.
 - **Tests:** each KYC test gets a random fingerprint key, because every test uses the same demo NIN in one shared database.
 
+### Security hardening 3: safe defaults and headers (audit M5, L3)
+- **`APP_ENV` must be stated:** `development` or `production`, anything else refuses to start. A missing value used to mean development: fake KYC that approves "John Musa", a cookie without `Secure`, no HSTS. `make run` now sets `APP_ENV=development`.
+- **Production requires `DOJAH_BASE_URL` to be `https://`**, and logs a loud warning when it's the sandbox (which returns "pass" for any BVN or face).
+- **`Cache-Control: no-store` on every `/api` response** (they carry names, emails and KYC status). chi doesn't run `api.Use` middleware for the sub-router's NotFound handler, so that's wrapped separately.
+- **`Permissions-Policy: camera=(self), microphone=(), geolocation=()`:** only our pages may use the camera (the selfie step).
+- **Notes corrected:** the audit log is append-only against the app's code, *not* against someone holding the DB password (the app role owns the tables). Proper fix (separate migration and app roles) planned with the M3 ledger.
+
+### Security audit: deferred, with reasons
+- **Separate DB roles** for append-only tables: needs a migration role set up on Neon; do it with the M3 ledger.
+- **Privacy notice and consent** before the selfie, naming Dojah and the purpose; a **retention job** (sessions, tokens, rate events, dead jobs, audit IPs); a short DPIA. NDPA points are principle-level; check exact sections.
+- **Password policy** (12+ chars, breached-password check), **admin 2FA** (must ship with M5 admin tools), shorter customer sessions or step-up auth before money moves (M4).
+- **CI supply chain:** pin actions to SHAs, `permissions: contents: read`, govulncheck and npm audit in CI, Dependabot.
+- **Smaller:** `sslmode=verify-full` for Neon, audit 403s, name character rules, per-IP KYC cap, Argon2 wait honouring cancellation.
+- **Pending decision:** one "details don't match" reason instead of name vs date of birth.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.

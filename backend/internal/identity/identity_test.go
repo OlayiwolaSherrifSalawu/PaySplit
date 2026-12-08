@@ -4,11 +4,11 @@
 package identity_test
 
 import (
-	"crypto/rand"
-	"fmt"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"sync"
