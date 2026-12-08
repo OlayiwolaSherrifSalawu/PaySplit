@@ -113,7 +113,7 @@ func TestWalletLimit(t *testing.T) {
 	u := e.user(t)
 	ctx := context.Background()
 	for i := range app.MaxWallets {
-		if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "W"+string(rune('a'+i)), Category: "savings", Target: ""}); err != nil {
+		if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "W" + string(rune('a'+i)), Category: "savings", Target: ""}); err != nil {
 			t.Fatal(err)
 		}
 	}

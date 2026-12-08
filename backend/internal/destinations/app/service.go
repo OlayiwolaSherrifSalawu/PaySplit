@@ -71,12 +71,12 @@ type Tx interface {
 	LockUser(ctx context.Context, userID uuid.UUID) error
 	CountWallets(ctx context.Context, userID uuid.UUID) (int, error)
 	InsertWallet(ctx context.Context, userID uuid.UUID, w Wallet) (Wallet, error) // ErrNameTaken
-	WalletForUpdate(ctx context.Context, userID, id uuid.UUID) (Wallet, error)                      // ErrNotFound; with balance
+	WalletForUpdate(ctx context.Context, userID, id uuid.UUID) (Wallet, error)    // ErrNotFound; with balance
 	UpdateWallet(ctx context.Context, userID, id uuid.UUID, w Wallet) (Wallet, error)
 	ArchiveWallet(ctx context.Context, userID, id uuid.UUID, now time.Time) error
 	CountBeneficiaries(ctx context.Context, userID uuid.UUID) (int, error)
-	InsertBeneficiary(ctx context.Context, userID uuid.UUID, b Beneficiary) (Beneficiary, error) // ErrBeneficiaryExists
-	ArchiveBeneficiary(ctx context.Context, userID, id uuid.UUID, now time.Time) error           // ErrNotFound
+	InsertBeneficiary(ctx context.Context, userID uuid.UUID, b Beneficiary) (Beneficiary, error)                            // ErrBeneficiaryExists
+	ArchiveBeneficiary(ctx context.Context, userID, id uuid.UUID, now time.Time) error                                      // ErrNotFound
 	UpdateBeneficiary(ctx context.Context, userID, id uuid.UUID, nickname, category, narration string) (Beneficiary, error) // ErrNotFound
 
 	// LockSalary locks the customer's salary ledger account row: always
