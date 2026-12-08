@@ -488,6 +488,15 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 - **Provider outage:** the transaction rolls back, so nothing changes. An `error` check is then recorded in its own small transaction, and the user gets `ErrProviderUnavailable`, which becomes a 503 later.
 - **Failure reasons** name the part that failed (`not_found`, `name_mismatch`, `dob_mismatch`), never the record's values.
 
+### M2 Task 5: selfie, approval, eligibility
+- **`SubmitSelfie`:**
+  - It checks the ID type and last 4 match the passed identity step **before** calling the provider. The face is compared with that ID's photo, so a different ID makes no sense.
+  - **Pass rule:** live, liveness ≥ 50, and face match ≥ 80. Our bar applies even when Dojah says "match" at 70.
+- **Approval, all in one transaction:** set approved, write the check and audit events, and enqueue a `payments.provision_account` job `{userId}`. No worker handles that kind until M3, so it waits safely.
+  - A rejected user gets no job. That's tested.
+- **`CheckEligibility(user, action)`:** the single gate for money actions. In M2 it allows an action iff the status is approved; otherwise it returns a reason and `nextStep`. Balance and limit checks come after it in M3/M4.
+- **Contexts stay decoupled:** `kyc/app` repeats the job kind string instead of importing payments. A test pins the two constants together.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
