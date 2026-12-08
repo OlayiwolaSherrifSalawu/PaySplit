@@ -1,0 +1,72 @@
+// Package postgres is the reporting store: read-only queries over the
+// ledger, split, transfer and salary tables.
+package postgres
+
+import (
+	"context"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/reporting/adapters/postgres/reportingdb"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/reporting/app"
+)
+
+type Store struct{ q *reportingdb.Queries }
+
+var _ app.Store = (*Store)(nil)
+
+func NewStore(pool *pgxpool.Pool) *Store { return &Store{q: reportingdb.New(pool)} }
+
+func (s *Store) Transactions(ctx context.Context, userID uuid.UUID, f app.TxFilter, after *app.Cursor, limit int) ([]app.TxRecord, error) {
+	p := reportingdb.TransactionsParams{UserID: userID, WalletID: f.WalletID, BeneficiaryID: f.BeneficiaryID,
+		FromAt: f.From, ToAt: f.To, RowLimit: int32(limit)}
+	if f.Type != "" {
+		k := app.EntryKind(f.Type)
+		p.Kind = &k
+	}
+	if f.Status != "" {
+		p.Status = &f.Status
+	}
+	if f.Query != "" {
+		pat := "%" + likeEscaper.Replace(f.Query) + "%"
+		p.Pattern = &pat
+	}
+	if after != nil {
+		p.AfterAt, p.AfterID = &after.CreatedAt, &after.ID
+	}
+	rows, err := s.q.Transactions(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]app.TxRecord, len(rows))
+	for i, r := range rows {
+		out[i] = record(r)
+	}
+	return out, nil
+}
+
+func (s *Store) Transaction(ctx context.Context, userID, entryID uuid.UUID) (app.TxRecord, error) {
+	rows, err := s.q.Transactions(ctx, reportingdb.TransactionsParams{UserID: userID, EntryID: &entryID, RowLimit: 1})
+	if err != nil {
+		return app.TxRecord{}, err
+	}
+	if len(rows) == 0 {
+		return app.TxRecord{}, app.ErrNotFound
+	}
+	return record(rows[0]), nil
+}
+
+// likeEscaper makes the customer's search text literal: % and _ are
+// wildcards in ILIKE, and backslash is its escape character.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func record(r reportingdb.TransactionsRow) app.TxRecord {
+	return app.TxRecord{EntryID: r.ID, EntryReference: r.EntryReference, Kind: r.Kind, CreatedAt: r.CreatedAt,
+		AmountKobo: r.AmountKobo, Status: r.Status, Description: r.Description, WalletID: r.WalletID,
+		WalletName: r.WalletName, LineLabel: r.LineLabel, ExecutionID: r.ExecutionID, RuleID: r.RuleID,
+		Trigger: r.RunTrigger, TransferID: r.TransferID, TransferRef: r.TransferReference, AccountName: r.AccountName,
+		BankName: r.BankName, AccountNumber: r.AccountNumber, FailureReason: r.FailureReason,
+		TransferProvider: r.TransferProviderReference, SalaryProvider: r.SalaryProviderReference}
+}

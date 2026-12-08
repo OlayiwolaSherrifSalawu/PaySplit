@@ -85,3 +85,12 @@ sql:
         out: "internal/splitting/adapters/postgres/splittingdb"
         sql_package: "pgx/v5"
         emit_pointers_for_null_types: true
+  - engine: "postgresql"
+    schema: "db/migrations"
+    queries: "db/queries/reporting"
+    gen:
+      go:
+        package: "reportingdb"
+        out: "internal/reporting/adapters/postgres/reportingdb"
+        sql_package: "pgx/v5"
+        emit_pointers_for_null_types: true

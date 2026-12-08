@@ -1,0 +1,424 @@
+// Integration tests for the reporting read model (FR-21 to FR-23). The data
+// is made by the real services (split, transfer webhooks, withdraw), so the
+// tests prove the read model matches what the money code writes.
+package reporting_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	destbankdir "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/bankdir"
+	destpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/postgres"
+	destapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/app"
+	ledgerpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/adapters/postgres"
+	ledger "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/domain"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/fakebank"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/monnify"
+	paypg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/postgres"
+	payapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/database/dbtest"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/reporting/adapters/postgres"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/reporting/app"
+	splitpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/adapters/postgres"
+	splitapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/app"
+)
+
+type env struct {
+	pool    *pgxpool.Pool
+	svc     *app.Service
+	split   *splitapp.Service
+	pay     *payapp.Service
+	dest    *destapp.Service
+	codec   monnify.Webhook
+	payouts *fakebank.Payouts
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	pool := dbtest.Pool(t)
+	e := &env{pool: pool, codec: monnify.Webhook{Secret: []byte("whsec-test")}, payouts: &fakebank.Payouts{}}
+	e.svc = app.NewService(postgres.NewStore(pool), time.Now)
+	e.split = splitapp.NewService(splitpg.NewStore(pool), time.Now)
+	e.pay = payapp.NewService(paypg.NewStore(pool), &fakebank.Provider{}, e.codec, []byte("reporting-test-seal-key-0123456789abc"), time.Now)
+	e.pay.Payouts = e.payouts
+	e.dest = destapp.NewService(destpg.NewStore(pool), destbankdir.New(&fakebank.Provider{}), time.Now)
+	return e
+}
+
+func (e *env) user(t *testing.T) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(context.Background(),
+		`INSERT INTO users (first_name, last_name, email, password_hash, email_verified_at) VALUES ('Ada','Obi',$1,'x',now()) RETURNING id`,
+		dbtest.UniqueEmail(t)).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (e *env) wallet(t *testing.T, user uuid.UUID, name string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(context.Background(), `INSERT INTO wallets (user_id, name, category) VALUES ($1, $2, 'rent') RETURNING id`, user, name).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ledgerpg.EnsureAccount(context.Background(), e.pool, ledger.KindWallet, &id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (e *env) beneficiary(t *testing.T, user uuid.UUID) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(context.Background(),
+		`INSERT INTO beneficiaries (user_id, bank_code, bank_name, account_number, account_name) VALUES ($1,'044','Access Bank','1234567890','Ahamad Musa') RETURNING id`,
+		user).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// salary credits the salary account and records the payment, as the
+// money-in webhook does.
+func (e *env) salary(t *testing.T, user uuid.UUID, kobo int64) {
+	t.Helper()
+	ctx := context.Background()
+	acct, _ := ledgerpg.EnsureAccount(ctx, e.pool, ledger.KindSalary, &user)
+	clearing, _ := ledgerpg.ProviderClearing(ctx, e.pool)
+	ref := "MNFY|" + uuid.NewString()
+	entry, err := ledgerpg.Post(ctx, e.pool, ledger.Entry{Reference: "salary:test:" + ref, Kind: "salary_in",
+		Postings: []ledger.Posting{{AccountID: clearing, Amount: -kobo}, {AccountID: acct, Amount: kobo}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO salary_payments (user_id, provider, provider_reference, amount_kobo, paid_at, entry_id)
+		VALUES ($1,'test',$2,$3,now(),$4)`, user, ref, kobo, entry); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) rule(t *testing.T, user uuid.UUID, in splitapp.RuleInput) {
+	t.Helper()
+	r, err := e.split.CreateRule(context.Background(), user, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.split.SetStatus(context.Background(), user, r.ID, "active"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type scene struct {
+	user, rent, ben, transfer uuid.UUID
+	ref                       string // our PS- transfer reference
+}
+
+// scenario: salary ₦100,000, then Run Now pays the Rent wallet ₦30,000 and
+// the beneficiary ₦10,000. The transfer is sent and stays pending.
+func (e *env) scenario(t *testing.T) scene {
+	t.Helper()
+	ctx := context.Background()
+	s := scene{user: e.user(t)}
+	s.rent = e.wallet(t, s.user, "Rent")
+	s.ben = e.beneficiary(t, s.user)
+	e.salary(t, s.user, 10000000)
+	e.rule(t, s.user, splitapp.RuleInput{Name: "Rent", DestinationType: "wallet", DestinationID: s.rent, AmountKind: "fixed", Amount: "30000", Priority: 1})
+	e.rule(t, s.user, splitapp.RuleInput{Name: "Mum", DestinationType: "beneficiary", DestinationID: s.ben, AmountKind: "fixed", Amount: "10000", Priority: 2})
+	if _, err := e.split.RunNow(ctx, s.user, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT id, reference FROM transfers WHERE user_id = $1`, s.user).Scan(&s.transfer, &s.ref); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(map[string]string{"transferId": s.transfer.String()})
+	if err := e.pay.HandleSendTransfer(ctx, payload); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// event delivers a signed disbursement webhook for the transfer.
+func (e *env) event(t *testing.T, s scene, status payapp.PayoutStatus) {
+	t.Helper()
+	body, sig, err := e.codec.BuildTransfer(payapp.TransferEvent{Reference: s.ref, ProviderReference: "MFDS-" + s.ref, AmountKobo: 1000000, Status: status})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pay.HandleWebhook(context.Background(), body, sig); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) list(t *testing.T, user uuid.UUID, f app.TxFilter) []app.TxView {
+	t.Helper()
+	if f.Limit == 0 {
+		f.Limit = 100
+	}
+	page, err := e.svc.Transactions(context.Background(), user, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page.Items
+}
+
+func byType(items []app.TxView, typ string) []app.TxView {
+	var out []app.TxView
+	for _, v := range items {
+		if v.Type == typ {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func types(items []app.TxView) []string {
+	out := make([]string, len(items))
+	for i, v := range items {
+		out[i] = v.Type
+	}
+	return out
+}
+
+func TestTransactionTypesAndDirections(t *testing.T) {
+	e := newEnv(t)
+	s := e.scenario(t)
+	if _, err := e.dest.Withdraw(context.Background(), s.user, s.rent, uuid.New(), "5000"); err != nil {
+		t.Fatal(err)
+	}
+	items := e.list(t, s.user, app.TxFilter{})
+	got := types(items)
+	if len(got) != 4 || got[0] != app.TypeWithdrawal || got[3] != app.TypeSalary {
+		t.Fatalf("types = %v", got)
+	}
+	// The split's two entries share a timestamp: compare them as a set.
+	middle := []string{got[1], got[2]}
+	slices.Sort(middle)
+	if middle[0] != app.TypeTransfer || middle[1] != app.TypeWalletAllocation {
+		t.Fatalf("split entries = %v", middle)
+	}
+	want := map[string]struct {
+		dir    string
+		amount int64
+	}{
+		app.TypeWithdrawal:       {"internal", 500000},
+		app.TypeTransfer:         {"out", 1000000},
+		app.TypeWalletAllocation: {"internal", 3000000},
+		app.TypeSalary:           {"in", 10000000},
+	}
+	for _, v := range items {
+		w := want[v.Type]
+		if v.Direction != w.dir || v.AmountKobo != w.amount {
+			t.Errorf("%s: direction %s amount %d; want %s %d", v.Type, v.Direction, v.AmountKobo, w.dir, w.amount)
+		}
+	}
+	alloc := byType(items, app.TypeWalletAllocation)[0]
+	if alloc.Source != "Salary account" || alloc.Destination != "Wallet: Rent" || alloc.Description != "To Rent" {
+		t.Errorf("allocation = %+v", alloc)
+	}
+	tr := byType(items, app.TypeTransfer)[0]
+	if tr.Destination != "Ahamad Musa · Access Bank · ****7890" || tr.Reference != s.ref || tr.Status != app.StatusPending {
+		t.Errorf("transfer = %+v", tr)
+	}
+	if wd := byType(items, app.TypeWithdrawal)[0]; wd.Source != "Wallet: Rent" || wd.Destination != "Salary account" {
+		t.Errorf("withdrawal = %+v", wd)
+	}
+}
+
+func TestTransferLifecycleInList(t *testing.T) {
+	e := newEnv(t)
+	s := e.scenario(t)
+	before := e.list(t, s.user, app.TxFilter{})
+	tr := byType(before, app.TypeTransfer)[0]
+	if tr.Status != app.StatusPending {
+		t.Fatalf("status = %s", tr.Status)
+	}
+	e.event(t, s, payapp.PayoutSuccess)
+	after := e.list(t, s.user, app.TxFilter{})
+	if got := byType(after, app.TypeTransfer)[0]; got.ID != tr.ID || got.Status != app.StatusSuccessful {
+		t.Fatalf("after success = %+v", got)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("paying out added rows: %d → %d", len(before), len(after))
+	}
+	e.event(t, s, payapp.PayoutReversed)
+	final := e.list(t, s.user, app.TxFilter{})
+	if got := byType(final, app.TypeTransfer)[0]; got.Status != app.StatusReversed {
+		t.Fatalf("after reversal = %+v", got)
+	}
+	rev := byType(final, app.TypeReversal)
+	if len(final) != len(before)+1 || len(rev) != 1 || rev[0].Direction != "in" || rev[0].AmountKobo != 1000000 {
+		t.Fatalf("rows %d → %d, reversal = %+v", len(before), len(final), rev)
+	}
+}
+
+func TestFailedTransferShowsRefund(t *testing.T) {
+	e := newEnv(t)
+	s := e.scenario(t)
+	e.event(t, s, payapp.PayoutFailed)
+	items := e.list(t, s.user, app.TxFilter{})
+	tr := byType(items, app.TypeTransfer)[0]
+	refund := byType(items, app.TypeRefund)
+	if tr.Status != app.StatusFailed || len(refund) != 1 || refund[0].Direction != "in" {
+		t.Fatalf("transfer = %+v, refund = %+v", tr, refund)
+	}
+	d, err := e.svc.Transaction(context.Background(), s.user, tr.ID)
+	if err != nil || d.NextStep == "" || d.ReceiptAvailable {
+		t.Fatalf("detail = %+v, %v", d, err)
+	}
+}
+
+func TestTransactionFilters(t *testing.T) {
+	e := newEnv(t)
+	s := e.scenario(t)
+	if _, err := e.dest.Withdraw(context.Background(), s.user, s.rent, uuid.New(), "5000"); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("type", func(t *testing.T) {
+		if got := e.list(t, s.user, app.TxFilter{Type: app.TypeTransfer}); len(got) != 1 {
+			t.Fatalf("got %v", types(got))
+		}
+	})
+	t.Run("status", func(t *testing.T) {
+		got := e.list(t, s.user, app.TxFilter{Status: app.StatusPending})
+		if len(got) == 0 {
+			t.Fatal("no pending rows")
+		}
+		for _, v := range got {
+			if v.Status != app.StatusPending {
+				t.Fatalf("got %+v", v)
+			}
+		}
+	})
+	t.Run("wallet", func(t *testing.T) {
+		got := types(e.list(t, s.user, app.TxFilter{WalletID: &s.rent}))
+		slices.Sort(got)
+		if !slices.Equal(got, []string{app.TypeWalletAllocation, app.TypeWithdrawal}) {
+			t.Fatalf("got %v", got)
+		}
+	})
+	t.Run("beneficiary", func(t *testing.T) {
+		if got := types(e.list(t, s.user, app.TxFilter{BeneficiaryID: &s.ben})); !slices.Equal(got, []string{app.TypeTransfer}) {
+			t.Fatalf("got %v", got)
+		}
+	})
+	t.Run("dates", func(t *testing.T) {
+		from, to := time.Now().Add(time.Hour), time.Now().Add(2*time.Hour)
+		if got := e.list(t, s.user, app.TxFilter{From: &from, To: &to}); len(got) != 0 {
+			t.Fatalf("got %v", types(got))
+		}
+	})
+	t.Run("reference", func(t *testing.T) {
+		if got := e.list(t, s.user, app.TxFilter{Query: s.ref}); len(got) != 1 || got[0].Type != app.TypeTransfer {
+			t.Fatalf("got %v", types(got))
+		}
+	})
+	t.Run("description any case", func(t *testing.T) {
+		got := e.list(t, s.user, app.TxFilter{Query: "rENT"})
+		if len(got) != 2 {
+			t.Fatalf("got %v", types(got))
+		}
+		for _, v := range got {
+			if !strings.Contains(strings.ToLower(v.Description), "rent") {
+				t.Fatalf("got %+v", v)
+			}
+		}
+	})
+	t.Run("percent is literal", func(t *testing.T) {
+		if got := e.list(t, s.user, app.TxFilter{Query: "%"}); len(got) != 0 {
+			t.Fatalf("got %v", types(got))
+		}
+	})
+	t.Run("unknown type or status", func(t *testing.T) {
+		for _, f := range []app.TxFilter{{Type: "gift"}, {Status: "lost"}, {Limit: 101}} {
+			var ve app.ValidationError
+			if _, err := e.svc.Transactions(context.Background(), s.user, f); !errors.As(err, &ve) {
+				t.Fatalf("%+v: err = %v", f, err)
+			}
+		}
+	})
+	t.Run("beneficiary with refund", func(t *testing.T) {
+		f := e.scenario(t)
+		e.event(t, f, payapp.PayoutFailed)
+		got := types(e.list(t, f.user, app.TxFilter{BeneficiaryID: &f.ben}))
+		slices.Sort(got)
+		if !slices.Equal(got, []string{app.TypeRefund, app.TypeTransfer}) {
+			t.Fatalf("got %v", got)
+		}
+	})
+}
+
+func TestTransactionPaging(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	for range 30 {
+		e.salary(t, u, 100000)
+	}
+	ctx := context.Background()
+	first, err := e.svc.Transactions(ctx, u, app.TxFilter{Limit: 25})
+	if err != nil || len(first.Items) != 25 || first.NextCursor == "" {
+		t.Fatalf("first page = %d items, cursor %q, %v", len(first.Items), first.NextCursor, err)
+	}
+	second, err := e.svc.Transactions(ctx, u, app.TxFilter{Limit: 25, Cursor: first.NextCursor})
+	if err != nil || len(second.Items) != 5 || second.NextCursor != "" {
+		t.Fatalf("second page = %d items, cursor %q, %v", len(second.Items), second.NextCursor, err)
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, v := range append(first.Items, second.Items...) {
+		if seen[v.ID] {
+			t.Fatalf("%s on both pages", v.ID)
+		}
+		seen[v.ID] = true
+	}
+	var ve app.ValidationError
+	if _, err := e.svc.Transactions(ctx, u, app.TxFilter{Cursor: "not-a-cursor"}); !errors.As(err, &ve) {
+		t.Fatalf("bad cursor: %v", err)
+	}
+}
+
+// History keeps the label from when the money moved, even after the wallet
+// is renamed and archived.
+func TestDeletedDestinationKeepsLabel(t *testing.T) {
+	e := newEnv(t)
+	s := e.scenario(t)
+	ctx := context.Background()
+	if _, err := e.dest.Withdraw(ctx, s.user, s.rent, uuid.New(), "30000"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.dest.UpdateWallet(ctx, s.user, s.rent, destapp.WalletInput{Name: "Holiday", Category: "travel"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.dest.ArchiveWallet(ctx, s.user, s.rent); err != nil {
+		t.Fatal(err)
+	}
+	got := byType(e.list(t, s.user, app.TxFilter{WalletID: &s.rent}), app.TypeWalletAllocation)
+	if len(got) != 1 || got[0].Destination != "Wallet: Rent" {
+		t.Fatalf("allocation = %+v", got)
+	}
+}
+
+func TestTransactionDetail(t *testing.T) {
+	e := newEnv(t)
+	s := e.scenario(t)
+	ctx := context.Background()
+	items := e.list(t, s.user, app.TxFilter{})
+	sal, err := e.svc.Transaction(ctx, s.user, byType(items, app.TypeSalary)[0].ID)
+	if err != nil || sal.ProviderReference == "" || !sal.ReceiptAvailable || sal.FeeKobo != 0 || sal.Fee != "0.00" {
+		t.Fatalf("salary detail = %+v, %v", sal, err)
+	}
+	tr, err := e.svc.Transaction(ctx, s.user, byType(items, app.TypeTransfer)[0].ID)
+	if err != nil || tr.ExecutionID == nil || tr.RuleID == nil || tr.Trigger != "manual" || tr.ReceiptAvailable {
+		t.Fatalf("transfer detail = %+v, %v", tr, err)
+	}
+	if _, err := e.svc.Transaction(ctx, e.user(t), tr.ID); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("other user: %v", err)
+	}
+}

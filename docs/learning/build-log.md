@@ -948,3 +948,21 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - Run Now makes its ID when the preview opens.
   - `crypto.randomUUID` needs a secure context: HTTPS on Render, localhost in dev, both fine.
 - **Tests:** Go `TestWithdrawSameRequestMovesOnce`, `TestRunNowSameRequestRunsOnce`, plus HTTP checks (missing or invalid `requestId` → 400; a repeated run → 200, same run). Web: review with fee, request ID reused on retry, Run Now sends a UUID. All failed first, then passed.
+
+### M5 Task 1: reporting context and the transaction read model (FR-21 to FR-23)
+- **A new bounded context, `internal/reporting`, that only reads.** It never writes, so it can't break money. It joins the ledger to whatever explains each entry, and turns that into the customer's words.
+- **One row per journal entry** that has a posting on the customer's salary account or one of their wallets. Six kinds are shown:
+  - `salary_in` → salary (in);
+  - `split_wallet` → wallet allocation (internal);
+  - `transfer_out` → transfer (out), status from `transfers.status`;
+  - `transfer_failed` → refund (in);
+  - `transfer_reversed` → reversal (in);
+  - `wallet_withdraw` → withdrawal (internal).
+  - `transfer_paid` (in-flight → external payouts) touches no customer account, so it's not a row. Paying out just flips the transfer row's status to successful.
+- **Labels are snapshots:** a split row reads `split_lines.destination_label`, and a transfer reads `transfers.account_name`. Renaming or archiving a wallet doesn't rewrite history (tested).
+- **One SQL query does everything:** the list, all filters (type, status, wallet, beneficiary, date range, search), keyset paging, and the detail page (`entry_id` narrows it to one row). Status and description are computed in SQL so the filters and the search can use them.
+- **Search is literal:** `%`, `_` and `\` are escaped, because they are ILIKE wildcards, so searching "%" finds nothing instead of everything (tested).
+- **Paging is keyset, not OFFSET:** the cursor is base64 of `created_at|id`, the next page is `(created_at, id) <` the cursor, and we fetch limit+1 rows to know whether there's a next page. New rows arriving can't shift or duplicate a page, which OFFSET would.
+- **Another customer's entry is 404, not 403.** Its existence isn't theirs to know.
+- **The plan said the wallet split kind was `split`; the code uses `split_wallet`.** A test caught it (the allocation row was missing). Lesson: test a read model against data written by the real services, not hand-made rows.
+- **Tests (`reporting_test.go`), with data made by the real split, payments-webhook and withdraw services:** types and directions, the transfer lifecycle (pending → successful → reversed plus a reversal row), the failed-transfer refund and next step, every filter, paging (30 rows → 25 + 5, no overlap, bad cursor → 400), a deleted destination keeping its label, and detail plus ownership.
