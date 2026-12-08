@@ -276,3 +276,36 @@ func TestConcurrentWithdrawsCannotOverdraw(t *testing.T) {
 		t.Fatalf("succeeded = %d, salary = %d", ok.Load(), e.salary(t, u))
 	}
 }
+
+// A split holds the customer's salary account lock while it pays wallets
+// and beneficiaries. Archiving a wallet or removing a beneficiary must wait
+// for it, or a split could pay a destination that was just removed.
+func TestRemovingDestinationsWaitsForSplitLock(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	ctx := context.Background()
+	w, _ := e.svc.CreateWallet(ctx, u, "Rent", "")
+	b, err := e.svc.AddBeneficiary(ctx, u, "044", "1234567890")
+	if err != nil {
+		t.Fatal(err)
+	}
+	split, err := e.pool.Begin(ctx) // stands in for a running split
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer split.Rollback(ctx)
+	if _, err := ledgerpg.LockOwnedAccount(ctx, split, ledger.KindSalary, u); err != nil {
+		t.Fatal(err)
+	}
+	for name, remove := range map[string]func(context.Context) error{
+		"archive wallet":     func(c context.Context) error { return e.svc.ArchiveWallet(c, u, w.ID) },
+		"delete beneficiary": func(c context.Context) error { return e.svc.DeleteBeneficiary(c, u, b.ID) },
+	} {
+		short, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		err := remove(short)
+		cancel()
+		if err == nil {
+			t.Errorf("%s did not wait for the split's lock", name)
+		}
+	}
+}

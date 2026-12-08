@@ -846,3 +846,13 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   2. Admin pays in → the split runs by itself → Splits page history shows the transfer "sent".
   3. A rule with an amount ending in **.13** shows a failed transfer and the money back in salary.
   4. Run Now with preview; Move to salary on a wallet.
+
+### M4 final review (self-review; no reviewer agent was requested this time)
+- **Review Focus, each with a test:**
+  1. Run Now ×2 plus the auto split at once → one allocation (`TestConcurrentRunsNeverOverAllocate`).
+  2. The auto-split job twice → one execution (`TestAutoSplitRunsOncePerSalary`).
+  3. Send timeout → retry → D05 → status → one payout (`TestSendTimeoutThenRetryPaysOnce`, plus the real-sandbox contract test).
+  4. Late or repeated outcome webhooks → no second entry (`TestLateFailureAfterSuccessIgnored`, `TestSendTransferSuccessSettlesOnce`).
+  5. Percent rounding never above available (domain tests).
+- **Fixed** (the test failed first, for both): **deleting a beneficiary** didn't take the salary lock, so a split already running could still queue a transfer to it. It now locks salary first, like wallet archive. `TestRemovingDestinationsWaitsForSplitLock` holds a split's lock and checks that both removals wait. Removing either fix makes it fail.
+- **Suite:** Go 285/285, web 42/42. Lint and build clean.
