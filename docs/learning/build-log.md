@@ -513,6 +513,10 @@ All six minors from the branch review are fixed, test-first. Each new test faile
   - Selfie: liveness 98, face match 99.90 (NIN) and **99.81 (BVN)**.
   - That confirms the BVN `selfie_verification` field, which the M2 spike had left unconfirmed.
 
+### M2 Task 7: salary day
+- **`payments/app`:** `GetSalarySchedule` (unset gives day 0 and an empty date) and `SetSalaryDay` (validates 1–31, upserts, and returns the next expected date as `YYYY-MM-DD` in Lagos time).
+- **Store:** a plain pool-backed store (no transaction needed: one upsert).
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.

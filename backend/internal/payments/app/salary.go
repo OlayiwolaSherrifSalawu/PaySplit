@@ -1,0 +1,50 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/domain"
+)
+
+type Service struct {
+	Store Store
+	Now   func() time.Time
+}
+
+func NewService(store Store, now func() time.Time) *Service { return &Service{Store: store, Now: now} }
+
+// SalaryView is the expected salary day and the next date it falls on. The
+// date is an estimate for display: nothing is triggered by it (FR-08).
+type SalaryView struct {
+	Day              int    `json:"day"`
+	NextExpectedDate string `json:"nextExpectedDate"` // YYYY-MM-DD, Lagos; "" when unset
+}
+
+func (s *Service) view(day int) SalaryView {
+	return SalaryView{Day: day, NextExpectedDate: domain.NextExpectedDate(day, s.Now()).Format("2006-01-02")}
+}
+
+func (s *Service) GetSalarySchedule(ctx context.Context, userID uuid.UUID) (SalaryView, error) {
+	day, err := s.Store.SalaryDay(ctx, userID)
+	if errors.Is(err, ErrNotFound) {
+		return SalaryView{}, nil
+	}
+	if err != nil {
+		return SalaryView{}, err
+	}
+	return s.view(day), nil
+}
+
+func (s *Service) SetSalaryDay(ctx context.Context, userID uuid.UUID, day int) (SalaryView, error) {
+	if err := domain.ValidateSalaryDay(day); err != nil {
+		return SalaryView{}, ValidationError{Fields: map[string]string{"day": err.Error()}}
+	}
+	if err := s.Store.SetSalaryDay(ctx, userID, day, s.Now()); err != nil {
+		return SalaryView{}, err
+	}
+	return s.view(day), nil
+}
