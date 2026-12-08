@@ -18,4 +18,4 @@ services:
       - key: MAIL_FROM
         sync: false # verified Brevo sender
       - key: TRUSTED_PROXY_HOPS
-        sync: false # proxies appending X-Forwarded-For; measured live (unset = 0)
+        value: "3" # measured live 2026-12-08: client, Cloudflare, Render-internal
