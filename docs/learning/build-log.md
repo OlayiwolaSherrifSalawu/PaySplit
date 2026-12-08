@@ -813,3 +813,19 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - HTTP: create → 201; duplicate → 409; bad amount → 400; activate/run unverified → **403 `kyc_required`**; after approval activate, pause, re-activate, update; empty salary → 409; preview; run → 200 "successful"; history; delete → 204, again → 404.
   - Withdraw route is guarded and validates.
   - Config: the payout setting rules.
+
+### Task 8: web
+- **New Splits page** (`/splits`, in the nav):
+  - **Run now:** "Preview split" shows each rule's result and "₦X of ₦Y will move". **Nothing moves until "Run split now"**. Afterwards: "Split done: Partially completed. ₦30,000.00 moved."
+  - **New rule:** a destination (wallets and beneficiaries in one list), fixed or percentage, and a priority. Rules start as drafts.
+  - **Your rules:** priority, destination, amount ("30% of each salary"), status, and Activate/Pause/Delete. The server's 403 message ("Verify your identity…") is shown as-is.
+  - **Split history:** "Automatic · Pending", the amount moved, and one line per rule with its outcome in words. Transfer lines show their **live** status (sending / sent / failed, returned to salary).
+- **Wallets:** "Move to salary" on any wallet holding money (amount + button).
+- **Tests:** 5 new web tests (42 in total). Lint and build are clean.
+- **Local end-to-end smoke test** (dev server, fake bank, simulated payouts), through the real HTTP and worker path:
+  1. Register → verified + KYC approved + salary account (SQL).
+  2. Wallet "Rent" + beneficiary; rules: Rent 30% (p1) and beneficiary ₦10,000 (p2), both activated.
+  3. **Signed pay-in webhook of ₦100,000 → `credited`; the same webhook again → `duplicate`.**
+  4. The worker ran the auto split: **Rent ₦30,000; the transfer was sent, simulated and settled `success`; history "auto successful 40,000.00"; salary ₦60,000.**
+  5. Withdraw ₦5,000 → Rent ₦25,000, salary ₦65,000. Preview: ₦29,500 of ₦65,000.
+  6. Unbalanced ledger entries: **0**. Jobs left: **none**. No errors in the server log.

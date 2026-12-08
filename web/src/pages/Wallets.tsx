@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
 import { nairaPattern } from '../api/money'
-import { archiveWallet, createWallet, useWallets, type Wallet } from '../api/wallets'
+import { archiveWallet, createWallet, useWallets, withdrawWallet, type Wallet } from '../api/wallets'
 import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
 import { Alert, Field } from '../components/ui'
 
@@ -106,9 +106,52 @@ function WalletRow({ wallet: w }: { wallet: Wallet }) {
         </div>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+      {w.balanceKobo > 0 && <Withdraw wallet={w} />}
       <button type="button" onClick={archive} disabled={busy} className={`mt-3 ${quietButton}`}>
         {busy ? 'Archiving…' : `Archive ${w.name}`}
       </button>
     </li>
+  )
+}
+
+// Withdraw moves money back to the salary account (FR-11). The server
+// checks the balance under a lock; this only catches typing mistakes.
+function Withdraw({ wallet: w }: { wallet: Wallet }) {
+  const queryClient = useQueryClient()
+  const [amount, setAmount] = useState('')
+  const [fieldError, setFieldError] = useState<string | undefined>()
+  const [done, setDone] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setDone(null)
+    if (!nairaPattern.test(amount)) {
+      setFieldError('Enter an amount like 5000 or 5000.50')
+      return
+    }
+    setFieldError(undefined)
+    setBusy(true)
+    try {
+      await withdrawWallet(w.id, amount)
+      setDone(`₦${amount} moved to your salary account.`)
+      setAmount('')
+      await Promise.all(['wallets', 'salary-account'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })))
+    } catch (err) {
+      setFieldError(err instanceof ApiError && err.fields?.amount ? err.fields.amount : errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form noValidate onSubmit={submit} className="mt-3 flex flex-wrap items-start gap-2">
+      <div className="min-w-48 flex-1">
+        <Field label="Amount to move to salary (₦)" name={`withdraw-${w.id}`} inputMode="decimal" value={amount}
+          error={fieldError} onChange={(e) => setAmount(e.target.value)} />
+      </div>
+      <button type="submit" disabled={busy} className={`mt-6 ${quietButton}`}>{busy ? 'Moving…' : 'Move to salary'}</button>
+      {done && <p role="status" className="w-full text-sm text-emerald-800">{done}</p>}
+    </form>
   )
 }
