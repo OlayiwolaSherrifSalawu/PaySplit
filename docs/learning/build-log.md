@@ -1289,3 +1289,17 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **No personal data in logs:** the number is masked to `***4567` and the body isn't logged, only its length (`chars=5`).
 - **Config:** `SMS_ENABLED` is true, false or empty (anything else stops startup). On, the preferences screen shows an SMS column; off (Render's default, `"false"`), no SMS jobs are queued at all.
 - **Tests:** `TestSMSUsesKycPhoneAndMasksLog` (the fake sender gets the KYC phone; the log has `***4567` and not the number; no phone → nil and nothing sent), `TestLoadSMSEnabled`. Both failed first.
+
+### M5 Task 15: smoke test, notes, wrap-up
+- **Local end-to-end smoke** (dev server, fake bank, fake KYC), on a fresh database `paysplit_smoke`:
+  1. register → verify → login → profile → NIN → selfie → approved → salary account ready;
+  2. a Rent wallet and a Mum beneficiary, rules ₦30,000 and ₦10,000, activated;
+  3. the admin picker shows the customer as eligible; pay-in ₦100,000; the run page's first poll shows salary confirmed with no split yet, the next shows successful (Rent allocated, Mum sent);
+  4. dashboard: salary ₦100,000, allocated ₦40,000, wallets ₦30,000, unallocated ₦60,000;
+  5. transactions, a filter and the detail; receipt PDF, statement CSV and PDF downloaded;
+  6. bell: 4 unread (verification result, salary received, split summary, transfer receipt);
+  7. 0 unbalanced journal entries, 0 server errors.
+- **Statement checked by hand:** opening 0 + in (100,000 salary + 30,000 into Rent) − out (30,000 to Rent + 10,000 transfer) = **closing 90,000** = salary 60,000 + wallet 30,000.
+- **Why a fresh database:** the first run stalled. A leftover container from 7 Dec (`ps-local`, pre-M5 code) is still connected to the dev database and was taking its jobs; it sent the smoke user's verification email from its own logs. A fresh database sidesteps it. The container should be stopped (`docker stop ps-local`); it probably also caused the dead "no sealed ID" provision job seen in the dev DB.
+- **Self-review** against the plan's Review Focus: all five risks have passing tests. Two minors deferred (push to a closed account's browser; a Run Now racing a closure).
+- **Notes:** `docs/learning/M5-notes.md`.
