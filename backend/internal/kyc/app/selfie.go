@@ -41,10 +41,14 @@ func (s *Service) SubmitSelfie(ctx context.Context, a Applicant, idType, number 
 		if err := c.SelfieOpen(); err != nil {
 			return err
 		}
-		// The face is matched against the photo of the ID that passed,
-		// so it must be the same ID (we only kept its type and last 4).
-		if t != c.IDType || num[len(num)-4:] != c.IDLast4 {
+		// The face is matched against the photo of the ID given here, so it
+		// must be exactly the ID that passed the identity check: compare the
+		// keyed fingerprint of the full number, not just the last 4 digits.
+		if t != c.IDType || !domain.SameID(domain.Fingerprint(s.IDKey, t, num), c.IDFingerprint) {
 			return ValidationError{Fields: map[string]string{"number": "Enter the same ID you verified"}}
+		}
+		if err := s.underCheckCap(ctx, tx, a.UserID); err != nil {
+			return err
 		}
 		pctx, cancel := context.WithTimeout(ctx, ProviderTimeout) // one deadline for both calls
 		defer cancel()

@@ -21,16 +21,17 @@ func (s *Service) Register(ctx context.Context, in RegisterInput, meta RequestMe
 	if err != nil {
 		return err
 	}
-	// Hash before the transaction: it's the slow part (~40 ms) and needs no lock.
-	// We hash even for duplicates so both paths take the same time.
-	phc, err := s.Hasher.Hash(in.Password)
-	if err != nil {
-		return err
-	}
 	now := s.Now()
 
 	return s.Store.InTx(ctx, func(tx Tx) error {
+		// Throttle BEFORE hashing: the hash is the expensive part (~40 ms of
+		// CPU and 19 MiB), so a throttled request must not cost one.
 		send, err := s.throttle(ctx, tx, "register", email, meta.IP)
+		if err != nil {
+			return err
+		}
+		// We hash even for duplicates so both paths take the same time.
+		phc, err := s.Hasher.Hash(in.Password)
 		if err != nil {
 			return err
 		}

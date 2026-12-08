@@ -28,6 +28,15 @@ func (q *Queries) CountRateEvents(ctx context.Context, arg CountRateEventsParams
 	return count, err
 }
 
+const deleteRateEvents = `-- name: DeleteRateEvents :exec
+DELETE FROM rate_events WHERE id = ANY($1::bigint[])
+`
+
+func (q *Queries) DeleteRateEvents(ctx context.Context, ids []int64) error {
+	_, err := q.db.Exec(ctx, deleteRateEvents, ids)
+	return err
+}
+
 const insertRateEvent = `-- name: InsertRateEvent :exec
 INSERT INTO rate_events (action, key, created_at) VALUES ($1, $2, $3)
 `
@@ -40,6 +49,22 @@ type InsertRateEventParams struct {
 
 func (q *Queries) InsertRateEvent(ctx context.Context, arg InsertRateEventParams) error {
 	_, err := q.db.Exec(ctx, insertRateEvent, arg.Action, arg.Key, arg.CreatedAt)
+	return err
+}
+
+const lockRateKey = `-- name: LockRateKey :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text || '|' || $2::text, 0))
+`
+
+type LockRateKeyParams struct {
+	Action string
+	Key    string
+}
+
+// Serialises check-then-record for one (action, key) until the transaction
+// ends, so a burst of simultaneous requests can't all see "under the limit".
+func (q *Queries) LockRateKey(ctx context.Context, arg LockRateKeyParams) error {
+	_, err := q.db.Exec(ctx, lockRateKey, arg.Action, arg.Key)
 	return err
 }
 
@@ -61,4 +86,21 @@ func (q *Queries) OldestRateEventSince(ctx context.Context, arg OldestRateEventS
 	var created_at time.Time
 	err := row.Scan(&created_at)
 	return created_at, err
+}
+
+const reserveRateEvent = `-- name: ReserveRateEvent :one
+INSERT INTO rate_events (action, key, created_at) VALUES ($1, $2, $3) RETURNING id
+`
+
+type ReserveRateEventParams struct {
+	Action    string
+	Key       string
+	CreatedAt time.Time
+}
+
+func (q *Queries) ReserveRateEvent(ctx context.Context, arg ReserveRateEventParams) (int64, error) {
+	row := q.db.QueryRow(ctx, reserveRateEvent, arg.Action, arg.Key, arg.CreatedAt)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }

@@ -72,6 +72,10 @@ func (s *Service) ResetPassword(ctx context.Context, rawToken, password, confirm
 		if err != nil {
 			return err
 		}
+		// Older reset links in the mailbox must stop working too.
+		if err := tx.ConsumeUserTokens(ctx, userID, domain.PurposeResetPassword, now); err != nil {
+			return err
+		}
 		if err := tx.SetPassword(ctx, userID, phc, now); err != nil {
 			return err
 		}

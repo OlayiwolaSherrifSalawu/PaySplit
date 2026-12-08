@@ -60,6 +60,7 @@ type KycCase struct {
 	LastFailure      string
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	IDFingerprint    []byte
 }
 
 type KycCheck struct {

@@ -21,6 +21,9 @@ func TestSecurityHeaders(t *testing.T) {
 			"X-Content-Type-Options": "nosniff",
 			"Referrer-Policy":        "no-referrer",
 			"X-Frame-Options":        "DENY",
+			// Only this site may use the camera (the selfie); nothing may use
+			// the microphone or location.
+			"Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
 		} {
 			if got := rec.Header().Get(k); got != want {
 				t.Errorf("%s: %s = %q, want %q", path, k, got, want)
@@ -135,5 +138,17 @@ func TestWriteErrorShape(t *testing.T) {
 	WriteError(rec, http.StatusNotFound, "not_found", "Not found.", nil)
 	if strings.Contains(rec.Body.String(), "fields") {
 		t.Fatalf("fields should be omitted when empty: %s", rec.Body)
+	}
+}
+
+// API responses carry personal data (name, email, KYC status): browsers and
+// proxies must not store them. The SPA's own assets keep their caching.
+func TestAPIResponsesNotCached(t *testing.T) {
+	h := newTestRouter(nil)
+	if got := get(t, h, "/api/nope").Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("/api Cache-Control = %q, want no-store", got)
+	}
+	if got := get(t, h, "/assets/app.js").Header().Get("Cache-Control"); got == "no-store" {
+		t.Errorf("static asset must not be no-store")
 	}
 }

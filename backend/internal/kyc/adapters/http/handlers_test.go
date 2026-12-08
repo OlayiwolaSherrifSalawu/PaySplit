@@ -61,7 +61,7 @@ func newAPI(t *testing.T, idv kycapp.IdentityVerifier) *api {
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ih := identityhttp.NewHandler(ids, identityhttp.CookieConfigFor(false), logger, 0)
-	ks := kycapp.NewService(kycpg.NewStore(pool), idv, fake.Provider{}, func() time.Time { return time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC) })
+	ks := kycapp.NewService(kycpg.NewStore(pool), idv, fake.Provider{}, []byte(dbtest.UniqueEmail(t)), func() time.Time { return time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC) })
 	kh := kychttp.NewHandler(ks, 0, logger)
 	h := httpserver.NewRouter(httpserver.Deps{
 		DB: pool, Static: fstest.MapFS{"index.html": {Data: []byte("<html></html>")}}, Logger: logger,
@@ -152,7 +152,11 @@ func TestKycRoutesNeedCustomer(t *testing.T) {
 
 func TestKycStatusJSON(t *testing.T) {
 	a := newAPI(t, fake.Provider{})
-	m := expect(t, a.do(t, "GET", "/api/kyc", nil, a.login(t, "customer")), 200, "")
+	rec := a.do(t, "GET", "/api/kyc", nil, a.login(t, "customer"))
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store (personal data)", cc)
+	}
+	m := expect(t, rec, 200, "")
 	for _, k := range []string{"status", "nextStep", "country", "phoneMasked", "idType", "idMasked", "attemptsLeft", "lastFailure"} {
 		if _, ok := m[k]; !ok {
 			t.Errorf("missing key %q in %v", k, m)

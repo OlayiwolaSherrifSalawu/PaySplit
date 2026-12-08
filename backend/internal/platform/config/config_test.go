@@ -11,7 +11,7 @@ func env(vars map[string]string) func(string) string {
 }
 
 func TestLoadDefaults(t *testing.T) {
-	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x"}))
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x", "APP_ENV": "development"}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -24,7 +24,7 @@ func TestLoadDefaults(t *testing.T) {
 }
 
 func TestLoadPortFromEnv(t *testing.T) {
-	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x", "PORT": "10000"}))
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x", "PORT": "10000", "APP_ENV": "development"}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestLoadMissingDatabaseURL(t *testing.T) {
 }
 
 func TestLoadDevelopmentDefaults(t *testing.T) {
-	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x"}))
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x", "APP_ENV": "development"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestLoadProductionRequiresBrevoAndBaseURL(t *testing.T) {
 	cfg, err := Load(env(map[string]string{
 		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://paysplit.example/",
 		"BREVO_API_KEY": "k", "MAIL_FROM": "noreply@paysplit.example",
-		"DOJAH_APP_ID": "a", "DOJAH_SECRET_KEY": "s",
+		"DOJAH_APP_ID": "a", "DOJAH_SECRET_KEY": "s", "ID_HASH_KEY": strings.Repeat("k", 32),
 	}))
 	if err != nil || !cfg.IsProduction() || cfg.AppBaseURL != "https://paysplit.example" {
 		t.Fatalf("cfg = %+v, %v (trailing slash should be trimmed)", cfg, err)
@@ -85,16 +85,16 @@ func TestLoadProductionRequiresBrevoAndBaseURL(t *testing.T) {
 // TRUSTED_PROXY_HOPS says how many proxies in front of us append to
 // X-Forwarded-For. 0 (default) means "trust none, use the TCP peer".
 func TestLoadTrustedProxyHops(t *testing.T) {
-	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x"}))
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x", "APP_ENV": "development"}))
 	if err != nil || cfg.TrustedProxyHops != 0 {
 		t.Fatalf("default hops = %d, %v; want 0", cfg.TrustedProxyHops, err)
 	}
-	cfg, err = Load(env(map[string]string{"DATABASE_URL": "x", "TRUSTED_PROXY_HOPS": "2"}))
+	cfg, err = Load(env(map[string]string{"DATABASE_URL": "x", "TRUSTED_PROXY_HOPS": "2", "APP_ENV": "development"}))
 	if err != nil || cfg.TrustedProxyHops != 2 {
 		t.Fatalf("hops = %d, %v; want 2", cfg.TrustedProxyHops, err)
 	}
 	for _, bad := range []string{"-1", "abc", "11"} {
-		if _, err := Load(env(map[string]string{"DATABASE_URL": "x", "TRUSTED_PROXY_HOPS": bad})); err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXY_HOPS") {
+		if _, err := Load(env(map[string]string{"DATABASE_URL": "x", "TRUSTED_PROXY_HOPS": bad, "APP_ENV": "development"})); err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXY_HOPS") {
 			t.Errorf("TRUSTED_PROXY_HOPS=%q err = %v, want error naming it", bad, err)
 		}
 	}
@@ -110,8 +110,63 @@ func TestLoadProductionRequiresDojah(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "DOJAH_APP_ID") || !strings.Contains(err.Error(), "DOJAH_SECRET_KEY") {
 		t.Fatalf("err = %v, want both Dojah variables named", err)
 	}
-	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x"}))
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "x", "APP_ENV": "development"}))
 	if err != nil || cfg.DojahBaseURL != "https://sandbox.dojah.io" || cfg.DojahAppID != "" {
 		t.Fatalf("dev defaults: %+v, %v", cfg, err)
+	}
+}
+
+// ID fingerprints are only as secret as this key: production must have a
+// real one (32+ characters), never the development default.
+func TestLoadProductionRequiresIDHashKey(t *testing.T) {
+	base := map[string]string{
+		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://p.example",
+		"BREVO_API_KEY": "k", "MAIL_FROM": "m@p.example", "DOJAH_APP_ID": "a", "DOJAH_SECRET_KEY": "s",
+	}
+	if _, err := Load(env(base)); err == nil || !strings.Contains(err.Error(), "ID_HASH_KEY") {
+		t.Fatalf("missing key: err = %v", err)
+	}
+	base["ID_HASH_KEY"] = "too-short"
+	if _, err := Load(env(base)); err == nil || !strings.Contains(err.Error(), "ID_HASH_KEY") || strings.Contains(err.Error(), "too-short") {
+		t.Fatalf("short key: err = %v (must name the variable, never echo the value)", err)
+	}
+	base["ID_HASH_KEY"] = strings.Repeat("k", 32)
+	if cfg, err := Load(env(base)); err != nil || string(cfg.IDHashKey) != strings.Repeat("k", 32) {
+		t.Fatalf("good key: %v", err)
+	}
+	dev, err := Load(env(map[string]string{"DATABASE_URL": "x", "APP_ENV": "development"}))
+	if err != nil || len(dev.IDHashKey) == 0 {
+		t.Fatalf("development needs a default key: %v", err)
+	}
+}
+
+// Audit M5: a missing APP_ENV used to mean "development", so a service that
+// lost the variable silently ran with the fake KYC provider, a non-Secure
+// cookie and no HSTS. Now the environment must be stated.
+func TestLoadRequiresExplicitAppEnv(t *testing.T) {
+	for _, v := range []string{"", "prod", "Production "} {
+		_, err := Load(env(map[string]string{"DATABASE_URL": "x", "APP_ENV": v}))
+		if err == nil || !strings.Contains(err.Error(), "APP_ENV") {
+			t.Errorf("APP_ENV=%q: err = %v, want an error naming APP_ENV", v, err)
+		}
+	}
+}
+
+func TestLoadProductionRequiresHTTPSDojah(t *testing.T) {
+	vars := map[string]string{
+		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://p.example",
+		"BREVO_API_KEY": "k", "MAIL_FROM": "m@p.example", "DOJAH_APP_ID": "a", "DOJAH_SECRET_KEY": "s",
+		"ID_HASH_KEY": strings.Repeat("k", 32), "DOJAH_BASE_URL": "http://api.dojah.io",
+	}
+	if _, err := Load(env(vars)); err == nil || !strings.Contains(err.Error(), "DOJAH_BASE_URL") {
+		t.Fatalf("plain-http Dojah in production: err = %v", err)
+	}
+}
+
+func TestDojahSandboxDetected(t *testing.T) {
+	for url, want := range map[string]bool{"https://sandbox.dojah.io": true, "https://api.dojah.io": false} {
+		if got := (Config{DojahBaseURL: url}).DojahSandbox(); got != want {
+			t.Errorf("%s: DojahSandbox = %v, want %v", url, got, want)
+		}
 	}
 }

@@ -5,8 +5,10 @@ package identity_test
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"sync"
@@ -49,10 +51,23 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each test gets its own client IP: per-IP limits count events in the
+	// shared test database, so a fixed IP would let earlier tests (and
+	// earlier runs) push later ones over the limit.
+	meta = app.RequestMeta{IP: uniqueIP(), UserAgent: "go-test"}
 	return &env{svc: svc, store: store, pool: pool, clock: clk}
 }
 
-var meta = app.RequestMeta{IP: "203.0.113.7", UserAgent: "go-test"}
+// meta is the current test's request metadata (reset by newEnv; tests
+// don't run in parallel).
+var meta app.RequestMeta
+
+// uniqueIP returns a random address in 198.18.0.0/15 (reserved for testing).
+func uniqueIP() string {
+	b := make([]byte, 3)
+	_, _ = rand.Read(b)
+	return fmt.Sprintf("198.%d.%d.%d", 18+b[0]%2, b[1], b[2])
+}
 
 func validInput(email string) app.RegisterInput {
 	return app.RegisterInput{FirstName: "Ada", LastName: "Obi", Email: email, Password: "Salary2026", ConfirmPassword: "Salary2026"}

@@ -21,5 +21,7 @@ services:
         sync: false # secret: set in the Render dashboard (sandbox App ID)
       - key: DOJAH_SECRET_KEY
         sync: false # secret: set in the Render dashboard (sandbox secret key)
+      - key: ID_HASH_KEY
+        generateValue: true # Render creates a random secret; set once, never change
       - key: TRUSTED_PROXY_HOPS
         value: "3" # measured live 2026-12-08: client, Cloudflare, Render-internal

@@ -554,6 +554,42 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 - **Deferred** (listed as known limits in M2-notes): a 413 instead of a field error for photos over ~768 KB; no rate limit on KYC submissions, and the error audit row is lost on an aborted request.
 - **Suite:** Go 175/175, web 27/27.
 
+### Security hardening 1: login and sign-up throttling (audit M1, L4)
+A standards audit (OWASP ASVS L2, API Top 10, NIST 800-63B, NDPA) found the M1 limits were weaker than the notes claimed.
+- **Burst bypass fixed.** The lockout used to *count* failures before the slow password check and *record* them after, so 1,000 simultaneous guesses all saw "fewer than 5". Now each attempt **reserves** its slot first, inside a transaction holding a Postgres advisory lock on (action, key). Exactly 5 guesses get through; the other 15 of 20 get 429. A correct password releases its reservation, so real users are never counted.
+- **Three limits instead of one:**
+  - email + IP: 5 per 15 min (the strict lockout, keyed on the IP so an attacker elsewhere can't lock the owner out),
+  - IP: 20 failures per 15 min across all emails (stops credential stuffing),
+  - email: 30 per hour from anywhere (bounds a spread-out attack on one account).
+- **Locks are always taken in the same order** (email+IP, then IP, then email), so two requests can't deadlock.
+- **All other throttles** (register, resend, forgot password) now take the same advisory lock, so they're atomic too.
+- **Sign-up throttles before hashing.** Argon2 is the expensive part (19 MiB, ~40 ms), so a throttled request no longer costs one.
+- **A successful reset voids every other reset link** for that user (an older email might sit in a shared mailbox).
+- **Tests:** each identity test now gets its own random test IP (198.18.0.0/15), because per-IP limits count events in the shared test database.
+
+### Security hardening 2: binding the selfie to the exact ID (audit H1, M3, M2)
+- **The hole (High):** the selfie step only checked the ID's type and last 4 digits. With a victim's leaked NIN, name and date of birth you could pass identity as them, then pass the selfie with your own NIN ending in the same 4 digits and get approved in their name. A test reproduced it first: the selfie was accepted.
+- **Fix:** store a keyed **fingerprint** of the full ID when identity passes, `HMAC-SHA256(ID_HASH_KEY, "type:number")`, and require the selfie's ID to match it (constant-time compare). The number itself is still never stored, and without the key the fingerprint can't be reversed by trying all 10^11 numbers.
+- **One ID, one account:** a unique index on the fingerprint (migration `00005`). A second account with the same ID gets `id_in_use`, counted as an attempt, and Dojah isn't called.
+- **Per-user cap on provider calls:** 10 per hour and 20 per day (429 `rate_limited`), counted from `kyc_checks`. Error rows are now written with `context.WithoutCancel`, so a client that hangs up mid-call can't make uncounted calls.
+- **Config:** `ID_HASH_KEY` is required in production (32+ characters) and never echoed in errors. Development uses a fixed non-secret default.
+- **Tests:** each KYC test gets a random fingerprint key, because every test uses the same demo NIN in one shared database.
+
+### Security hardening 3: safe defaults and headers (audit M5, L3)
+- **`APP_ENV` must be stated:** `development` or `production`, anything else refuses to start. A missing value used to mean development: fake KYC that approves "John Musa", a cookie without `Secure`, no HSTS. `make run` now sets `APP_ENV=development`.
+- **Production requires `DOJAH_BASE_URL` to be `https://`**, and logs a loud warning when it's the sandbox (which returns "pass" for any BVN or face).
+- **`Cache-Control: no-store` on every `/api` response** (they carry names, emails and KYC status). chi doesn't run `api.Use` middleware for the sub-router's NotFound handler, so that's wrapped separately.
+- **`Permissions-Policy: camera=(self), microphone=(), geolocation=()`:** only our pages may use the camera (the selfie step).
+- **Notes corrected:** the audit log is append-only against the app's code, *not* against someone holding the DB password (the app role owns the tables). Proper fix (separate migration and app roles) planned with the M3 ledger.
+
+### Security audit: deferred, with reasons
+- **Separate DB roles** for append-only tables: needs a migration role set up on Neon; do it with the M3 ledger.
+- **Privacy notice and consent** before the selfie, naming Dojah and the purpose; a **retention job** (sessions, tokens, rate events, dead jobs, audit IPs); a short DPIA. NDPA points are principle-level; check exact sections.
+- **Password policy** (12+ chars, breached-password check), **admin 2FA** (must ship with M5 admin tools), shorter customer sessions or step-up auth before money moves (M4).
+- **CI supply chain:** pin actions to SHAs, `permissions: contents: read`, govulncheck and npm audit in CI, Dependabot.
+- **Smaller:** `sslmode=verify-full` for Neon, audit 403s, name character rules, per-IP KYC cap, Argon2 wait honouring cancellation.
+- **Pending decision:** one "details don't match" reason instead of name vs date of birth.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.

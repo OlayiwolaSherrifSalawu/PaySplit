@@ -48,12 +48,16 @@ func NewRouter(d Deps) http.Handler {
 	// an unknown API path would fall through to index.html and the frontend
 	// would try to parse HTML as JSON.
 	r.Route("/api", func(api chi.Router) {
+		// API responses carry personal data: never store them in a browser
+		// or proxy cache. (Static assets keep their long-lived caching.)
+		api.Use(noStore)
 		if d.Mount != nil {
 			d.Mount(api)
 		}
-		api.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		// chi doesn't run api.Use middleware for NotFound, so wrap it too.
+		api.NotFound(noStore(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			WriteError(w, http.StatusNotFound, "not_found", "No such API endpoint.", nil)
-		})
+		})).ServeHTTP)
 	})
 
 	// Any other path belongs to the React app.
@@ -135,4 +139,11 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 			)
 		})
 	}
+}
+
+func noStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
 }
