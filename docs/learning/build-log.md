@@ -474,6 +474,11 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 - **Masking:** `*******6789` and `+234******4567`.
 - **Tests:** pure unit tests, including every step-order and closed-case rule.
 
+### M2 Task 3: next expected salary date
+- **`payments/domain.NextExpectedDate(day, today)`:** the next date on or after today, in **Africa/Lagos**, clamped to the month's last day (31 → 30 Apr / 28 Feb / 29 Feb in leap years).
+- **Embedded zone data:** `time/tzdata` is imported because the distroless image has no zone files. Without it, `LoadLocation` would fail in production only.
+- **Extra test:** 23:30 UTC on the 14th is already the 15th in Lagos, so "the 14th" means next month.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
