@@ -20,11 +20,17 @@ type DBTX = jobsdb.DBTX
 
 // Enqueue stores a job to run as soon as a worker is free.
 func Enqueue(ctx context.Context, db DBTX, kind string, payload any) error {
+	return EnqueueAt(ctx, db, kind, payload, time.Now())
+}
+
+// EnqueueAt stores a job that no worker claims before runAt (e.g. "check
+// this transfer's status again in a minute").
+func EnqueueAt(ctx context.Context, db DBTX, kind string, payload any, runAt time.Time) error {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("jobs: marshal %s payload: %w", kind, err)
 	}
-	return jobsdb.New(db).EnqueueJob(ctx, jobsdb.EnqueueJobParams{Kind: kind, Payload: b, RunAt: time.Now()})
+	return jobsdb.New(db).EnqueueJob(ctx, jobsdb.EnqueueJobParams{Kind: kind, Payload: b, RunAt: runAt})
 }
 
 // Backoff is the wait before retry number `attempt`: 2s, 4s, 8s, ...

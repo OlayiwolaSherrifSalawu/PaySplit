@@ -25,8 +25,11 @@ type Client struct {
 	apiKey       string
 	secretKey    string
 	ContractCode string
-	HTTP         *http.Client
-	Now          func() time.Time
+	// WalletAccount is our Monnify wallet's account number: the source of
+	// every payout (MONNIFY_WALLET_ACCOUNT).
+	WalletAccount string
+	HTTP          *http.Client
+	Now           func() time.Time
 
 	mu      sync.Mutex
 	token   string
@@ -37,7 +40,10 @@ type Client struct {
 	banksAt time.Time
 }
 
-var _ app.AccountProvider = (*Client)(nil)
+var (
+	_ app.AccountProvider = (*Client)(nil)
+	_ app.PayoutProvider  = (*Client)(nil)
+)
 
 func New(baseURL, apiKey, secretKey, contractCode string) *Client {
 	return &Client{BaseURL: baseURL, apiKey: apiKey, secretKey: secretKey, ContractCode: contractCode,

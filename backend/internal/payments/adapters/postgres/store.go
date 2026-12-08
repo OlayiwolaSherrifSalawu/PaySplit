@@ -101,7 +101,7 @@ func (t *tx) Post(ctx context.Context, e ledger.Entry) (uuid.UUID, error) {
 	return id, err
 }
 
-func (t *tx) InsertSalaryPayment(ctx context.Context, p app.SalaryPayment) error {
+func (t *tx) InsertSalaryPayment(ctx context.Context, p app.SalaryPayment) (uuid.UUID, error) {
 	return t.q.InsertSalaryPayment(ctx, paymentsdb.InsertSalaryPaymentParams{UserID: p.UserID, Provider: p.Provider,
 		ProviderReference: p.Reference, AmountKobo: p.AmountKobo, PaidAt: p.PaidAt, EntryID: p.EntryID})
 }
@@ -120,4 +120,42 @@ func (t *tx) SalaryBalance(ctx context.Context, userID uuid.UUID) (int64, error)
 
 func (t *tx) Enqueue(ctx context.Context, kind string, payload any) error {
 	return jobs.Enqueue(ctx, t.db, kind, payload)
+}
+
+func transfer(r paymentsdb.GetTransferRow) app.Transfer {
+	return app.Transfer{ID: r.ID, UserID: r.UserID, Reference: r.Reference, AmountKobo: r.AmountKobo, BankCode: r.BankCode,
+		BankName: r.BankName, AccountNumber: r.AccountNumber, AccountName: r.AccountName, Status: app.PayoutStatus(r.Status),
+		CreatedAt: r.CreatedAt, FirstName: r.FirstName, Email: r.Email}
+}
+
+func (t *tx) Transfer(ctx context.Context, id uuid.UUID) (app.Transfer, error) {
+	r, err := t.q.GetTransfer(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return app.Transfer{}, app.ErrNotFound
+	}
+	return transfer(r), err
+}
+
+func (t *tx) LockTransfer(ctx context.Context, reference string) (app.Transfer, error) {
+	r, err := t.q.LockTransferByReference(ctx, reference)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return app.Transfer{}, app.ErrNotFound
+	}
+	return transfer(paymentsdb.GetTransferRow(r)), err
+}
+
+func (t *tx) SetTransferStatus(ctx context.Context, id uuid.UUID, status app.PayoutStatus, reason, providerRef string) error {
+	return t.q.SetTransferStatus(ctx, paymentsdb.SetTransferStatusParams{ID: id, Status: string(status),
+		FailureReason: reason, ProviderReference: providerRef})
+}
+
+func (t *tx) LedgerAccountID(ctx context.Context, kind string, userID uuid.UUID) (uuid.UUID, error) {
+	if kind == ledger.KindSalary {
+		return ledgerpg.EnsureAccount(ctx, t.db, kind, &userID)
+	}
+	return ledgerpg.SystemAccount(ctx, t.db, kind)
+}
+
+func (t *tx) EnqueueAt(ctx context.Context, kind string, payload any, runAt time.Time) error {
+	return jobs.EnqueueAt(ctx, t.db, kind, payload, runAt)
 }

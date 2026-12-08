@@ -30,6 +30,13 @@ var ErrNoSalaryAccount = errors.New("payments: customer has no salary account ye
 // context's contract (repeated here so payments doesn't import it).
 const KindEmailSend = "email.send"
 
+// KindAutoSplit is the splitting context's job (repeated here, checked
+// equal by a test); KindSendTransfer is ours, queued by splitting.
+const (
+	KindAutoSplit    = "splitting.auto_split"
+	KindSendTransfer = "payments.send_transfer"
+)
+
 // HandleWebhook is the single entry point for incoming payments: the real
 // webhook route and the admin's simulated pay-in both come through here.
 // The signature is checked on the raw bytes before anything is parsed.
@@ -39,7 +46,15 @@ func (s *Service) HandleWebhook(ctx context.Context, body []byte, signature stri
 	}
 	ev, err := s.Codec.Parse(body)
 	if errors.Is(err, ErrIgnoredEvent) {
-		return OutcomeIgnored, nil
+		// Not a pay-in: maybe the outcome of one of our transfers.
+		te, err := s.Codec.ParseTransfer(body)
+		if errors.Is(err, ErrIgnoredEvent) {
+			return OutcomeIgnored, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		return s.settleTransfer(ctx, te)
 	}
 	if err != nil {
 		return "", err
@@ -89,8 +104,15 @@ func (s *Service) receive(ctx context.Context, ev PaymentEvent) (Outcome, error)
 		if err != nil {
 			return err
 		}
-		if err := tx.InsertSalaryPayment(ctx, SalaryPayment{UserID: cust.UserID, Provider: ev.Provider,
-			Reference: ev.TransactionReference, AmountKobo: ev.AmountKobo, PaidAt: ev.PaidAt, EntryID: entry}); err != nil {
+		paymentID, err := tx.InsertSalaryPayment(ctx, SalaryPayment{UserID: cust.UserID, Provider: ev.Provider,
+			Reference: ev.TransactionReference, AmountKobo: ev.AmountKobo, PaidAt: ev.PaidAt, EntryID: entry})
+		if err != nil {
+			return err
+		}
+		// The automatic split (FR-18) is queued with the payment, so a
+		// recorded salary is always split and a rolled-back one never is.
+		if err := tx.Enqueue(ctx, KindAutoSplit, map[string]any{
+			"userId": cust.UserID, "salaryPaymentId": paymentID, "amountKobo": ev.AmountKobo}); err != nil {
 			return err
 		}
 		balance, err := tx.SalaryBalance(ctx, cust.UserID)

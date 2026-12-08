@@ -89,6 +89,14 @@ func (s *Service) ListBeneficiaries(ctx context.Context, userID uuid.UUID) ([]Be
 	return out, err
 }
 
+// DeleteBeneficiary takes the salary account lock first, like a split, so
+// a split running now finishes before the beneficiary goes, and one after
+// sees it removed and skips it.
 func (s *Service) DeleteBeneficiary(ctx context.Context, userID, id uuid.UUID) error {
-	return s.Store.InTx(ctx, func(tx Tx) error { return tx.ArchiveBeneficiary(ctx, userID, id, s.Now()) })
+	return s.Store.InTx(ctx, func(tx Tx) error {
+		if err := tx.LockSalary(ctx, userID); err != nil {
+			return err
+		}
+		return tx.ArchiveBeneficiary(ctx, userID, id, s.Now())
+	})
 }

@@ -27,6 +27,8 @@ services:
         sync: false # secret: Monnify sandbox secret key (also verifies webhooks)
       - key: MONNIFY_CONTRACT_CODE
         sync: false # Monnify sandbox contract code
+      - key: PAYOUTS_SIMULATED
+        value: "true" # the sandbox needs an OTP per transfer; outcomes come as signed self-webhooks
       - key: ID_HASH_KEY
         generateValue: true # Render creates a random secret; set once, never change
       - key: TRUSTED_PROXY_HOPS

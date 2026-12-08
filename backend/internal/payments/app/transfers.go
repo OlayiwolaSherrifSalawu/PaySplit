@@ -1,0 +1,209 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	ledger "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/domain"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/shared/money"
+)
+
+const (
+	KindCheckTransfer = "payments.check_transfer"
+
+	OutcomeTransferUpdated Outcome = "transfer_updated"
+	OutcomeUnknownTransfer Outcome = "unknown_transfer" // not one of ours
+	OutcomeAmountMismatch  Outcome = "amount_mismatch"  // ignored and logged: never trusted
+
+	firstCheck = 30 * time.Second
+	maxCheck   = time.Hour
+	giveUp     = 24 * time.Hour
+)
+
+// TransferJob is the payload of send_transfer and check_transfer.
+type TransferJob struct {
+	TransferID uuid.UUID `json:"transferId"`
+	Attempt    int       `json:"attempt,omitempty"`
+}
+
+// checkDelay: 30 s, then doubling, at most an hour.
+func checkDelay(attempt int) time.Duration {
+	d := firstCheck
+	for i := 1; i < attempt && d < maxCheck; i++ {
+		d *= 2
+	}
+	return min(d, maxCheck)
+}
+
+func decodeTransferJob(payload json.RawMessage) (TransferJob, error) {
+	var job TransferJob
+	if err := json.Unmarshal(payload, &job); err != nil || job.TransferID == uuid.Nil {
+		return job, fmt.Errorf("payments: decode transfer job: %v", err)
+	}
+	return job, nil
+}
+
+// HandleSendTransfer sends one pending transfer. A network error or
+// timeout returns the error so the queue retries; the retry sends the same
+// reference, the provider refuses it as a duplicate and we get its status.
+func (s *Service) HandleSendTransfer(ctx context.Context, payload json.RawMessage) error {
+	job, err := decodeTransferJob(payload)
+	if err != nil {
+		return err
+	}
+	t, err := s.Store.Transfer(ctx, job.TransferID)
+	if err != nil {
+		return err
+	}
+	if t.Status != PayoutPending {
+		return nil // already settled
+	}
+	res, err := s.Payouts.Disburse(ctx, Payout{Reference: t.Reference, AmountKobo: t.AmountKobo, BankCode: t.BankCode,
+		AccountNumber: t.AccountNumber, AccountName: t.AccountName, Narration: "PaySplit transfer"})
+	var rejected PayoutRejected
+	if errors.As(err, &rejected) {
+		_, err = s.settleTransfer(ctx, TransferEvent{Reference: t.Reference, Status: PayoutFailed, Reason: rejected.Reason})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if res.Status.final() {
+		_, err = s.settleTransfer(ctx, TransferEvent{Reference: t.Reference, ProviderReference: res.ProviderReference,
+			Status: res.Status, Reason: res.Reason})
+		return err
+	}
+	if s.SimulatePayouts {
+		return s.simulateOutcome(ctx, t)
+	}
+	return s.scheduleCheck(ctx, t.ID, 1)
+}
+
+// HandleCheckTransfer is reconciliation: it asks the provider for the
+// status, in case a webhook was lost, and checks again later while the
+// transfer is pending, for up to a day.
+func (s *Service) HandleCheckTransfer(ctx context.Context, payload json.RawMessage) error {
+	job, err := decodeTransferJob(payload)
+	if err != nil {
+		return err
+	}
+	t, err := s.Store.Transfer(ctx, job.TransferID)
+	if err != nil {
+		return err
+	}
+	if t.Status != PayoutPending {
+		return nil
+	}
+	res, err := s.Payouts.PayoutStatus(ctx, t.Reference)
+	switch {
+	case errors.Is(err, ErrPayoutNotFound): // the send is still being retried
+	case err != nil:
+		return err
+	case res.Status.final():
+		_, err = s.settleTransfer(ctx, TransferEvent{Reference: t.Reference, ProviderReference: res.ProviderReference,
+			Status: res.Status, Reason: res.Reason})
+		return err
+	}
+	if s.Now().Sub(t.CreatedAt) >= giveUp {
+		return nil // stays pending: a person has to look (a known limit)
+	}
+	return s.scheduleCheck(ctx, t.ID, max(job.Attempt, 1)+1)
+}
+
+func (s *Service) scheduleCheck(ctx context.Context, id uuid.UUID, attempt int) error {
+	return s.Store.InTx(ctx, func(tx Tx) error {
+		return tx.EnqueueAt(ctx, KindCheckTransfer, TransferJob{TransferID: id, Attempt: attempt}, s.Now().Add(checkDelay(attempt)))
+	})
+}
+
+// simulateOutcome stands in for the provider's webhook when payouts are
+// simulated (the sandbox needs an OTP for every transfer). It builds and
+// signs a disbursement event and runs it through HandleWebhook, the same
+// path a real one takes. An amount ending in 13 kobo simulates a failure.
+func (s *Service) simulateOutcome(ctx context.Context, t Transfer) error {
+	ev := TransferEvent{Reference: t.Reference, ProviderReference: "SIM-" + t.Reference, AmountKobo: t.AmountKobo, Status: PayoutSuccess}
+	if t.AmountKobo%100 == 13 {
+		ev.Status, ev.Reason = PayoutFailed, "Simulated failure"
+	}
+	body, sig, err := s.Codec.BuildTransfer(ev)
+	if err != nil {
+		return err
+	}
+	_, err = s.HandleWebhook(ctx, body, sig)
+	return err
+}
+
+// settleTransfer applies a transfer's outcome exactly once. Under the
+// transfer row lock, status only moves forward:
+//
+//	pending → success   in_flight −x, external_payouts +x
+//	pending → failed    in_flight −x, salary +x (money back)
+//	success → reversed  external_payouts −x, salary +x (money back)
+//
+// Anything else (a replay, or FAILED after SUCCESS) changes nothing.
+func (s *Service) settleTransfer(ctx context.Context, ev TransferEvent) (Outcome, error) {
+	outcome := OutcomeTransferUpdated
+	err := s.Store.InTx(ctx, func(tx Tx) error {
+		t, err := tx.LockTransfer(ctx, ev.Reference)
+		if errors.Is(err, ErrNotFound) {
+			outcome = OutcomeUnknownTransfer
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if ev.AmountKobo != 0 && ev.AmountKobo != t.AmountKobo {
+			outcome = OutcomeAmountMismatch
+			return nil
+		}
+		to := ev.Status
+		if t.Status == PayoutPending && to == PayoutReversed {
+			to = PayoutFailed // never paid out, so it's a failure
+		}
+		var from, into, step string
+		switch {
+		case t.Status == PayoutPending && to == PayoutSuccess:
+			from, into, step = ledger.KindTransfersInFlight, ledger.KindExternalPayouts, "paid"
+		case t.Status == PayoutPending && to == PayoutFailed:
+			from, into, step = ledger.KindTransfersInFlight, ledger.KindSalary, "failed"
+		case t.Status == PayoutSuccess && to == PayoutReversed:
+			from, into, step = ledger.KindExternalPayouts, ledger.KindSalary, "reversed"
+		default:
+			outcome = OutcomeDuplicate
+			return nil
+		}
+		fromID, err := tx.LedgerAccountID(ctx, from, t.UserID)
+		if err != nil {
+			return err
+		}
+		intoID, err := tx.LedgerAccountID(ctx, into, t.UserID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Post(ctx, ledger.Entry{Reference: "transfer-" + step + ":" + t.ID.String(), Kind: "transfer_" + step,
+			Memo:     "Transfer to " + t.AccountName + " " + step,
+			Postings: []ledger.Posting{{AccountID: fromID, Amount: -t.AmountKobo}, {AccountID: intoID, Amount: t.AmountKobo}}}); err != nil {
+			return err
+		}
+		if err := tx.SetTransferStatus(ctx, t.ID, to, ev.Reason, ev.ProviderReference); err != nil {
+			return err
+		}
+		if into != ledger.KindSalary {
+			return nil
+		}
+		return tx.Enqueue(ctx, KindEmailSend, map[string]any{
+			"to": t.Email, "toName": t.FirstName, "template": "transfer_failed",
+			"data": map[string]string{"firstName": t.FirstName, "amount": money.FormatNaira(t.AmountKobo),
+				"recipient": t.AccountName + " · " + t.BankName},
+		})
+	})
+	if err != nil {
+		return "", err
+	}
+	return outcome, nil
+}

@@ -140,3 +140,22 @@ func (t *tx) ArchiveBeneficiary(ctx context.Context, userID, id uuid.UUID, now t
 	}
 	return err
 }
+
+func (t *tx) LockSalary(ctx context.Context, userID uuid.UUID) error {
+	_, err := ledgerpg.LockOwnedAccount(ctx, t.db, ledger.KindSalary, userID)
+	return err
+}
+
+func (t *tx) MoveToSalary(ctx context.Context, userID, walletID uuid.UUID, amount int64) error {
+	wallet, err := ledgerpg.FindAccount(ctx, t.db, ledger.KindWallet, walletID)
+	if err != nil {
+		return err
+	}
+	salary, err := ledgerpg.FindAccount(ctx, t.db, ledger.KindSalary, userID)
+	if err != nil {
+		return err
+	}
+	_, err = ledgerpg.Post(ctx, t.db, ledger.Entry{Reference: "withdraw:" + uuid.NewString(), Kind: "wallet_withdraw",
+		Memo: "Wallet to salary", Postings: []ledger.Posting{{AccountID: wallet, Amount: -amount}, {AccountID: salary, Amount: amount}}})
+	return err
+}

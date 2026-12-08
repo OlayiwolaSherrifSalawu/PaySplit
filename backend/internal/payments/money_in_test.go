@@ -231,7 +231,7 @@ func TestBadSignatureRejected(t *testing.T) {
 func TestIgnoredEventAcknowledged(t *testing.T) {
 	e := newMoneyEnv(t)
 	id := e.provisioned(t)
-	body := []byte(strings.Replace(string(e.webhook(t, id, "MNFY|x", 100)), "SUCCESSFUL_TRANSACTION", "SUCCESSFUL_DISBURSEMENT", 1))
+	body := []byte(strings.Replace(string(e.webhook(t, id, "MNFY|x", 100)), "SUCCESSFUL_TRANSACTION", "SETTLEMENT_COMPLETION", 1))
 	out, err := e.deliver(t, body)
 	if err != nil || out != app.OutcomeIgnored {
 		t.Fatalf("out = %q, %v", out, err)
@@ -288,5 +288,20 @@ func TestSalaryReceivedEmailQueued(t *testing.T) {
 	}
 	if tmpl != "salary_received" || amount != "1,000.00" || balance != "1,000.00" {
 		t.Fatalf("email = %s %s %s", tmpl, amount, balance)
+	}
+}
+
+// A recorded salary queues exactly one automatic split (FR-18), carrying
+// the payment's ID so the split can run once per payment.
+func TestAutoSplitQueuedWithPayment(t *testing.T) {
+	e := newMoneyEnv(t)
+	id := e.provisioned(t)
+	if _, err := e.svc.PayIn(context.Background(), id, "1000"); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM jobs j JOIN salary_payments p ON p.id::text = j.payload->>'salaryPaymentId'
+		WHERE j.kind = 'splitting.auto_split' AND p.user_id = $1 AND (j.payload->>'amountKobo')::bigint = 100000
+		AND j.payload->>'userId' = $1::text`, id); n != 1 {
+		t.Fatalf("auto split jobs = %d", n)
 	}
 }

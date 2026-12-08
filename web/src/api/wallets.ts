@@ -17,3 +17,6 @@ export const useWallets = () =>
 
 export const createWallet = (name: string, target: string) => api<Wallet>('POST', '/wallets', { name, target })
 export const archiveWallet = (id: string) => api<void>('DELETE', `/wallets/${encodeURIComponent(id)}`)
+// Moves money from a wallet back to the salary account (needs verification).
+export const withdrawWallet = (id: string, amount: string) =>
+  api<Wallet>('POST', `/wallets/${encodeURIComponent(id)}/withdraw`, { amount })

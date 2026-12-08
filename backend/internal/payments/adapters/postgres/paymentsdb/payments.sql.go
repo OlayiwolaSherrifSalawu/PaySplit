@@ -23,6 +23,47 @@ func (q *Queries) GetSalaryDay(ctx context.Context, userID uuid.UUID) (int32, er
 	return day, err
 }
 
+const getTransfer = `-- name: GetTransfer :one
+SELECT t.id, t.user_id, t.reference, t.amount_kobo, t.bank_code, t.bank_name, t.account_number, t.account_name,
+       t.status, t.created_at, u.first_name, u.email
+FROM transfers t JOIN users u ON u.id = t.user_id WHERE t.id = $1
+`
+
+type GetTransferRow struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	Reference     string
+	AmountKobo    int64
+	BankCode      string
+	BankName      string
+	AccountNumber string
+	AccountName   string
+	Status        string
+	CreatedAt     time.Time
+	FirstName     string
+	Email         string
+}
+
+func (q *Queries) GetTransfer(ctx context.Context, id uuid.UUID) (GetTransferRow, error) {
+	row := q.db.QueryRow(ctx, getTransfer, id)
+	var i GetTransferRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Reference,
+		&i.AmountKobo,
+		&i.BankCode,
+		&i.BankName,
+		&i.AccountNumber,
+		&i.AccountName,
+		&i.Status,
+		&i.CreatedAt,
+		&i.FirstName,
+		&i.Email,
+	)
+	return i, err
+}
+
 const getVirtualAccount = `-- name: GetVirtualAccount :one
 SELECT user_id, provider, account_reference, bank_name, bank_code, account_number, account_name, created_at FROM virtual_accounts WHERE user_id = $1
 `
@@ -81,9 +122,9 @@ func (q *Queries) GetVirtualAccountByRef(ctx context.Context, accountReference s
 	return i, err
 }
 
-const insertSalaryPayment = `-- name: InsertSalaryPayment :exec
+const insertSalaryPayment = `-- name: InsertSalaryPayment :one
 INSERT INTO salary_payments (user_id, provider, provider_reference, amount_kobo, paid_at, entry_id)
-VALUES ($1, $2, $3, $4, $5, $6)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING id
 `
 
 type InsertSalaryPaymentParams struct {
@@ -95,8 +136,8 @@ type InsertSalaryPaymentParams struct {
 	EntryID           uuid.UUID
 }
 
-func (q *Queries) InsertSalaryPayment(ctx context.Context, arg InsertSalaryPaymentParams) error {
-	_, err := q.db.Exec(ctx, insertSalaryPayment,
+func (q *Queries) InsertSalaryPayment(ctx context.Context, arg InsertSalaryPaymentParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertSalaryPayment,
 		arg.UserID,
 		arg.Provider,
 		arg.ProviderReference,
@@ -104,7 +145,9 @@ func (q *Queries) InsertSalaryPayment(ctx context.Context, arg InsertSalaryPayme
 		arg.PaidAt,
 		arg.EntryID,
 	)
-	return err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertVirtualAccount = `-- name: InsertVirtualAccount :exec
@@ -136,6 +179,47 @@ func (q *Queries) InsertVirtualAccount(ctx context.Context, arg InsertVirtualAcc
 		arg.CreatedAt,
 	)
 	return err
+}
+
+const lockTransferByReference = `-- name: LockTransferByReference :one
+SELECT t.id, t.user_id, t.reference, t.amount_kobo, t.bank_code, t.bank_name, t.account_number, t.account_name,
+       t.status, t.created_at, u.first_name, u.email
+FROM transfers t JOIN users u ON u.id = t.user_id WHERE t.reference = $1 FOR UPDATE OF t
+`
+
+type LockTransferByReferenceRow struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	Reference     string
+	AmountKobo    int64
+	BankCode      string
+	BankName      string
+	AccountNumber string
+	AccountName   string
+	Status        string
+	CreatedAt     time.Time
+	FirstName     string
+	Email         string
+}
+
+func (q *Queries) LockTransferByReference(ctx context.Context, reference string) (LockTransferByReferenceRow, error) {
+	row := q.db.QueryRow(ctx, lockTransferByReference, reference)
+	var i LockTransferByReferenceRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Reference,
+		&i.AmountKobo,
+		&i.BankCode,
+		&i.BankName,
+		&i.AccountNumber,
+		&i.AccountName,
+		&i.Status,
+		&i.CreatedAt,
+		&i.FirstName,
+		&i.Email,
+	)
+	return i, err
 }
 
 const recentSalaryPayments = `-- name: RecentSalaryPayments :many
@@ -172,6 +256,30 @@ func (q *Queries) RecentSalaryPayments(ctx context.Context, arg RecentSalaryPaym
 		return nil, err
 	}
 	return items, nil
+}
+
+const setTransferStatus = `-- name: SetTransferStatus :exec
+UPDATE transfers SET status = $2, failure_reason = $3,
+       provider_reference = CASE WHEN $4::text = '' THEN provider_reference ELSE $4::text END,
+       updated_at = now()
+WHERE id = $1
+`
+
+type SetTransferStatusParams struct {
+	ID                uuid.UUID
+	Status            string
+	FailureReason     string
+	ProviderReference string
+}
+
+func (q *Queries) SetTransferStatus(ctx context.Context, arg SetTransferStatusParams) error {
+	_, err := q.db.Exec(ctx, setTransferStatus,
+		arg.ID,
+		arg.Status,
+		arg.FailureReason,
+		arg.ProviderReference,
+	)
+	return err
 }
 
 const upsertSalaryDay = `-- name: UpsertSalaryDay :exec

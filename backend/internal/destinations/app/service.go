@@ -73,6 +73,12 @@ type Tx interface {
 	CountBeneficiaries(ctx context.Context, userID uuid.UUID) (int, error)
 	InsertBeneficiary(ctx context.Context, userID uuid.UUID, b Beneficiary) (Beneficiary, error) // ErrBeneficiaryExists
 	ArchiveBeneficiary(ctx context.Context, userID, id uuid.UUID, now time.Time) error           // ErrNotFound
+
+	// LockSalary locks the customer's salary ledger account row: always
+	// before a wallet row, the same order a split uses.
+	LockSalary(ctx context.Context, userID uuid.UUID) error
+	// MoveToSalary posts wallet −x, salary +x.
+	MoveToSalary(ctx context.Context, userID, walletID uuid.UUID, amount int64) error
 }
 
 type Service struct {

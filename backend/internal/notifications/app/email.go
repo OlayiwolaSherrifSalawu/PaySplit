@@ -39,6 +39,8 @@ var subjects = map[string]string{
 	"reset_password":     "Reset your PaySplit password",
 	"password_changed":   "Your PaySplit password was changed",
 	"salary_received":    "Your salary has arrived",
+	"split_summary":      "Your salary was split",
+	"transfer_failed":    "A transfer did not go through",
 }
 
 //go:embed templates/*.html

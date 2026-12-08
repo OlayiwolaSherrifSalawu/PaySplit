@@ -38,10 +38,12 @@ func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 		httpserver.WriteError(w, http.StatusInternalServerError, "internal_error", "Try again later.", nil)
 		return
 	}
-	if out == paymentsapp.OutcomeUnknownAccount {
-		// Money arrived for an account we don't know: needs a human.
-		h.log.Error("webhook for unknown salary account", "provider", "monnify")
-	} else {
+	switch out {
+	case paymentsapp.OutcomeUnknownAccount, paymentsapp.OutcomeUnknownTransfer, paymentsapp.OutcomeAmountMismatch:
+		// Acknowledged so the provider stops retrying, but a person needs
+		// to look: money we can't match, or an amount that disagrees.
+		h.log.Error("webhook needs attention", "provider", "monnify", "outcome", out)
+	default:
 		h.log.Info("webhook processed", "provider", "monnify", "outcome", out)
 	}
 	httpserver.WriteJSON(w, http.StatusOK, map[string]string{"status": string(out)})

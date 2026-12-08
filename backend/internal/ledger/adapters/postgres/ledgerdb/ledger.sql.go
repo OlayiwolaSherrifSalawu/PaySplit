@@ -74,6 +74,15 @@ func (q *Queries) InsertPosting(ctx context.Context, arg InsertPostingParams) er
 	return err
 }
 
+const lockAccount = `-- name: LockAccount :exec
+SELECT id FROM ledger_accounts WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockAccount(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockAccount, id)
+	return err
+}
+
 const ownedAccount = `-- name: OwnedAccount :one
 SELECT id FROM ledger_accounts WHERE kind = $1 AND owner_id = $2
 `

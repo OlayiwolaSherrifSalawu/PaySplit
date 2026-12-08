@@ -683,6 +683,176 @@ A standards audit (OWASP ASVS L2, API Top 10, NIST 800-63B, NDPA) found the M1 l
 - Add `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY` and `MONNIFY_CONTRACT_CODE` (sandbox) in Render. **Production refuses to start without them.**
 - Demo: register a **new** customer → verify → selfie → the salary account appears (a few seconds) → admin pays in → balance, payment list and email.
 
+### M3 deployed and demoed live (2026-12-08)
+- PR #5 merged to `main`; Render deployed it (Monnify keys added by the user first).
+- **Live demo (user):** new customer → KYC → salary account appeared → admin simulated pay-in → balance, payment and email. Wallets and beneficiaries worked.
+
 ### Next
 - M4: split rules, the split engine, payouts.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
+
+## M4: split rules, the split engine and money out (2026-12-08)
+
+Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `docs/superpowers/plans/2026-12-08-m4-splits-payouts.md`. Branch `m4-splits`.
+
+### Task 1: the pure split function
+- `splitting/domain/plan.go`: `Plan(base, available, rules)`.
+  - Order: priority, then the older rule, then ID.
+  - A percentage is of the **base** (the salary), rounded **down**, computed with `big.Int`.
+  - **A rule is paid in full or skipped, never partly.** A later, smaller rule can still fit.
+- `ParsePercent("12.5")` → 1250 basis points (1 bp = 0.01%), with integer maths.
+- Unit tests: ties, rounding, overflow, never above the money available, and the input slice isn't reordered.
+
+### Task 2: ledger accounts for money leaving, delayed jobs
+- **Migration 00009:** system accounts `transfers_in_flight` and `external_payouts`. The constraint "system kinds ⇔ no owner" was rewritten to cover them.
+- `ledgerpg.LockOwnedAccount`: `SELECT … FOR UPDATE` on a customer's account row. This is the lock every split and withdraw takes first.
+- `jobs.EnqueueAt(…, runAt)`: a job that isn't claimed before its time (for the reconciliation backoff in Task 5).
+
+### Tasks 3+4: split rules and running them
+- **Migration 00010:**
+  - `split_rules`: wallet XOR beneficiary, fixed XOR percent, priority 1–999, draft/active/paused, soft delete.
+    - **One rule per destination** by partial unique indexes, so it can't be beaten by two requests at once.
+  - `split_executions`: one run. `UNIQUE (salary_payment_id) WHERE trigger = 'auto'` makes the automatic split of a salary happen once.
+  - `split_lines`: each rule's result, with a **snapshot of the destination name**, so history still reads right after a rename.
+  - `transfers`: owned by payments; filled in by the split. Status `pending → success | failed`, then `success → reversed`.
+  - Executions and lines are append-only (the same trigger as the ledger).
+- **Rules** (`splitting/app/rules.go`):
+  - Create (as a draft), list, update the amount and priority, activate or pause, delete.
+  - Activating is refused if the wallet was archived or the beneficiary removed.
+  - Another customer's wallet → "choose one of your wallets", never a hint that it exists.
+- **Running** (`splitting/app/execute.go`), in **one transaction**:
+  1. **Lock the salary ledger account row** and read the balance. Run Now, the automatic split and (Task 6) withdrawals for one customer queue behind this lock, so the second one sees what the first left.
+  2. Plan with the pure function. A rule whose destination is gone → `skipped_destination_unavailable`, and its money stays available.
+  3. Insert the execution **first**. For an automatic run, a repeat hits the unique index here and the job ends before any money moves.
+  4. Per allocated line:
+     - **Wallet:** entry `salary −x, wallet +x`.
+     - **Beneficiary:** entry `salary −x, transfers_in_flight +x`, a pending `transfers` row with our reference `PS-<uuid>`, and a queued `payments.send_transfer` job (sent in Task 5).
+  5. Queue the split summary email (template `split_summary`).
+- **Run Now:** base = available = the whole salary balance. An empty balance → `ErrNothingToSplit`.
+- **Preview** plans the same way **without** the lock. Run Now re-plans under the lock, so a stale preview can't over-allocate.
+- **Status is derived when read:** pending (a transfer in flight), failed (nothing landed), partial (something skipped or a transfer failed), successful.
+- **Payments:** `receive` now queues `splitting.auto_split {userId, salaryPaymentId, amountKobo}` in the same transaction as the payment. `InsertSalaryPayment` returns the payment's ID.
+- **Tests (11 integration + 1 payments):**
+  - the standard ₦100,000 example: 30% to Rent, ₦50,000 to a beneficiary, ₦40,000 skipped, ₦20,000 left;
+  - the job twice → one execution;
+  - **two Run Now + the auto split at the same moment → exactly one ₦60,000 allocation**;
+  - archived destination skipped;
+  - preview = run;
+  - validation, one rule per destination, and ownership.
+
+### Task 5: money out (payouts)
+- **Sandbox re-probe (2026-12-08):** Monnify still answers `PENDING_AUTHORIZATION`, `twoFaEnabled: true`. Every sandbox transfer waits for an OTP, so the deployed demo will use `PAYOUTS_SIMULATED` (wired in Task 7). A repeated reference returned `D05 "Supplied reference already exists!"`, as the design expects.
+- **Monnify adapter** (`monnify/payouts.go`):
+  - `Disburse` → `POST /api/v2/disbursements/single`, from our wallet (`MONNIFY_WALLET_ACCOUNT`), with the beneficiary's name and **our** reference.
+    - **D05** → read the status instead (`GET …/single/summary?reference=`).
+    - **400/422 refusal** → `PayoutRejected`: final, so no money left.
+    - **5xx or network** → `ErrProviderUnavailable`: retryable.
+  - Statuses map to ours: SUCCESS → success; FAILED/EXPIRED/CANCELLED → failed; REVERSED → reversed; anything else → pending.
+  - Webhook: `ParseTransfer` reads `SUCCESSFUL/FAILED/REVERSED_DISBURSEMENT`; `BuildTransfer` signs one for simulation.
+- **Payments** (`app/transfers.go`):
+  - `HandleSendTransfer`:
+    - already settled → done.
+    - Rejected → failed.
+    - Timeout → error, and the job queue retries. **The retry hits D05 and reads the status: one payout.**
+    - Final status → settle.
+    - Simulated → a signed webhook to ourselves through `HandleWebhook`. An amount ending in **13 kobo** simulates a failure.
+    - Otherwise → queue a status check.
+  - `HandleCheckTransfer` (reconciliation): asks the provider, settles if final, otherwise checks again 30 s later, doubling up to 1 h, for 24 h.
+  - **`settleTransfer`**: under the transfer row lock (`FOR UPDATE`), status only moves forward:
+    - pending → success: `in_flight −x, external_payouts +x`
+    - pending → failed: `in_flight −x, salary +x`, plus a "transfer didn't go through" email
+    - success → reversed: `external_payouts −x, salary +x`, plus the same email
+    - Anything else (a replay, or FAILED after SUCCESS) → `duplicate`, no entry.
+    - An amount that disagrees with ours → `amount_mismatch`: ignored and logged as an error.
+  - `HandleWebhook` tries the pay-in parse, then the disbursement parse, so both arrive on the same route.
+- **Tests:**
+  - success settles once (webhook replayed);
+  - pending → a check job is queued, then FAILED → money back and email;
+  - success → reversed;
+  - FAILED after SUCCESS ignored;
+  - amount mismatch ignored;
+  - unknown reference acknowledged;
+  - **timeout then retry → one payout**;
+  - rejected → failed;
+  - a status check settles, or reschedules with a longer wait;
+  - simulated success and failure;
+  - Monnify adapter tests against a fake server.
+
+### Task 6: wallet → salary (FR-11)
+- `destinations.Withdraw(user, wallet, amount)`: **locks the salary ledger account, then the wallet row** (the same order as a split, so the two can't deadlock). It checks `amount ≤ wallet balance` under both locks, then posts `wallet −x, salary +x`.
+- More than the balance → 400 on `amount` ("Your Rent wallet holds ₦3,000.00"). Another customer's wallet → 404.
+- **Race found and fixed:** archiving a wallet only locked the wallet row, but a split pays wallets under the *salary* lock. A split could pass the "active" check, the archive could commit at balance 0, and then the split would pay an archived wallet. **Archiving now takes the salary lock first**, so the two run one after the other.
+- **Tests:** a withdrawal moves the money; bad amounts and overdrafts → 400; another user → 404; **five ₦2,000 withdrawals at once from ₦5,000 → exactly two succeed.**
+
+### Task 7: HTTP routes, worker and config
+- **Routes** (customer only):
+
+  | Route | KYC |
+  |---|---|
+  | `GET/POST /api/split-rules` | no |
+  | `PATCH/DELETE /api/split-rules/{id}` | no |
+  | `POST /api/split-rules/{id}/activate` | **`activate_rule`** |
+  | `POST /api/split-rules/{id}/pause` | no |
+  | `GET /api/splits` (history), `GET /api/splits/preview` | no |
+  | `POST /api/splits/run` | **`run_split`** |
+  | `POST /api/wallets/{id}/withdraw` | **`wallet_to_salary`** |
+
+  - Activate and pause are two routes rather than a status in the body, so the guard sits on the route itself.
+  - The guards are passed in from `main` (`kycHTTP.RequireEligible`), so splitting and destinations don't import KYC.
+- **Errors:**
+  - 409 `rule_exists`, `destination_unavailable`, `nothing_to_split`, `no_active_rules`;
+  - 400 `validation_failed` with fields;
+  - 404 `not_found`.
+- **Worker** now also runs `splitting.auto_split`, `payments.send_transfer` and `payments.check_transfer`.
+- **Config:**
+  - `MONNIFY_WALLET_ACCOUNT` (where payouts come from) and `PAYOUTS_SIMULATED` (`true`/`false`; anything else refuses to start).
+  - **Production needs one or the other**, never a silent fallback.
+  - Real payouts only when Monnify keys plus a wallet are set and simulation is off. Without Monnify keys, payouts are always simulated.
+  - `render.yaml` sets `PAYOUTS_SIMULATED=true`.
+- **Tests:**
+  - HTTP: create → 201; duplicate → 409; bad amount → 400; activate/run unverified → **403 `kyc_required`**; after approval activate, pause, re-activate, update; empty salary → 409; preview; run → 200 "successful"; history; delete → 204, again → 404.
+  - Withdraw route is guarded and validates.
+  - Config: the payout setting rules.
+
+### Task 8: web
+- **New Splits page** (`/splits`, in the nav):
+  - **Run now:** "Preview split" shows each rule's result and "₦X of ₦Y will move". **Nothing moves until "Run split now"**. Afterwards: "Split done: Partially completed. ₦30,000.00 moved."
+  - **New rule:** a destination (wallets and beneficiaries in one list), fixed or percentage, and a priority. Rules start as drafts.
+  - **Your rules:** priority, destination, amount ("30% of each salary"), status, and Activate/Pause/Delete. The server's 403 message ("Verify your identity…") is shown as-is.
+  - **Split history:** "Automatic · Pending", the amount moved, and one line per rule with its outcome in words. Transfer lines show their **live** status (sending / sent / failed, returned to salary).
+- **Wallets:** "Move to salary" on any wallet holding money (amount + button).
+- **Tests:** 5 new web tests (42 in total). Lint and build are clean.
+- **Local end-to-end smoke test** (dev server, fake bank, simulated payouts), through the real HTTP and worker path:
+  1. Register → verified + KYC approved + salary account (SQL).
+  2. Wallet "Rent" + beneficiary; rules: Rent 30% (p1) and beneficiary ₦10,000 (p2), both activated.
+  3. **Signed pay-in webhook of ₦100,000 → `credited`; the same webhook again → `duplicate`.**
+  4. The worker ran the auto split: **Rent ₦30,000; the transfer was sent, simulated and settled `success`; history "auto successful 40,000.00"; salary ₦60,000.**
+  5. Withdraw ₦5,000 → Rent ₦25,000, salary ₦65,000. Preview: ₦29,500 of ₦65,000.
+  6. Unbalanced ledger entries: **0**. Jobs left: **none**. No errors in the server log.
+
+### Task 9: notes and a real-sandbox payout check
+- `docs/learning/M4-notes.md`: the split function, the lock, money out, simulated payouts, interview questions and known limits.
+- **The opt-in contract test `TestSandboxPayoutContract` (`-tags sandbox`) passed against the real Monnify sandbox:**
+  - a new reference was accepted (`pending`, because the sandbox wants an OTP);
+  - the same reference again returned the same status (the D05 path);
+  - the status lookup worked;
+  - an unknown reference came back not found.
+
+### Before deploying M4 (user)
+- Nothing new is required: `render.yaml` sets `PAYOUTS_SIMULATED=true`.
+  - **If Render doesn't pick it up** from the blueprint, add `PAYOUTS_SIMULATED=true` in the dashboard. Production refuses to start without it (or `MONNIFY_WALLET_ACCOUNT`).
+- **Demo:**
+  1. Verified customer → wallets and a beneficiary → rules (one %, one fixed) → activate.
+  2. Admin pays in → the split runs by itself → Splits page history shows the transfer "sent".
+  3. A rule with an amount ending in **.13** shows a failed transfer and the money back in salary.
+  4. Run Now with preview; Move to salary on a wallet.
+
+### M4 final review (self-review; no reviewer agent was requested this time)
+- **Review Focus, each with a test:**
+  1. Run Now ×2 plus the auto split at once → one allocation (`TestConcurrentRunsNeverOverAllocate`).
+  2. The auto-split job twice → one execution (`TestAutoSplitRunsOncePerSalary`).
+  3. Send timeout → retry → D05 → status → one payout (`TestSendTimeoutThenRetryPaysOnce`, plus the real-sandbox contract test).
+  4. Late or repeated outcome webhooks → no second entry (`TestLateFailureAfterSuccessIgnored`, `TestSendTransferSuccessSettlesOnce`).
+  5. Percent rounding never above available (domain tests).
+- **Fixed** (the test failed first, for both): **deleting a beneficiary** didn't take the salary lock, so a split already running could still queue a transfer to it. It now locks salary first, like wallet archive. `TestRemovingDestinationsWaitsForSplitLock` holds a split's lock and checks that both removals wait. Removing either fix makes it fail.
+- **Suite:** Go 285/285, web 42/42. Lint and build clean.

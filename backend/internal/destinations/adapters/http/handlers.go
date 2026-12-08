@@ -1,5 +1,6 @@
 // Package destinationshttp exposes wallets and beneficiaries over HTTP.
-// All routes are customer-only; none moves money, so none needs KYC.
+// All routes are customer-only. Only withdraw moves money, so only it
+// carries the KYC guard (wallet_to_salary).
 package destinationshttp
 
 import (
@@ -17,11 +18,16 @@ import (
 )
 
 type Handler struct {
-	svc *app.Service
-	log *slog.Logger
+	svc           *app.Service
+	log           *slog.Logger
+	withdrawGuard func(http.Handler) http.Handler
 }
 
-func NewHandler(svc *app.Service, log *slog.Logger) *Handler { return &Handler{svc: svc, log: log} }
+// NewHandler takes the KYC guard for withdraw (kycHTTP.RequireEligible),
+// so this package doesn't depend on KYC.
+func NewHandler(svc *app.Service, log *slog.Logger, withdrawGuard func(http.Handler) http.Handler) *Handler {
+	return &Handler{svc: svc, log: log, withdrawGuard: withdrawGuard}
+}
 
 func (h *Handler) Mount(api chi.Router) {
 	api.Group(func(r chi.Router) {
@@ -30,6 +36,7 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Post("/wallets", h.createWallet)
 		r.Patch("/wallets/{id}", h.updateWallet)
 		r.Delete("/wallets/{id}", h.archiveWallet)
+		r.With(h.withdrawGuard).Post("/wallets/{id}/withdraw", h.withdraw)
 		r.Get("/banks", h.banks)
 		r.Post("/beneficiaries/resolve", h.resolve)
 		r.Get("/beneficiaries", h.listBeneficiaries)
@@ -89,6 +96,25 @@ func (h *Handler) archiveWallet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.reply(w, r, http.StatusNoContent, nil, h.svc.ArchiveWallet(r.Context(), userID(r), id))
+}
+
+func (h *Handler) withdraw(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	var b struct {
+		Amount string `json:"amount"`
+	}
+	if !httpserver.DecodeJSON(w, r, &b) {
+		return
+	}
+	v, err := h.svc.Withdraw(r.Context(), userID(r), id, b.Amount)
+	if err == nil {
+		h.log.Info("wallet withdraw", "user", userID(r), "wallet", id, "amount", b.Amount)
+	}
+	h.reply(w, r, http.StatusOK, v, err)
 }
 
 func (h *Handler) banks(w http.ResponseWriter, r *http.Request) {

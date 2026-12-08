@@ -199,3 +199,23 @@ func TestBackoff(t *testing.T) {
 		}
 	}
 }
+
+func TestEnqueueAtWaitsUntilDue(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := context.Background()
+	kind := uniqueKind(t)
+	ran := 0
+	now := time.Now()
+	w := &Worker{Pool: pool, Handlers: map[string]Handler{kind: func(context.Context, json.RawMessage) error { ran++; return nil }},
+		Now: func() time.Time { return now }}
+	if err := EnqueueAt(ctx, pool, kind, map[string]string{}, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := w.RunOnce(ctx); got || ran != 0 {
+		t.Fatal("a job due in a minute ran now")
+	}
+	now = now.Add(2 * time.Minute)
+	if got, _ := w.RunOnce(ctx); !got || ran != 1 {
+		t.Fatal("the job didn't run once due")
+	}
+}

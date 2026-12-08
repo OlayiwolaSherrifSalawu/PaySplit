@@ -58,4 +58,8 @@ type WebhookCodec interface {
 	Verify(body []byte, signature string) bool
 	Parse(body []byte) (PaymentEvent, error) // ErrIgnoredEvent / ErrBadPayload
 	Build(ev PaymentEvent) (body []byte, signature string, err error)
+	// ParseTransfer reads a disbursement outcome (ErrIgnoredEvent for
+	// anything else); BuildTransfer writes one, for simulated payouts.
+	ParseTransfer(body []byte) (TransferEvent, error)
+	BuildTransfer(ev TransferEvent) (body []byte, signature string, err error)
 }

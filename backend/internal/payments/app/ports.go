@@ -24,6 +24,7 @@ type Store interface {
 	VirtualAccount(ctx context.Context, userID uuid.UUID) (VirtualAccount, error) // ErrNotFound
 	RecentSalaryPayments(ctx context.Context, userID uuid.UUID, limit int) ([]SalaryPayment, error)
 	SalaryBalance(ctx context.Context, userID uuid.UUID) (int64, error) // 0 when no account yet
+	Transfer(ctx context.Context, id uuid.UUID) (Transfer, error)       // ErrNotFound
 
 	// InTx runs fn in one database transaction: commit if it returns nil.
 	InTx(ctx context.Context, fn func(Tx) error) error
@@ -37,9 +38,16 @@ type Tx interface {
 	SalaryAccountID(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) // created on first use
 	ClearingAccountID(ctx context.Context) (uuid.UUID, error)
 	Post(ctx context.Context, e ledger.Entry) (uuid.UUID, error) // ErrDuplicateEntry
-	InsertSalaryPayment(ctx context.Context, p SalaryPayment) error
+	InsertSalaryPayment(ctx context.Context, p SalaryPayment) (uuid.UUID, error)
 	SalaryBalance(ctx context.Context, userID uuid.UUID) (int64, error)
 	Enqueue(ctx context.Context, kind string, payload any) error
+	EnqueueAt(ctx context.Context, kind string, payload any, runAt time.Time) error
+
+	// LockTransfer locks a transfer row by our reference (ErrNotFound).
+	LockTransfer(ctx context.Context, reference string) (Transfer, error)
+	SetTransferStatus(ctx context.Context, id uuid.UUID, status PayoutStatus, reason, providerRef string) error
+	// LedgerAccountID is the customer's salary account or a system account.
+	LedgerAccountID(ctx context.Context, kind string, userID uuid.UUID) (uuid.UUID, error)
 }
 
 // Customer is who a salary account belongs to (for the email).

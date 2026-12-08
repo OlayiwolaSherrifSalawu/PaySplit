@@ -33,7 +33,13 @@ func TestDestinationsOverHTTP(t *testing.T) {
 	ids, _ := identityapp.NewService(identitypg.NewStore(pool), hasher, time.Now, "https://app.test")
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ih := identityhttp.NewHandler(ids, identityhttp.CookieConfigFor(false), logger, 0)
-	dh := destinationshttp.NewHandler(app.NewService(destinationspg.NewStore(pool), bankdir.New(&fakebank.Provider{}), time.Now), logger)
+	// The withdraw guard records that it ran; the KYC guard itself is
+	// tested in the kyc and splitting packages.
+	guarded := false
+	guard := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { guarded = true; next.ServeHTTP(w, r) })
+	}
+	dh := destinationshttp.NewHandler(app.NewService(destinationspg.NewStore(pool), bankdir.New(&fakebank.Provider{}), time.Now), logger, guard)
 	h := httpserver.NewRouter(httpserver.Deps{DB: pool, Static: fstest.MapFS{"index.html": {Data: []byte("x")}}, Logger: logger,
 		Mount: func(r chi.Router) { ih.Mount(r); dh.Mount(r) }})
 	do := func(method, path string, body any, c *http.Cookie) *httptest.ResponseRecorder {
@@ -99,5 +105,13 @@ func TestDestinationsOverHTTP(t *testing.T) {
 	}
 	if rec := do("POST", "/api/beneficiaries/resolve", map[string]string{"bankCode": "058", "accountNumber": "0000000000"}, c); rec.Code != 400 {
 		t.Fatalf("unknown account = %d %s", rec.Code, rec.Body)
+	}
+
+	// Withdraw: an empty wallet refuses, and the KYC guard is on the route.
+	rec = do("POST", "/api/wallets", map[string]string{"name": "Savings"}, c)
+	_ = json.Unmarshal(rec.Body.Bytes(), &w)
+	if rec := do("POST", "/api/wallets/"+w.ID.String()+"/withdraw", map[string]string{"amount": "10"}, c); rec.Code != 400 || !guarded ||
+		!bytes.Contains(rec.Body.Bytes(), []byte(`"amount"`)) {
+		t.Fatalf("withdraw = %d %s (guarded %v)", rec.Code, rec.Body, guarded)
 	}
 }

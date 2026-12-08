@@ -109,10 +109,15 @@ func (s *Service) UpdateWallet(ctx context.Context, userID, id uuid.UUID, rawNam
 }
 
 // ArchiveWallet hides an empty wallet. One that still holds money can't be
-// archived: the money would become invisible. The wallet row is locked so a
-// transfer in (M4, which locks it too) can't land between check and archive.
+// archived: the money would become invisible. A split pays wallets under
+// the customer's salary account lock, so archiving takes that lock first
+// (then the wallet row): a split can't land between check and archive, and
+// a split that runs after sees the wallet archived and skips it.
 func (s *Service) ArchiveWallet(ctx context.Context, userID, id uuid.UUID) error {
 	return s.Store.InTx(ctx, func(tx Tx) error {
+		if err := tx.LockSalary(ctx, userID); err != nil {
+			return err
+		}
 		w, err := tx.WalletForUpdate(ctx, userID, id)
 		if err != nil {
 			return err
@@ -122,4 +127,39 @@ func (s *Service) ArchiveWallet(ctx context.Context, userID, id uuid.UUID) error
 		}
 		return tx.ArchiveWallet(ctx, userID, id, s.Now())
 	})
+}
+
+// Withdraw moves money from a wallet back to the salary account (FR-11).
+// It takes the salary account lock and then the wallet row lock, the same
+// order a split uses, so the two can't deadlock, and the balance check and
+// the move happen under both locks, so concurrent withdrawals can't
+// overdraw the wallet.
+func (s *Service) Withdraw(ctx context.Context, userID, id uuid.UUID, rawAmount string) (WalletView, error) {
+	amount, err := money.ParseNaira(rawAmount)
+	if err != nil {
+		return WalletView{}, invalid("amount", "Enter an amount in naira above 0, like 5000 or 5000.50")
+	}
+	var out Wallet
+	err = s.Store.InTx(ctx, func(tx Tx) error {
+		if err := tx.LockSalary(ctx, userID); err != nil {
+			return err
+		}
+		w, err := tx.WalletForUpdate(ctx, userID, id)
+		if err != nil {
+			return err
+		}
+		if amount > w.BalanceKobo {
+			return invalid("amount", "Your "+w.Name+" wallet holds ₦"+money.FormatNaira(w.BalanceKobo))
+		}
+		if err := tx.MoveToSalary(ctx, userID, id, amount); err != nil {
+			return err
+		}
+		w.BalanceKobo -= amount
+		out = w
+		return nil
+	})
+	if err != nil {
+		return WalletView{}, err
+	}
+	return view(out), nil
 }
