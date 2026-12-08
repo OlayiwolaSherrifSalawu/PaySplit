@@ -2,9 +2,11 @@
 SELECT * FROM kyc_cases WHERE user_id = $1;
 
 -- name: GetCaseForUpdate :one
--- Locks the row until the transaction ends, so two simultaneous submissions
--- for one user run one after the other (each sees the other's attempt).
-SELECT * FROM kyc_cases WHERE user_id = $1 FOR UPDATE;
+-- Locks the row until the transaction ends. NOWAIT: if another submission
+-- for this user already holds it (it is waiting on the provider), fail at
+-- once with SQLSTATE 55P03 instead of queueing. A queued request would hold
+-- a pooled connection for the whole provider call.
+SELECT * FROM kyc_cases WHERE user_id = $1 FOR UPDATE NOWAIT;
 
 -- name: UpsertCase :exec
 INSERT INTO kyc_cases (user_id, country, phone, status, id_type, id_last4, identity_passed_at,

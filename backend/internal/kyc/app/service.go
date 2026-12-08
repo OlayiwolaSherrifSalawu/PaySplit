@@ -10,6 +10,11 @@ import (
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/domain"
 )
 
+// ProviderTimeout bounds each identity or selfie submission's provider work
+// (the selfie makes two calls). The case row stays locked meanwhile, and the
+// HTTP server's WriteTimeout is 30s, so this must stay well under that.
+const ProviderTimeout = 20 * time.Second
+
 type Service struct {
 	Store  Store
 	IDV    IdentityVerifier

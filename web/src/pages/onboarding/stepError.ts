@@ -3,7 +3,9 @@ import type { QueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../../api/client'
 
 // handleStepError puts server field errors under their inputs and returns a
-// message for everything else. A wrong_step (409) means the page is out of
+// message for everything else. `known` must list only inputs that are
+// registered AND rendered: react-hook-form re-validates (and so clears) only
+// those, so an error on any other name would block every later submit. A wrong_step (409) means the page is out of
 // date (e.g. another tab moved on), so it refetches the KYC state.
 export function handleStepError<T extends FieldValues>(
   err: unknown, setError: UseFormSetError<T>, queryClient: QueryClient, known: Path<T>[],

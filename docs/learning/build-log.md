@@ -544,6 +544,16 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 - **Dates:** "2026-12-31" is formatted as a calendar date in UTC, so a viewer's time zone can't shift it to the 30th.
 - **CSP stays strict:** no `style={...}` anywhere (inline style attributes would be blocked by `style-src 'self'`). The built `index.html` has one external script and no inline script or style.
 
+### M2 final review (one fresh reviewer, Opus)
+- **Verdict:** ready after fixes. Nothing critical: no wrong approval path, no PII leak, no auth or CSRF gap. All 5 Review Focus items passed.
+- **Fixed, each with a test that failed first:**
+  - **One user could tie up the DB pool** (Important). Plain `FOR UPDATE` made a second submission *queue*, holding a pooled connection for the whole Dojah call. Now `FOR UPDATE NOWAIT`: the second submission gets 409 `verification_in_progress` at once. Tests: `TestIdentityParallelSubmitRefusedWhileBusy`, `TestVerificationInProgress409`.
+  - **The selfie could hold the lock for 30 s** (two 15 s calls). Now one `ProviderTimeout` (20 s) covers each submission's provider work. Test: `TestProviderCallsHaveDeadline`.
+  - **A wrong `DOJAH_BASE_URL` could permanently reject everyone** (re-graded up from Minor). A 4xx now counts against the user only when its body is Dojah's JSON error; a face-match refusal is a provider error, not a mismatch. Tests: `TestNonDojah4xxIsProviderError`, `TestSelfieVerifyRefusedIsProviderError`.
+  - **The selfie form could get stuck** (re-graded up from Minor). A server error on the image (or a remembered ID number) was set as a form-field error that nothing could clear, so "Use this photo" silently did nothing. Now it shows as a message. Test: `selfie server error leaves the form usable`.
+- **Deferred** (listed as known limits in M2-notes): a 413 instead of a field error for photos over ~768 KB; no rate limit on KYC submissions, and the error audit row is lost on an aborted request.
+- **Suite:** Go 175/175, web 27/27.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.

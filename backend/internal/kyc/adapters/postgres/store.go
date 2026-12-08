@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/adapters/postgres/kycdb"
@@ -46,6 +47,9 @@ func (t *tx) GetCase(ctx context.Context, userID uuid.UUID) (domain.Case, error)
 
 func (t *tx) GetCaseForUpdate(ctx context.Context, userID uuid.UUID) (domain.Case, error) {
 	row, err := t.q.GetCaseForUpdate(ctx, userID)
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "55P03" { // lock_not_available
+		return domain.Case{}, app.ErrVerificationInProgress
+	}
 	return toCase(row), notFound(err)
 }
 

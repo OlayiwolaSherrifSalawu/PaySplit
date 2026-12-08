@@ -19,32 +19,36 @@ import (
 )
 
 type stubIdentity struct {
-	mu     sync.Mutex
-	result app.IdentityResult
-	err    error
-	delay  time.Duration
-	calls  int
+	mu       sync.Mutex
+	result   app.IdentityResult
+	err      error
+	delay    time.Duration
+	calls    int
+	deadline time.Time // the context deadline of the last call (zero = none)
 }
 
-func (s *stubIdentity) VerifyIdentity(_ context.Context, _ domain.IDType, _, _, _ string, _ time.Time) (app.IdentityResult, error) {
+func (s *stubIdentity) VerifyIdentity(ctx context.Context, _ domain.IDType, _, _, _ string, _ time.Time) (app.IdentityResult, error) {
 	time.Sleep(s.delay)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
+	s.deadline, _ = ctx.Deadline()
 	return s.result, s.err
 }
 
 type stubSelfie struct {
-	mu     sync.Mutex
-	result app.SelfieResult
-	err    error
-	calls  int
+	mu       sync.Mutex
+	result   app.SelfieResult
+	err      error
+	calls    int
+	deadline time.Time
 }
 
-func (s *stubSelfie) CheckSelfie(_ context.Context, _ domain.IDType, _ string, _ []byte) (app.SelfieResult, error) {
+func (s *stubSelfie) CheckSelfie(ctx context.Context, _ domain.IDType, _ string, _ []byte) (app.SelfieResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls++
+	s.deadline, _ = ctx.Deadline()
 	return s.result, s.err
 }
 
@@ -264,20 +268,52 @@ func TestIdentityInputValidation(t *testing.T) {
 	}
 }
 
-// Two simultaneous submissions must each use an attempt: the row lock makes
-// the second wait for the first, then see its updated count.
-func TestIdentityParallelSubmitsSerialised(t *testing.T) {
+// A second submission while the first is still with the provider is refused
+// at once (FOR UPDATE NOWAIT) instead of queueing on the row lock. Queued
+// requests would each hold a pooled DB connection for the whole provider
+// call, so one user double-tapping during a Dojah slowdown could starve the
+// pool and hang every request. Only one attempt is used.
+func TestIdentityParallelSubmitRefusedWhileBusy(t *testing.T) {
 	e := newEnv(t)
 	a := e.profiled(t)
 	e.idv.result = app.IdentityResult{Found: true, FirstNameMatch: false, LastNameMatch: true, DOBMatch: true}
-	e.idv.delay = 50 * time.Millisecond
-	var wg sync.WaitGroup
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		go func() { defer wg.Done(); _, _ = e.svc.SubmitIdentity(context.Background(), a, "nin", nin, dob, meta) }()
+	e.idv.delay = 300 * time.Millisecond
+	first := make(chan error, 1)
+	go func() { _, err := e.svc.SubmitIdentity(context.Background(), a, "nin", nin, dob, meta); first <- err }()
+	time.Sleep(100 * time.Millisecond) // the first now holds the lock and is "calling Dojah"
+	_, err := e.svc.SubmitIdentity(context.Background(), a, "nin", nin, dob, meta)
+	if !errors.Is(err, app.ErrVerificationInProgress) {
+		t.Fatalf("second submit err = %v, want ErrVerificationInProgress", err)
 	}
-	wg.Wait()
-	if n := e.count(t, `SELECT identity_attempts FROM kyc_cases WHERE user_id = $1`, a.UserID); n != 2 {
-		t.Fatalf("identity_attempts = %d, want 2", n)
+	if err := <-first; err != nil {
+		t.Fatalf("first submit: %v", err)
+	}
+	if n := e.count(t, `SELECT identity_attempts FROM kyc_cases WHERE user_id = $1`, a.UserID); n != 1 {
+		t.Fatalf("identity_attempts = %d, want 1", n)
+	}
+	if e.idv.calls != 1 {
+		t.Fatalf("provider calls = %d, want 1", e.idv.calls)
+	}
+}
+
+// Every provider call runs under one overall deadline, so the row lock (and
+// the HTTP request) can't outlive it, even though the selfie makes two calls.
+func TestProviderCallsHaveDeadline(t *testing.T) {
+	e := newEnv(t)
+	a := e.profiled(t)
+	start := time.Now()
+	if _, err := e.svc.SubmitIdentity(context.Background(), a, "nin", nin, dob, meta); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SubmitSelfie(context.Background(), a, "nin", nin, []byte{0xFF, 0xD8, 0xFF}, meta); err != nil {
+		t.Fatal(err)
+	}
+	for name, d := range map[string]time.Time{"identity": e.idv.deadline, "selfie": e.selfie.deadline} {
+		if d.IsZero() || d.After(start.Add(app.ProviderTimeout+time.Second)) {
+			t.Errorf("%s deadline = %v, want within %v", name, d, app.ProviderTimeout)
+		}
+	}
+	if app.ProviderTimeout > 20*time.Second {
+		t.Errorf("ProviderTimeout = %v; must stay under the server's 30s WriteTimeout", app.ProviderTimeout)
 	}
 }

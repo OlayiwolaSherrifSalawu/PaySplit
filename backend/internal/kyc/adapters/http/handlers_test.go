@@ -38,6 +38,15 @@ func (downProvider) VerifyIdentity(context.Context, domain.IDType, string, strin
 	return kycapp.IdentityResult{}, kycapp.ErrProviderUnavailable
 }
 
+// slowProvider holds identity calls until release is closed.
+type slowProvider struct{ started, release chan struct{} }
+
+func (p slowProvider) VerifyIdentity(context.Context, domain.IDType, string, string, string, time.Time) (kycapp.IdentityResult, error) {
+	p.started <- struct{}{}
+	<-p.release
+	return kycapp.IdentityResult{Found: true, FirstNameMatch: true, LastNameMatch: true, DOBMatch: true}, nil
+}
+
 type api struct {
 	h    http.Handler
 	pool *pgxpool.Pool
@@ -224,5 +233,21 @@ func TestRequireEligible(t *testing.T) {
 	a.do(t, "POST", "/api/kyc/selfie", map[string]string{"idType": "nin", "number": "70123456789", "image": jpegB64(2000)}, c)
 	if rec := a.do(t, "GET", "/api/test/eligible", nil, c); rec.Code != 200 {
 		t.Fatalf("approved user got %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestVerificationInProgress409(t *testing.T) {
+	p := slowProvider{started: make(chan struct{}, 1), release: make(chan struct{})}
+	a := newAPI(t, p)
+	c := a.login(t, "customer")
+	a.do(t, "PUT", "/api/kyc/profile", map[string]string{"country": "NG", "phone": "08031234567"}, c)
+	body := map[string]string{"idType": "nin", "number": "70123456789", "dob": "1982-01-01"}
+	done := make(chan int, 1)
+	go func() { done <- a.do(t, "POST", "/api/kyc/identity", body, c).Code }()
+	<-p.started
+	expect(t, a.do(t, "POST", "/api/kyc/identity", body, c), 409, "verification_in_progress")
+	close(p.release)
+	if code := <-done; code != 200 {
+		t.Fatalf("first request = %d", code)
 	}
 }

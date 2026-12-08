@@ -39,11 +39,13 @@ func (q *Queries) GetCase(ctx context.Context, userID uuid.UUID) (KycCase, error
 }
 
 const getCaseForUpdate = `-- name: GetCaseForUpdate :one
-SELECT user_id, country, phone, status, id_type, id_last4, identity_passed_at, selfie_passed_at, approved_at, identity_attempts, selfie_attempts, last_failure, created_at, updated_at FROM kyc_cases WHERE user_id = $1 FOR UPDATE
+SELECT user_id, country, phone, status, id_type, id_last4, identity_passed_at, selfie_passed_at, approved_at, identity_attempts, selfie_attempts, last_failure, created_at, updated_at FROM kyc_cases WHERE user_id = $1 FOR UPDATE NOWAIT
 `
 
-// Locks the row until the transaction ends, so two simultaneous submissions
-// for one user run one after the other (each sees the other's attempt).
+// Locks the row until the transaction ends. NOWAIT: if another submission
+// for this user already holds it (it is waiting on the provider), fail at
+// once with SQLSTATE 55P03 instead of queueing. A queued request would hold
+// a pooled connection for the whole provider call.
 func (q *Queries) GetCaseForUpdate(ctx context.Context, userID uuid.UUID) (KycCase, error) {
 	row := q.db.QueryRow(ctx, getCaseForUpdate, userID)
 	var i KycCase

@@ -171,3 +171,34 @@ func TestAuthAndServerErrors(t *testing.T) {
 		t.Errorf("timeout: err = %v", err)
 	}
 }
+
+// A 4xx only counts against the user when it is Dojah's own JSON refusal.
+// A 404 HTML page (wrong DOJAH_BASE_URL, a proxy) must not burn attempts
+// and permanently reject every user.
+func TestNonDojah4xxIsProviderError(t *testing.T) {
+	for name, h := range map[string]func(http.ResponseWriter, *http.Request){
+		"html 404":            reply(404, `<html>Not Found</html>`),
+		"empty 400":           reply(400, ``),
+		"json no error field": reply(404, `{"message":"route not found"}`),
+	} {
+		c, _ := server(t, map[string]func(http.ResponseWriter, *http.Request){"/api/v1/kyc/nin": h})
+		_, err := c.VerifyIdentity(context.Background(), domain.IDTypeNIN, "70123456789", "John", "Musa", born)
+		if !errors.Is(err, app.ErrProviderUnavailable) {
+			t.Errorf("%s: err = %v, want ErrProviderUnavailable", name, err)
+		}
+	}
+}
+
+// Liveness already passed, so the photo has a face. A refusal from the
+// face-match call is about the ID record (e.g. no photo on file), which
+// the user can't fix by retaking: not a counted face_mismatch.
+func TestSelfieVerifyRefusedIsProviderError(t *testing.T) {
+	c, _ := server(t, map[string]func(http.ResponseWriter, *http.Request){
+		"/api/v1/ml/liveness":    reply(200, liveness),
+		"/api/v1/kyc/nin/verify": reply(400, `{"error":"no image on record"}`),
+	})
+	_, err := c.CheckSelfie(context.Background(), domain.IDTypeNIN, "70123456789", []byte{0xFF})
+	if !errors.Is(err, app.ErrProviderUnavailable) {
+		t.Fatalf("err = %v, want ErrProviderUnavailable", err)
+	}
+}

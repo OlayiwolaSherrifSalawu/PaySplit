@@ -31,7 +31,9 @@ func (s *Service) SubmitIdentity(ctx context.Context, a Applicant, idType, numbe
 		if err := c.IdentityOpen(); err != nil {
 			return err
 		}
-		res, err := s.IDV.VerifyIdentity(ctx, t, num, a.FirstName, a.LastName, born)
+		pctx, cancel := context.WithTimeout(ctx, ProviderTimeout)
+		defer cancel()
+		res, err := s.IDV.VerifyIdentity(pctx, t, num, a.FirstName, a.LastName, born)
 		if err != nil {
 			return err // rolls back: nothing about the case changes
 		}

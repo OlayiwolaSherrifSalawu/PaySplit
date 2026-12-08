@@ -6,7 +6,7 @@ import { Camera } from '../../components/Camera'
 import { Alert, AuthLayout, StepLabel, Field, SubmitButton } from '../../components/ui'
 import { handleStepError } from './stepError'
 
-type Form = { number: string; image: string }
+type Form = { number: string }
 
 export default function SelfieStep({ step, kyc, idNumber }: { step: number; kyc: KycView; idNumber?: string }) {
   const queryClient = useQueryClient()
@@ -25,7 +25,10 @@ export default function SelfieStep({ step, kyc, idNumber }: { step: number; kyc:
       setImage(null) // a failed attempt needs a fresh photo
       queryClient.setQueryData(['kyc'], next)
     } catch (err) {
-      setServerError(handleStepError(err, setError, queryClient, ['number', 'image']))
+      // Only inputs rendered on this screen may hold field errors: an error
+      // on anything else (the image, a remembered number) could never be
+      // cleared and would block every later submit, so it becomes a message.
+      setServerError(handleStepError(err, setError, queryClient, idNumber ? [] : ['number']))
     }
   }
 
@@ -38,7 +41,6 @@ export default function SelfieStep({ step, kyc, idNumber }: { step: number; kyc:
       </p>
       {failure && <Alert>{failure}</Alert>}
       {serverError && <Alert>{serverError}</Alert>}
-      {errors.image?.message && <Alert>{errors.image.message}</Alert>}
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
         {!idNumber && (
           <Field label="ID number" inputMode="numeric" autoComplete="off" maxLength={11}

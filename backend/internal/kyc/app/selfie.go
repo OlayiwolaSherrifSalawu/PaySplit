@@ -46,7 +46,9 @@ func (s *Service) SubmitSelfie(ctx context.Context, a Applicant, idType, number 
 		if t != c.IDType || num[len(num)-4:] != c.IDLast4 {
 			return ValidationError{Fields: map[string]string{"number": "Enter the same ID you verified"}}
 		}
-		res, err := s.Selfie.CheckSelfie(ctx, t, num, jpeg)
+		pctx, cancel := context.WithTimeout(ctx, ProviderTimeout) // one deadline for both calls
+		defer cancel()
+		res, err := s.Selfie.CheckSelfie(pctx, t, num, jpeg)
 		if err != nil {
 			return err
 		}

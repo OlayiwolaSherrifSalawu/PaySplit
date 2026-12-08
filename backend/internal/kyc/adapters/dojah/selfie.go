@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/app"
@@ -31,7 +32,9 @@ type verifyResponse struct {
 // CheckSelfie makes two calls: passive liveness (is this a live person?),
 // then face match against the ID's photo (is it the ID's owner?). If the
 // liveness call rejects the image (e.g. no face), the result is "not live",
-// which counts as an attempt so the user retakes the photo.
+// which counts as an attempt so the user retakes the photo. A refusal from
+// the face-match call is NOT counted: liveness already found a face, so it's
+// about the ID record (e.g. no photo on file), which a retake can't fix.
 func (c *Client) CheckSelfie(ctx context.Context, t domain.IDType, number string, jpeg []byte) (app.SelfieResult, error) {
 	img := base64.StdEncoding.EncodeToString(jpeg) // raw base64: Dojah wants no data: prefix
 
@@ -51,7 +54,7 @@ func (c *Client) CheckSelfie(ctx context.Context, t domain.IDType, number string
 	var vr verifyResponse
 	err = c.do(ctx, http.MethodPost, "/api/v1/kyc/"+string(t)+"/verify", map[string]string{string(t): number, "selfie_image": img}, &vr)
 	if errors.As(err, new(errNotFound)) {
-		return res, nil // face match refused: FaceMatch stays false
+		return app.SelfieResult{}, fmt.Errorf("%w (dojah refused face match)", app.ErrProviderUnavailable)
 	}
 	if err != nil {
 		return app.SelfieResult{}, err

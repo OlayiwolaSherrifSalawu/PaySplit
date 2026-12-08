@@ -22,3 +22,8 @@ func (e ValidationError) Error() string {
 	sort.Strings(keys)
 	return "invalid: " + strings.Join(keys, ", ")
 }
+
+// ErrVerificationInProgress means another submission for this user is still
+// waiting on the provider. It is refused at once rather than queued, and it
+// never counts as an attempt.
+var ErrVerificationInProgress = errors.New("A verification is already running. Please wait for it to finish.")

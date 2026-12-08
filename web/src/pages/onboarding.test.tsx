@@ -1,10 +1,13 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { customer, mockApi } from '../test/mockApi'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 function renderAt(path: string) {
   window.history.pushState({}, '', path)
@@ -85,6 +88,37 @@ describe('Onboarding', () => {
     expect(document.querySelector('input[type=file]')).toBeNull()
     // After a reload the ID number isn't known, so the step asks for it again.
     expect(screen.getByLabelText('ID number')).toBeInTheDocument()
+  })
+
+  // Review fix: a server error on a field that isn't an input on this screen
+  // (image, or the remembered ID number) must show as a message and leave the
+  // form usable. Before, it was set as a form-field error that nothing could
+  // clear, so "Use this photo" silently did nothing until a reload.
+  it('selfie server error leaves the form usable', async () => {
+    const track = { stop: vi.fn() }
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } })
+    vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(640)
+    vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(480)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as never)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,/9j/AAAA')
+    const calls = mockApi({
+      ...signedIn,
+      'GET /api/kyc': { status: 200, body: view({ status: 'in_progress', nextStep: 'selfie', idType: 'nin' }) },
+      'POST /api/kyc/selfie': {
+        status: 400,
+        body: { error: 'validation_failed', message: 'Please fix the highlighted fields.', fields: { image: 'The photo must be a JPEG' } },
+      },
+    })
+    const user = renderAt('/onboarding')
+    await user.type(await screen.findByLabelText('ID number'), '70123456789')
+    await user.click(screen.getByRole('button', { name: 'Turn on camera' }))
+    await user.click(await screen.findByRole('button', { name: 'Take photo' }))
+    expect(track.stop).toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Use this photo' }))
+    expect(await screen.findByText('The photo must be a JPEG')).toBeInTheDocument()
+    expect(calls.filter((c) => c.path === '/api/kyc/selfie')[0].body).toEqual({ idType: 'nin', number: '70123456789', image: '/9j/AAAA' })
+    await user.click(screen.getByRole('button', { name: 'Use this photo' }))
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/kyc/selfie')).toHaveLength(2))
   })
 
   it('shows the rejected message when attempts run out', async () => {

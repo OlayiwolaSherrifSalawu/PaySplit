@@ -31,13 +31,16 @@ func New(baseURL, appID, secret string) *Client {
 	return &Client{BaseURL: baseURL, AppID: appID, secret: secret, HTTP: &http.Client{Timeout: 15 * time.Second}}
 }
 
-// errNotFound marks a 400/404: Dojah understood the request and said no.
+// errNotFound marks Dojah's own refusal: a 400/404/422 whose body is
+// Dojah's JSON error ({"error": "..."}). It understood the request and said no.
 type errNotFound struct{}
 
 func (errNotFound) Error() string { return "dojah: not found" }
 
 // do sends a request and decodes a 2xx JSON body into out.
-//   - 400/404/422 → errNotFound (the user's input was refused: counted)
+//   - 400/404/422 with Dojah's JSON error body → errNotFound (the user's
+//     input was refused: counted). Any other 4xx body (an HTML 404 from a
+//     wrong base URL or a proxy) is our problem, so it must not burn attempts.
 //   - anything else (401/403/429/5xx, network, timeout, bad JSON) →
 //     ErrProviderUnavailable (our problem: not counted)
 //
@@ -67,7 +70,13 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == 400 || resp.StatusCode == 404 || resp.StatusCode == 422:
-		return errNotFound{}
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e) == nil && e.Error != "" {
+			return errNotFound{}
+		}
+		return fmt.Errorf("%w (dojah status %d, not a Dojah error body)", app.ErrProviderUnavailable, resp.StatusCode)
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
 		return fmt.Errorf("%w (dojah status %d)", app.ErrProviderUnavailable, resp.StatusCode)
 	}
