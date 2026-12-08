@@ -50,6 +50,13 @@ func (c *Case) SaveProfile(country, phone string, _ time.Time) error {
 	return nil
 }
 
+// IdentityOpen reports whether the identity step can be submitted now, so the
+// app can refuse before paying for a provider call.
+func (c Case) IdentityOpen() error { return c.identityOpen() }
+
+// SelfieOpen is IdentityOpen for the selfie step.
+func (c Case) SelfieOpen() error { return c.selfieOpen() }
+
 func (c *Case) identityOpen() error {
 	switch {
 	case c.closed():

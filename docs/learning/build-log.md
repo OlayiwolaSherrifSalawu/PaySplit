@@ -479,6 +479,15 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 - **Embedded zone data:** `time/tzdata` is imported because the distroless image has no zone files. Without it, `LoadLocation` would fail in production only.
 - **Extra test:** 23:30 UTC on the 14th is already the 15th in Lagos, so "the 14th" means next month.
 
+### M2 Task 4: profile and identity use cases
+- **`kyc/app`:** ports `IdentityVerifier`, `SelfieChecker` and `Store`/`Tx`, plus `Service.Status`, `SaveProfile` and `SubmitIdentity`.
+- **`kyc/adapters/postgres`:** the store, mirroring identity's: `InTx` uses `pgx.BeginFunc`, and outbox jobs go through `jobs.Enqueue` in the same transaction.
+- **Input checks before any provider call:** ID type, 11 digits, and a real date of birth (`2026-02-30` is rejected by `time.Parse`) that isn't in the future.
+- **Row lock:** `GetCaseForUpdate` holds the user's case for the provider call.
+  - **Proved by mutation:** swapping it for a plain `GetCase` makes `TestIdentityParallelSubmitsSerialised` fail with attempts = 1. That's the classic **lost update**: both requests read 0 and both write 1.
+- **Provider outage:** the transaction rolls back, so nothing changes. An `error` check is then recorded in its own small transaction, and the user gets `ErrProviderUnavailable`, which becomes a 503 later.
+- **Failure reasons** name the part that failed (`not_found`, `name_mismatch`, `dob_mismatch`), never the record's values.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
