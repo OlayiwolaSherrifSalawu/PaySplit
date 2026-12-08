@@ -199,4 +199,22 @@ They're stored in a `rate_events` table, so they survive restarts and would work
 
 ## Quiz results
 
-*(To be filled in after the quiz.)*
+**Score: 8.5 / 10 (85%), passed.** Taken 2026-12-08.
+
+| # | Type | Topic | Result |
+|---|---|---|---|
+| 1 | Why | Fast hash for tokens, slow hash for passwords | ✅ |
+| 2 | Why | Sessions vs JWT (log out everywhere) | ✅ |
+| 3 | Why | Same 202 for duplicate sign-ups (no enumeration) | ✅ |
+| 4 | Why | Cookie flags: HttpOnly vs XSS, SameSite vs CSRF | ✅ |
+| 5 | How | Register → outbox → worker → Brevo; Brevo down | ✅ |
+| 6 | How | Cookie → hash → session lookup → 401 | ✅ |
+| 7 | How | Customer curls an admin endpoint | 🟡 ½ (result right, trace missing) |
+| 8 | What-if | Botnet vs email-keyed lockout | ✅ |
+| 9 | What-if | Two workers, one job | ❌ |
+| 10 | What-if | Fail-fast config | ✅ |
+
+**Revise before the interview:**
+- **Q7, the role-check trace:** `Authenticate` identifies the user, then `RequireRole(admin)` returns 403. 401 means "don't know you"; 403 means "know you, not allowed". It's enforced on the server, because `curl` skips the frontend.
+- **Q9, `FOR UPDATE SKIP LOCKED`:** the first worker locks the row, and the second skips it, so a job can't be claimed twice. A duplicate is still possible after a crash between "Brevo accepted" and "job deleted" (at-least-once). Idempotency is the receiver-side fix, and it's needed for money in M4.
+- **Clarified during the quiz:** the user row is saved synchronously, in the request's transaction. Only the email *sending* is asynchronous (the transactional outbox).

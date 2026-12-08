@@ -440,6 +440,8 @@ All six minors from the branch review are fixed, test-first. Each new test faile
   - With 1, every user would have shared one Render address. With 2, they'd have shared Cloudflare addresses. Either way the per-person rate limit would have been useless.
   - **If Render ever changes its proxy chain, re-measure** (the procedure is in `M1-notes.md`).
 
+### M1 quiz: passed 8.5/10
+- The results and revision topics (role-check trace; `SKIP LOCKED` and at-least-once delivery) are in `M1-notes.md`.
+
 ### Next
-- Task 12: M1 notes written (`docs/learning/M1-notes.md`); next the M1 quiz (≥80% to start M2).
-- Then M2: onboarding and KYC (Dojah).
+- M2: onboarding and KYC (Dojah BVN/NIN + liveness, the KYC state machine, eligibility). It starts with a brainstorm, then a plan.
