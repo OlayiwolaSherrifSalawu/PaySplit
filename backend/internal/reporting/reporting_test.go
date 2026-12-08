@@ -630,3 +630,59 @@ func TestTestPayInLabelled(t *testing.T) {
 		t.Fatalf("statement = %+v, %v", st.Lines, err)
 	}
 }
+
+// FR-10: a wallet's lifetime totals agree with its ledger balance.
+func TestWalletActivityTotals(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := e.user(t)
+	rent := e.wallet(t, u, "Rent")
+	e.salary(t, u, 10000000)
+	r, err := e.split.CreateRule(ctx, u, splitapp.RuleInput{Name: "Rent", DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "30000", Priority: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.split.SetStatus(ctx, u, r.ID, "active"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.split.RunNow(ctx, u, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.split.UpdateRule(ctx, u, r.ID, splitapp.RuleInput{Name: "Rent", AmountKind: "fixed", Amount: "10000", Priority: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.split.RunNow(ctx, u, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.dest.Withdraw(ctx, u, rent, uuid.New(), "5000"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := e.svc.WalletActivity(ctx, u, rent)
+	if err != nil || a.AllocatedKobo != 4000000 || a.MovedBackKobo != 500000 || a.Allocated != "40,000.00" {
+		t.Fatalf("activity = %+v, %v", a, err)
+	}
+	if bal := e.balance(t, ledger.KindWallet, rent); bal != a.AllocatedKobo-a.MovedBackKobo || bal != 3500000 {
+		t.Fatalf("balance = %d", bal)
+	}
+	if _, err := e.svc.WalletActivity(ctx, e.user(t), rent); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("other user: %v", err)
+	}
+}
+
+// FR-13: what has been sent to a beneficiary, and what is still on its way.
+func TestBeneficiaryActivityTotals(t *testing.T) {
+	e := newEnv(t)
+	s := e.scenario(t) // ₦10,000 pending to the beneficiary
+	ctx := context.Background()
+	a, err := e.svc.BeneficiaryActivity(ctx, s.user, s.ben)
+	if err != nil || a.SentKobo != 0 || a.PendingKobo != 1000000 {
+		t.Fatalf("pending: %+v, %v", a, err)
+	}
+	e.event(t, s, payapp.PayoutSuccess)
+	if a, _ = e.svc.BeneficiaryActivity(ctx, s.user, s.ben); a.SentKobo != 1000000 || a.PendingKobo != 0 || a.Sent != "10,000.00" {
+		t.Fatalf("paid: %+v", a)
+	}
+	if _, err := e.svc.BeneficiaryActivity(ctx, e.user(t), s.ben); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("other user: %v", err)
+	}
+}

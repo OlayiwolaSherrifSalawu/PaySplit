@@ -51,3 +51,14 @@ export const updateBeneficiary = (id: string, details: { nickname: string; categ
   api<Beneficiary>('PATCH', `/beneficiaries/${encodeURIComponent(id)}`, details)
 
 export const deleteBeneficiary = (id: string) => api<void>('DELETE', `/beneficiaries/${encodeURIComponent(id)}`)
+
+const beneficiaryPath = (id: string) => `/beneficiaries/${encodeURIComponent(id)}`
+
+export const useBeneficiary = (id: string) =>
+  useQuery({ queryKey: ['beneficiaries', id], queryFn: () => api<Beneficiary>('GET', beneficiaryPath(id)) })
+
+// Mirrors reportingapp.BeneficiaryActivity (FR-13). Failed and reversed
+// transfers came back to the salary account, so they count in neither.
+export type BeneficiaryActivity = { sentKobo: number; sent: string; pendingKobo: number; pending: string }
+export const useBeneficiaryActivity = (id: string) =>
+  useQuery({ queryKey: ['beneficiaries', id, 'activity'], queryFn: () => api<BeneficiaryActivity>('GET', `${beneficiaryPath(id)}/activity`) })

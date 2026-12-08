@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
 import {
@@ -167,7 +167,7 @@ function BeneficiaryRow({ b }: { b: Beneficiary }) {
     <li className="flex flex-wrap items-center justify-between gap-3 py-4">
       <div>
         <p className="font-medium text-slate-900">
-          {displayName(b)} <span className="ml-1 text-sm font-normal text-slate-500">{beneficiaryCategories[b.category] ?? 'Other'}</span>
+          <Link to={`/beneficiaries/${encodeURIComponent(b.id)}`} className="underline-offset-2 hover:underline">{displayName(b)}</Link> <span className="ml-1 text-sm font-normal text-slate-500">{beneficiaryCategories[b.category] ?? 'Other'}</span>
         </p>
         <p className="text-sm text-slate-600">
           {b.nickname && <>{b.accountName} · </>}{b.bankName} · <span className="tabular-nums">{shown ? b.accountNumber : maskAccount(b.accountNumber)}</span>

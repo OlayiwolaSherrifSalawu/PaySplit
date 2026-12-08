@@ -109,3 +109,25 @@ func (s *Store) Dashboard(ctx context.Context, userID uuid.UUID, start, end time
 	return app.Figures{SalaryReceived: r.SalaryReceived, Allocated: r.Allocated, WalletTotal: r.WalletTotal,
 		Unallocated: r.Unallocated, ActiveRules: int(r.ActiveRules)}, err
 }
+
+func (s *Store) WalletActivity(ctx context.Context, userID, walletID uuid.UUID) (int64, int64, error) {
+	r, err := s.q.WalletActivity(ctx, reportingdb.WalletActivityParams{UserID: userID, WalletID: walletID})
+	if err != nil {
+		return 0, 0, err
+	}
+	if !r.Owned {
+		return 0, 0, app.ErrNotFound
+	}
+	return r.Allocated, r.MovedBack, nil
+}
+
+func (s *Store) BeneficiaryActivity(ctx context.Context, userID, beneficiaryID uuid.UUID) (int64, int64, error) {
+	r, err := s.q.BeneficiaryActivity(ctx, reportingdb.BeneficiaryActivityParams{UserID: userID, BeneficiaryID: beneficiaryID})
+	if err != nil {
+		return 0, 0, err
+	}
+	if !r.Owned {
+		return 0, 0, app.ErrNotFound
+	}
+	return r.Sent, r.Pending, nil
+}

@@ -145,6 +145,20 @@ func (s *Service) ListBeneficiaries(ctx context.Context, userID uuid.UUID) ([]Be
 	return out, err
 }
 
+// GetBeneficiary is one of the customer's saved beneficiaries.
+func (s *Service) GetBeneficiary(ctx context.Context, userID, id uuid.UUID) (BeneficiaryView, error) {
+	bs, err := s.ListBeneficiaries(ctx, userID)
+	if err != nil {
+		return BeneficiaryView{}, err
+	}
+	for _, b := range bs {
+		if b.ID == id {
+			return b, nil
+		}
+	}
+	return BeneficiaryView{}, ErrNotFound
+}
+
 // DeleteBeneficiary takes the salary account lock first, like a split, so
 // a split running now finishes before the beneficiary goes, and one after
 // sees it removed and skips it.

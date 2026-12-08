@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
 import { nairaPattern } from '../api/money'
-import { archiveWallet, createWallet, useWallets, walletCategories, withdrawWallet, type Wallet } from '../api/wallets'
+import { archiveWallet, createWallet, useWallets, walletCategories, type Wallet } from '../api/wallets'
 import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
 import { Alert, Field, SelectField } from '../components/ui'
+import { Withdraw } from '../components/Withdraw'
 
 // Wallets (FR-09/10): named pots with an optional target. Creating them is
 // allowed before verification; money moves into them from M4's splits.
@@ -119,7 +120,7 @@ function WalletRow({ wallet: w }: { wallet: Wallet }) {
     <li className="py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="font-medium text-slate-900">
-          {w.name} <span className="ml-1 text-sm font-normal text-slate-500">{walletCategories[w.category] ?? 'Other'}</span>
+          <Link to={`/wallets/${encodeURIComponent(w.id)}`} className="underline-offset-2 hover:underline">{w.name}</Link> <span className="ml-1 text-sm font-normal text-slate-500">{walletCategories[w.category] ?? 'Other'}</span>
         </p>
         <p className="tabular-nums text-slate-900">₦{w.balance}</p>
       </div>
@@ -138,79 +139,5 @@ function WalletRow({ wallet: w }: { wallet: Wallet }) {
         {busy ? 'Archiving…' : `Archive ${w.name}`}
       </button>
     </li>
-  )
-}
-
-// Withdraw moves money back to the salary account (FR-11). The server
-// checks the balance under a lock; this only catches typing mistakes.
-// Withdraw asks for the amount, then shows a review with the fee before any
-// money moves (FR-11). The request ID is made when the review opens and
-// reused if the customer retries after an error, so the server moves the
-// money at most once.
-function Withdraw({ wallet: w }: { wallet: Wallet }) {
-  const queryClient = useQueryClient()
-  const [amount, setAmount] = useState('')
-  const [fieldError, setFieldError] = useState<string | undefined>()
-  const [review, setReview] = useState<{ amount: string; requestId: string } | null>(null)
-  const [reviewError, setReviewError] = useState<string | null>(null)
-  const [done, setDone] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  const open = (e: FormEvent) => {
-    e.preventDefault()
-    setDone(null)
-    if (!nairaPattern.test(amount)) {
-      setFieldError('Enter an amount like 5000 or 5000.50')
-      return
-    }
-    setFieldError(undefined)
-    setReviewError(null)
-    setReview({ amount, requestId: crypto.randomUUID() })
-  }
-
-  const confirm = async () => {
-    if (!review) return
-    setBusy(true)
-    setReviewError(null)
-    try {
-      await withdrawWallet(w.id, review.amount, review.requestId)
-      setDone(`₦${review.amount} moved to your salary account.`)
-      setAmount('')
-      setReview(null)
-      await Promise.all(['wallets', 'salary-account'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })))
-    } catch (err) {
-      if (err instanceof ApiError && err.fields?.amount) {
-        setFieldError(err.fields.amount)
-        setReview(null)
-      } else {
-        setReviewError(errorText(err))
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="mt-3">
-      <form noValidate onSubmit={open} className="flex flex-wrap items-start gap-2">
-        <div className="min-w-48 flex-1">
-          <Field label="Amount to move to salary (₦)" name={`withdraw-${w.id}`} inputMode="decimal" value={amount}
-            error={fieldError} disabled={!!review} onChange={(e) => setAmount(e.target.value)} />
-        </div>
-        {!review && <button type="submit" className={`mt-6 ${quietButton}`}>Move to salary</button>}
-      </form>
-      {review && (
-        <div role="group" aria-labelledby={`review-move-${w.id}`} className="rounded-md bg-slate-50 p-3">
-          <p id={`review-move-${w.id}`} className="font-medium text-slate-900">Review move</p>
-          <p className="mt-1 text-sm text-slate-700">Move ₦{review.amount} from {w.name} to your salary account. Fee: ₦0.00</p>
-          {reviewError && <p role="alert" className="mt-2 text-sm text-red-700">{reviewError}</p>}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" disabled={busy} className={primaryButton} onClick={confirm}>{busy ? 'Moving…' : 'Confirm move'}</button>
-            <button type="button" disabled={busy} className={quietButton} onClick={() => setReview(null)}>Cancel</button>
-          </div>
-        </div>
-      )}
-      {done && <p role="status" className="mt-2 text-sm text-emerald-800">{done}</p>}
-    </div>
   )
 }

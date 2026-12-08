@@ -35,7 +35,10 @@ export type TxDetail = Tx & {
 }
 
 export type TxPage = { items: Tx[]; nextCursor: string }
-export type TxFilters = { type?: string; status?: string; walletId?: string; beneficiaryId?: string; from?: string; to?: string; q?: string }
+export type TxFilters = {
+  type?: string; status?: string; walletId?: string; beneficiaryId?: string; from?: string; to?: string; q?: string
+  limit?: string // rows per page; the server's default is 25
+}
 
 export const txTypeLabel: Record<TxType, string> = {
   salary: 'Salary received',

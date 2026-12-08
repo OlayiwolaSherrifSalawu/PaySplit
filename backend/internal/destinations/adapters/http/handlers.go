@@ -34,6 +34,7 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Use(identityhttp.RequireRole(identitydomain.RoleCustomer))
 		r.Get("/wallets", h.listWallets)
 		r.Post("/wallets", h.createWallet)
+		r.Get("/wallets/{id}", h.getWallet)
 		r.Patch("/wallets/{id}", h.updateWallet)
 		r.Delete("/wallets/{id}", h.archiveWallet)
 		r.With(h.withdrawGuard).Post("/wallets/{id}/withdraw", h.withdraw)
@@ -41,6 +42,7 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Post("/beneficiaries/resolve", h.resolve)
 		r.Get("/beneficiaries", h.listBeneficiaries)
 		r.Post("/beneficiaries", h.addBeneficiary)
+		r.Get("/beneficiaries/{id}", h.getBeneficiary)
 		r.Patch("/beneficiaries/{id}", h.updateBeneficiary)
 		r.Delete("/beneficiaries/{id}", h.deleteBeneficiary)
 	})
@@ -138,6 +140,26 @@ func (h *Handler) resolve(w http.ResponseWriter, r *http.Request) {
 	}
 	name, err := h.svc.ResolveAccount(r.Context(), b.BankCode, b.AccountNumber)
 	h.reply(w, r, http.StatusOK, map[string]string{"accountName": name}, err)
+}
+
+func (h *Handler) getWallet(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	v, err := h.svc.GetWallet(r.Context(), userID(r), id)
+	h.reply(w, r, http.StatusOK, v, err)
+}
+
+func (h *Handler) getBeneficiary(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	v, err := h.svc.GetBeneficiary(r.Context(), userID(r), id)
+	h.reply(w, r, http.StatusOK, v, err)
 }
 
 func (h *Handler) listBeneficiaries(w http.ResponseWriter, r *http.Request) {

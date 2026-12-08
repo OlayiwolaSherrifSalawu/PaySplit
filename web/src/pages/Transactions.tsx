@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router'
 import { displayName, useBeneficiaries } from '../api/beneficiaries'
 import {
   lagosDate, statementUrl, txStatusLabel, txTypeLabel, useTransactions, type TxFilters, type TxStatus, type TxType,
@@ -10,12 +11,16 @@ import { Field, SelectField } from '../components/ui'
 
 // Transactions (FR-22, FR-23): every movement of the customer's money,
 // with filters, search, paging and statement downloads.
+// A wallet or beneficiary page's "See all" opens this page with ?walletId=
+// or ?beneficiaryId=, and the list starts filtered to it.
 export default function Transactions() {
-  const [filters, setFilters] = useState<TxFilters>({})
+  const [params] = useSearchParams()
+  const [initial] = useState<TxFilters>(() => ({ walletId: params.get('walletId') ?? '', beneficiaryId: params.get('beneficiaryId') ?? '' }))
+  const [filters, setFilters] = useState<TxFilters>(initial)
   return (
     <AppShell>
       <h1 className="text-2xl font-semibold text-slate-900">Transactions</h1>
-      <Filters onApply={setFilters} />
+      <Filters initial={initial} onApply={setFilters} />
       <TxList filters={filters} />
       <Statement />
     </AppShell>
@@ -26,12 +31,13 @@ const dirty = (f: TxFilters) => Object.values(f).some(Boolean)
 
 // Filters are applied on submit, not on every key, so typing in the search
 // box doesn't send a request per letter.
-function Filters({ onApply }: { onApply: (f: TxFilters) => void }) {
+function Filters({ initial, onApply }: { initial: TxFilters; onApply: (f: TxFilters) => void }) {
   const { data: wallets } = useWallets()
   const { data: beneficiaries } = useBeneficiaries()
   const [type, setType] = useState('')
   const [status, setStatus] = useState('')
-  const [destination, setDestination] = useState('')
+  const [destination, setDestination] = useState(
+    initial.walletId ? `wallet:${initial.walletId}` : initial.beneficiaryId ? `beneficiary:${initial.beneficiaryId}` : '')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [q, setQ] = useState('')

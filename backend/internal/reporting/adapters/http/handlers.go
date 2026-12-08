@@ -39,6 +39,8 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Get("/transactions/{id}/receipt.pdf", h.receipt)
 		r.Get("/statements", h.statement)
 		r.Get("/dashboard", h.dashboard)
+		r.Get("/wallets/{id}/activity", h.walletActivity)
+		r.Get("/beneficiaries/{id}/activity", h.beneficiaryActivity)
 	})
 }
 
@@ -190,6 +192,26 @@ func (h *Handler) statement(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	d, err := h.svc.Dashboard(r.Context(), userID(r))
 	h.reply(w, r, d, err)
+}
+
+func (h *Handler) walletActivity(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		h.reply(w, r, nil, err)
+		return
+	}
+	v, err := h.svc.WalletActivity(r.Context(), userID(r), id)
+	h.reply(w, r, v, err)
+}
+
+func (h *Handler) beneficiaryActivity(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		h.reply(w, r, nil, err)
+		return
+	}
+	v, err := h.svc.BeneficiaryActivity(r.Context(), userID(r), id)
+	h.reply(w, r, v, err)
 }
 
 // safeName keeps a file name to letters, digits, dot, dash and underscore.

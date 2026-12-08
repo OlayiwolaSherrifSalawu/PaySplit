@@ -1051,3 +1051,34 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - a `Blob` made by jsdom can't go into undici's `Response`, so the test uses a string body;
   - `res.arrayBuffer()` feeds `new File([...])` in every environment, where `blob()` didn't.
 - **Tests:** `TestSalaryAwaiting` (fixed clocks: the 7th with nothing since the 5th → awaited; paid on the 6th → not; the 3rd → not; the 5th at 23:00 → not yet; the 6th at 00:30 → awaited), `TestTestPayInLabelled` (list and statement). Web: share falls back to copy, the share sheet, salary still awaited, receipt file share. All failed first, then passed.
+
+### M5 Task 19: wallet and beneficiary pages (FR-10, FR-13)
+- **Lifetime totals come from the ledger, not a counter.** Two queries in `db/queries/reporting/destinations.sql`:
+  - `WalletActivity` sums the wallet account's credits (allocated) and debits (moved back). Allocated − moved back is the balance, so the page can't disagree with the ledger.
+  - `BeneficiaryActivity` sums transfers that were **paid** (sent) and those still **in flight** (pending). Failed and reversed transfers came back to salary, so they count in neither.
+  - Both also return `owned`. A wallet or beneficiary that isn't yours gives 404, the same as one that doesn't exist, so an ID can't be probed.
+- **Routes:**
+  - `GET /api/wallets/{id}` and `GET /api/beneficiaries/{id}` (destinations);
+  - `GET /api/wallets/{id}/activity` and `GET /api/beneficiaries/{id}/activity` (reporting).
+- **Wallet page** `/wallets/:id`:
+  - balance, total allocated and moved back;
+  - target progress (only when a target is set);
+  - the linked rule ("View or edit rule"), or "Create split rule" with the wallet pre-chosen;
+  - the 10 latest transactions with "See all";
+  - Move to salary, edit and archive.
+- **Beneficiary page** `/beneficiaries/:id`:
+  - account name, bank, the account number masked with Show, narration, date added;
+  - sent and on-its-way totals;
+  - the linked rule;
+  - recent transfers, each with a receipt link when successful;
+  - edit and remove.
+  - No balance: money sent to a beneficiary has left PaySplit.
+- **Reuse:**
+  - `Withdraw` moved to `components/Withdraw.tsx`, so the list and the page share one review-then-confirm flow;
+  - `LinkedRule` and `RecentActivity` live in `components/DestinationParts.tsx`;
+  - `TxRow` takes `receipt` and puts the receipt link **beside** the row link, because links can't nest.
+- **"See all"** opens `/transactions?walletId=…`. The Transactions page now reads `walletId`/`beneficiaryId` from the URL, once, as its starting filter.
+- **Tests:**
+  - Go: `TestWalletActivityTotals` (₦30k + ₦10k in, ₦5k out → 4,000,000 / 500,000 kobo; another user → not found), `TestBeneficiaryActivityTotals` (pending, then sent after success), `TestGetWalletAndBeneficiary`.
+  - Web: the wallet page shows totals, target progress and the linked rule; the beneficiary page offers "Create split rule"; Transactions starts filtered from the link.
+  - All failed first, then passed.

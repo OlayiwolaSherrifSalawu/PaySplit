@@ -98,6 +98,9 @@ type Store interface {
 	StatementData(ctx context.Context, userID uuid.UUID, from, to time.Time) (opening int64, lines []StatementLine, err error)
 	CustomerName(ctx context.Context, userID uuid.UUID) (string, error) // ErrNotFound
 	Dashboard(ctx context.Context, userID uuid.UUID, monthStart, monthEnd time.Time) (Figures, error)
+	// Lifetime totals; ErrNotFound when the wallet or beneficiary isn't theirs.
+	WalletActivity(ctx context.Context, userID, walletID uuid.UUID) (allocated, movedBack int64, err error)
+	BeneficiaryActivity(ctx context.Context, userID, beneficiaryID uuid.UUID) (sent, pending int64, err error)
 }
 
 type Service struct {

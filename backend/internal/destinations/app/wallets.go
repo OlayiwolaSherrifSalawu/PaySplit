@@ -80,6 +80,21 @@ func (s *Service) ListWallets(ctx context.Context, userID uuid.UUID) ([]WalletVi
 	return out, err
 }
 
+// GetWallet is one of the customer's active wallets (ErrNotFound otherwise).
+// A customer has at most a handful, so it reads the list.
+func (s *Service) GetWallet(ctx context.Context, userID, id uuid.UUID) (WalletView, error) {
+	ws, err := s.ListWallets(ctx, userID)
+	if err != nil {
+		return WalletView{}, err
+	}
+	for _, w := range ws {
+		if w.ID == id {
+			return w, nil
+		}
+	}
+	return WalletView{}, ErrNotFound
+}
+
 func (s *Service) CreateWallet(ctx context.Context, userID uuid.UUID, in WalletInput) (WalletView, error) {
 	want, err := walletInput(in)
 	if err != nil {

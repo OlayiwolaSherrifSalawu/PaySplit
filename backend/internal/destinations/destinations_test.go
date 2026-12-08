@@ -402,3 +402,20 @@ func TestWithdrawSameRequestMovesOnce(t *testing.T) {
 		t.Fatalf("other wallet: %v", err)
 	}
 }
+
+func TestGetWalletAndBeneficiary(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	ctx := context.Background()
+	w, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "rent", Target: "500000"})
+	got, err := e.svc.GetWallet(ctx, u, w.ID)
+	if err != nil || got.Name != "Rent" || got.Category != "rent" {
+		t.Fatalf("wallet = %+v, %v", got, err)
+	}
+	if _, err := e.svc.GetWallet(ctx, e.user(t), w.ID); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("other user's wallet: %v", err)
+	}
+	if _, err := e.svc.GetBeneficiary(ctx, u, uuid.New()); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("unknown beneficiary: %v", err)
+	}
+}

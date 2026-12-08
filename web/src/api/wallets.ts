@@ -33,3 +33,14 @@ export const archiveWallet = (id: string) => api<void>('DELETE', `/wallets/${enc
 // server moves the money at most once (FR-11).
 export const withdrawWallet = (id: string, amount: string, requestId: string) =>
   api<Wallet>('POST', `/wallets/${encodeURIComponent(id)}/withdraw`, { amount, requestId })
+
+const walletPath = (id: string) => `/wallets/${encodeURIComponent(id)}`
+
+export const useWallet = (id: string) => useQuery({ queryKey: ['wallets', id], queryFn: () => api<Wallet>('GET', walletPath(id)) })
+
+// Mirrors reportingapp.WalletActivity: lifetime totals (FR-10).
+export type WalletActivity = { allocatedKobo: number; allocated: string; movedBackKobo: number; movedBack: string }
+export const useWalletActivity = (id: string) =>
+  useQuery({ queryKey: ['wallets', id, 'activity'], queryFn: () => api<WalletActivity>('GET', `${walletPath(id)}/activity`) })
+
+export const updateWallet = (id: string, input: WalletInput) => api<Wallet>('PATCH', walletPath(id), input)

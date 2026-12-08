@@ -12,6 +12,8 @@ import Dashboard from './pages/Dashboard'
 import Onboarding from './pages/onboarding/Onboarding'
 import Wallets from './pages/Wallets'
 import Beneficiaries from './pages/Beneficiaries'
+import BeneficiaryDetail from './pages/BeneficiaryDetail'
+import WalletDetail from './pages/WalletDetail'
 import Splits from './pages/Splits'
 import SplitRule from './pages/SplitRule'
 import Transactions from './pages/Transactions'
@@ -36,7 +38,9 @@ export default function App() {
           <Route path="/dashboard" element={<RequireAuth role="customer"><Dashboard /></RequireAuth>} />
           <Route path="/onboarding" element={<RequireAuth role="customer"><Onboarding /></RequireAuth>} />
           <Route path="/wallets" element={<RequireAuth role="customer"><Wallets /></RequireAuth>} />
+          <Route path="/wallets/:id" element={<RequireAuth role="customer"><WalletDetail /></RequireAuth>} />
           <Route path="/beneficiaries" element={<RequireAuth role="customer"><Beneficiaries /></RequireAuth>} />
+          <Route path="/beneficiaries/:id" element={<RequireAuth role="customer"><BeneficiaryDetail /></RequireAuth>} />
           <Route path="/splits" element={<RequireAuth role="customer"><Splits /></RequireAuth>} />
           <Route path="/splits/rules/:id" element={<RequireAuth role="customer"><SplitRule /></RequireAuth>} />
           <Route path="/transactions" element={<RequireAuth role="customer"><Transactions /></RequireAuth>} />
