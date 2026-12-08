@@ -34,6 +34,12 @@ type Config struct {
 	MonnifySecretKey    string // secret
 	MonnifyContractCode string
 	MonnifyBaseURL      string
+	// MonnifyWalletAccount is the wallet payouts are sent from.
+	MonnifyWalletAccount string
+	// PayoutsSimulated (PAYOUTS_SIMULATED=true): transfer outcomes are
+	// signed webhooks we send ourselves, because the Monnify sandbox wants
+	// an OTP for every transfer. Nothing leaves Monnify.
+	PayoutsSimulated bool
 
 	// TrustedProxyHops is how many proxies in front of the app append to
 	// X-Forwarded-For (0 = trust none). Measured on Render, not guessed.
@@ -59,10 +65,11 @@ func Load(getenv func(string) string) (Config, error) {
 		DojahBaseURL:   strings.TrimRight(withDefault(getenv("DOJAH_BASE_URL"), "https://sandbox.dojah.io"), "/"),
 		IDHashKey:      []byte(strings.TrimSpace(getenv("ID_HASH_KEY"))),
 
-		MonnifyAPIKey:       strings.TrimSpace(getenv("MONNIFY_API_KEY")),
-		MonnifySecretKey:    strings.TrimSpace(getenv("MONNIFY_SECRET_KEY")),
-		MonnifyContractCode: strings.TrimSpace(getenv("MONNIFY_CONTRACT_CODE")),
-		MonnifyBaseURL:      strings.TrimRight(withDefault(getenv("MONNIFY_BASE_URL"), "https://sandbox.monnify.com"), "/"),
+		MonnifyAPIKey:        strings.TrimSpace(getenv("MONNIFY_API_KEY")),
+		MonnifySecretKey:     strings.TrimSpace(getenv("MONNIFY_SECRET_KEY")),
+		MonnifyContractCode:  strings.TrimSpace(getenv("MONNIFY_CONTRACT_CODE")),
+		MonnifyBaseURL:       strings.TrimRight(withDefault(getenv("MONNIFY_BASE_URL"), "https://sandbox.monnify.com"), "/"),
+		MonnifyWalletAccount: strings.TrimSpace(getenv("MONNIFY_WALLET_ACCOUNT")),
 	}
 
 	var problems []string
@@ -83,6 +90,13 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.DatabaseURL == "" {
 		missing = append(missing, "DATABASE_URL")
 	}
+	switch v := strings.TrimSpace(getenv("PAYOUTS_SIMULATED")); v {
+	case "", "false":
+	case "true":
+		cfg.PayoutsSimulated = true
+	default:
+		problems = append(problems, "PAYOUTS_SIMULATED must be true or false")
+	}
 	if cfg.IsProduction() {
 		// Production must send real email to real links and verify real
 		// identities, so refuse to start rather than silently falling back
@@ -101,6 +115,9 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		if !strings.HasPrefix(cfg.DojahBaseURL, "https://") {
 			problems = append(problems, "DOJAH_BASE_URL must use https://")
+		}
+		if !cfg.PayoutsSimulated && cfg.MonnifyWalletAccount == "" {
+			missing = append(missing, "MONNIFY_WALLET_ACCOUNT (or PAYOUTS_SIMULATED=true)")
 		}
 		if !strings.HasPrefix(cfg.MonnifyBaseURL, "https://") {
 			problems = append(problems, "MONNIFY_BASE_URL must use https://")
@@ -135,6 +152,12 @@ func withDefault(v, def string) string {
 // DojahSandbox reports whether KYC calls go to Dojah's sandbox, which
 // returns canned "pass" answers for any BVN or face.
 func (c Config) DojahSandbox() bool { return strings.Contains(c.DojahBaseURL, "sandbox.") }
+
+// RealPayouts reports whether transfers go to Monnify for real. Otherwise
+// they are simulated (always so without Monnify keys).
+func (c Config) RealPayouts() bool {
+	return c.Monnify() && !c.PayoutsSimulated && c.MonnifyWalletAccount != ""
+}
 
 // Monnify reports whether real Monnify keys are configured.
 func (c Config) Monnify() bool {

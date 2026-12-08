@@ -76,7 +76,7 @@ func TestLoadProductionRequiresBrevoAndBaseURL(t *testing.T) {
 		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://paysplit.example/",
 		"BREVO_API_KEY": "k", "MAIL_FROM": "noreply@paysplit.example",
 		"DOJAH_APP_ID": "a", "DOJAH_SECRET_KEY": "s", "ID_HASH_KEY": strings.Repeat("k", 32),
-		"MONNIFY_API_KEY": "mk", "MONNIFY_SECRET_KEY": "ms", "MONNIFY_CONTRACT_CODE": "mc",
+		"MONNIFY_API_KEY": "mk", "MONNIFY_SECRET_KEY": "ms", "MONNIFY_CONTRACT_CODE": "mc", "PAYOUTS_SIMULATED": "true",
 	}))
 	if err != nil || !cfg.IsProduction() || cfg.AppBaseURL != "https://paysplit.example" {
 		t.Fatalf("cfg = %+v, %v (trailing slash should be trimmed)", cfg, err)
@@ -123,7 +123,7 @@ func TestLoadProductionRequiresIDHashKey(t *testing.T) {
 	base := map[string]string{
 		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://p.example",
 		"BREVO_API_KEY": "k", "MAIL_FROM": "m@p.example", "DOJAH_APP_ID": "a", "DOJAH_SECRET_KEY": "s",
-		"MONNIFY_API_KEY": "mk", "MONNIFY_SECRET_KEY": "ms", "MONNIFY_CONTRACT_CODE": "mc",
+		"MONNIFY_API_KEY": "mk", "MONNIFY_SECRET_KEY": "ms", "MONNIFY_CONTRACT_CODE": "mc", "PAYOUTS_SIMULATED": "true",
 	}
 	if _, err := Load(env(base)); err == nil || !strings.Contains(err.Error(), "ID_HASH_KEY") {
 		t.Fatalf("missing key: err = %v", err)
@@ -188,6 +188,7 @@ func TestLoadProductionRequiresMonnify(t *testing.T) {
 		}
 	}
 	base["MONNIFY_API_KEY"], base["MONNIFY_SECRET_KEY"], base["MONNIFY_CONTRACT_CODE"] = "mk", "ms", "mc"
+	base["PAYOUTS_SIMULATED"] = "true"
 	base["MONNIFY_BASE_URL"] = "http://sandbox.monnify.com"
 	if _, err := Load(env(base)); err == nil || !strings.Contains(err.Error(), "MONNIFY_BASE_URL") {
 		t.Fatalf("http base URL: err = %v", err)
@@ -200,5 +201,35 @@ func TestLoadProductionRequiresMonnify(t *testing.T) {
 	dev, err := Load(env(map[string]string{"DATABASE_URL": "x", "APP_ENV": "development"}))
 	if err != nil || dev.MonnifyAPIKey != "" {
 		t.Fatalf("development must run without Monnify: %v", err)
+	}
+}
+
+// Payouts in production need our Monnify wallet (the source account), or
+// an explicit PAYOUTS_SIMULATED=true: never a silent fallback.
+func TestLoadPayoutsSetting(t *testing.T) {
+	base := map[string]string{
+		"DATABASE_URL": "x", "APP_ENV": "production", "APP_BASE_URL": "https://p.example",
+		"BREVO_API_KEY": "k", "MAIL_FROM": "m@p.example", "DOJAH_APP_ID": "a", "DOJAH_SECRET_KEY": "s",
+		"ID_HASH_KEY":     strings.Repeat("k", 32),
+		"MONNIFY_API_KEY": "mk", "MONNIFY_SECRET_KEY": "ms", "MONNIFY_CONTRACT_CODE": "mc",
+	}
+	if _, err := Load(env(base)); err == nil || !strings.Contains(err.Error(), "MONNIFY_WALLET_ACCOUNT") {
+		t.Fatalf("no wallet, not simulated: err = %v", err)
+	}
+	base["PAYOUTS_SIMULATED"] = "maybe"
+	if _, err := Load(env(base)); err == nil || !strings.Contains(err.Error(), "PAYOUTS_SIMULATED") {
+		t.Fatalf("bad flag: err = %v", err)
+	}
+	base["PAYOUTS_SIMULATED"] = "true"
+	if cfg, err := Load(env(base)); err != nil || !cfg.PayoutsSimulated || cfg.RealPayouts() {
+		t.Fatalf("simulated: %+v, %v", cfg, err)
+	}
+	base["PAYOUTS_SIMULATED"], base["MONNIFY_WALLET_ACCOUNT"] = "", "8000000001"
+	if cfg, err := Load(env(base)); err != nil || !cfg.RealPayouts() || cfg.MonnifyWalletAccount != "8000000001" {
+		t.Fatalf("real: %+v, %v", cfg, err)
+	}
+	dev, err := Load(env(map[string]string{"DATABASE_URL": "x", "APP_ENV": "development"}))
+	if err != nil || dev.RealPayouts() {
+		t.Fatalf("dev without Monnify must simulate: %+v, %v", dev, err)
 	}
 }

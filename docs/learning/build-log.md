@@ -783,3 +783,33 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - More than the balance → 400 on `amount` ("Your Rent wallet holds ₦3,000.00"). Another customer's wallet → 404.
 - **Race found and fixed:** archiving a wallet only locked the wallet row, but a split pays wallets under the *salary* lock. A split could pass the "active" check, the archive could commit at balance 0, and then the split would pay an archived wallet. **Archiving now takes the salary lock first**, so the two run one after the other.
 - **Tests:** a withdrawal moves the money; bad amounts and overdrafts → 400; another user → 404; **five ₦2,000 withdrawals at once from ₦5,000 → exactly two succeed.**
+
+### Task 7: HTTP routes, worker and config
+- **Routes** (customer only):
+
+  | Route | KYC |
+  |---|---|
+  | `GET/POST /api/split-rules` | no |
+  | `PATCH/DELETE /api/split-rules/{id}` | no |
+  | `POST /api/split-rules/{id}/activate` | **`activate_rule`** |
+  | `POST /api/split-rules/{id}/pause` | no |
+  | `GET /api/splits` (history), `GET /api/splits/preview` | no |
+  | `POST /api/splits/run` | **`run_split`** |
+  | `POST /api/wallets/{id}/withdraw` | **`wallet_to_salary`** |
+
+  - Activate and pause are two routes rather than a status in the body, so the guard sits on the route itself.
+  - The guards are passed in from `main` (`kycHTTP.RequireEligible`), so splitting and destinations don't import KYC.
+- **Errors:**
+  - 409 `rule_exists`, `destination_unavailable`, `nothing_to_split`, `no_active_rules`;
+  - 400 `validation_failed` with fields;
+  - 404 `not_found`.
+- **Worker** now also runs `splitting.auto_split`, `payments.send_transfer` and `payments.check_transfer`.
+- **Config:**
+  - `MONNIFY_WALLET_ACCOUNT` (where payouts come from) and `PAYOUTS_SIMULATED` (`true`/`false`; anything else refuses to start).
+  - **Production needs one or the other**, never a silent fallback.
+  - Real payouts only when Monnify keys plus a wallet are set and simulation is off. Without Monnify keys, payouts are always simulated.
+  - `render.yaml` sets `PAYOUTS_SIMULATED=true`.
+- **Tests:**
+  - HTTP: create → 201; duplicate → 409; bad amount → 400; activate/run unverified → **403 `kyc_required`**; after approval activate, pause, re-activate, update; empty salary → 409; preview; run → 200 "successful"; history; delete → 204, again → 404.
+  - Withdraw route is guarded and validates.
+  - Config: the payout setting rules.

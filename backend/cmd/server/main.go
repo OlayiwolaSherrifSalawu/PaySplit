@@ -39,6 +39,9 @@ import (
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/httpserver"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/jobs"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/webui"
+	splittinghttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/adapters/http"
+	splittingpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/adapters/postgres"
+	splittingapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/app"
 )
 
 func main() {
@@ -110,6 +113,16 @@ func run(logger *slog.Logger) error {
 	logger.Info("payments provider", "monnify", cfg.Monnify(), "base", cfg.MonnifyBaseURL)
 	// The sealed ID in the provision job is sealed by KYC with the same key.
 	payments := paymentsapp.NewService(paymentspg.NewStore(pool), provider, monnify.Webhook{Secret: webhookSecret}, cfg.IDHashKey, time.Now)
+	// Payouts: real Monnify disbursements only when the wallet is set and
+	// PAYOUTS_SIMULATED isn't; otherwise each outcome is a signed webhook
+	// we send ourselves (the sandbox needs an OTP for every transfer).
+	if m, ok := provider.(*monnify.Client); ok && cfg.RealPayouts() {
+		m.WalletAccount = cfg.MonnifyWalletAccount
+		payments.Payouts = m
+	} else {
+		payments.Payouts, payments.SimulatePayouts = &fakebank.Payouts{}, true
+	}
+	logger.Info("payouts", "simulated", payments.SimulatePayouts)
 	paymentsHTTP := paymentshttp.NewHandler(payments, logger, paymentshttp.AdminDeps{
 		FindCustomer: func(ctx context.Context, email string) (uuid.UUID, error) {
 			u, err := identity.CustomerByEmail(ctx, email)
@@ -128,7 +141,15 @@ func run(logger *slog.Logger) error {
 		bankProvider = m
 	}
 	destinationsHTTP := destinationshttp.NewHandler(
-		destinationsapp.NewService(destinationspg.NewStore(pool), bankdir.New(bankProvider), time.Now), logger)
+		destinationsapp.NewService(destinationspg.NewStore(pool), bankdir.New(bankProvider), time.Now), logger,
+		kycHTTP.RequireEligible(kycapp.ActionWalletToSalary))
+
+	// Splitting: rules, Run Now and the automatic split on salary arrival.
+	splitting := splittingapp.NewService(splittingpg.NewStore(pool), time.Now)
+	splittingHTTP := splittinghttp.NewHandler(splitting, logger, splittinghttp.Guards{
+		Activate: kycHTTP.RequireEligible(kycapp.ActionActivateRule),
+		Run:      kycHTTP.RequireEligible(kycapp.ActionRunSplit),
+	})
 
 	// Email: Brevo when configured (config.Load guarantees it in production),
 	// otherwise the development log mailer.
@@ -138,11 +159,15 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("mailer ready", "brevo", cfg.BrevoAPIKey != "")
 
-	// Background worker: sends queued emails and creates salary accounts.
+	// Background worker: emails, salary accounts, automatic splits, and
+	// sending and reconciling transfers.
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	worker := &jobs.Worker{Pool: pool, Logger: logger, Handlers: map[string]jobs.Handler{
 		notifyapp.KindEmailSend:          notifyapp.HandleEmailJob(mailer),
 		paymentsapp.KindProvisionAccount: payments.HandleProvisionJob,
+		splittingapp.KindAutoSplit:       splitting.HandleAutoSplit,
+		paymentsapp.KindSendTransfer:     payments.HandleSendTransfer,
+		paymentsapp.KindCheckTransfer:    payments.HandleCheckTransfer,
 	}}
 	workerDone := make(chan struct{})
 	go func() { worker.Run(workerCtx); close(workerDone) }()
@@ -163,6 +188,7 @@ func run(logger *slog.Logger) error {
 				kycHTTP.Mount(api)
 				paymentsHTTP.Mount(api)
 				destinationsHTTP.Mount(api)
+				splittingHTTP.Mount(api)
 			},
 			Production: cfg.IsProduction(),
 		}),
