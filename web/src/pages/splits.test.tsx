@@ -25,6 +25,7 @@ const rentRule = {
   amountKind: 'percent', percentBps: 3000, percent: '30', priority: 1, status: 'draft',
 }
 const empty = { 'GET /api/splits': { status: 200, body: { executions: [] } } }
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 describe('Split rules', () => {
   it('creates a draft percentage rule for a wallet', async () => {
@@ -156,7 +157,9 @@ describe('Run now', () => {
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
     await user.click(within(run).getByRole('button', { name: 'Run split now' }))
     expect(await within(run).findByText('Split done: Partially completed. ₦30,000.00 moved.')).toBeInTheDocument()
-    expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/splits/run')).toHaveLength(1)
+    const posts = calls.filter((c) => c.method === 'POST' && c.path === '/api/splits/run')
+    expect(posts).toHaveLength(1)
+    expect(posts[0].body).toEqual({ requestId: expect.stringMatching(uuidPattern) })
   })
 })
 
@@ -178,17 +181,38 @@ describe('Split history', () => {
 })
 
 describe('Wallet withdraw', () => {
-  it('moves money back to the salary account', async () => {
+  const wallets = { 'GET /api/wallets': { status: 200, body: { wallets: [{ id: 'w1', name: 'Rent', targetKobo: null, target: '', balanceKobo: 500000, balance: '5,000.00', progressPercent: 0 }] } } }
+  const moved = { status: 200, body: { id: 'w1', name: 'Rent', targetKobo: null, target: '', balanceKobo: 400000, balance: '4,000.00', progressPercent: 0 } }
+
+  it('withdraw shows a review with the fee before moving', async () => {
+    const calls = mockApi({ ...signedIn, ...wallets, 'POST /api/wallets/w1/withdraw': moved })
+    const user = renderAt('/wallets')
+    await user.type(await screen.findByLabelText('Amount to move to salary (₦)'), '1000')
+    await user.click(screen.getByRole('button', { name: 'Move to salary' }))
+    const review = await screen.findByRole('group', { name: 'Review move' })
+    expect(within(review).getByText('Move ₦1000 from Rent to your salary account. Fee: ₦0.00')).toBeInTheDocument()
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+    await user.click(within(review).getByRole('button', { name: 'Confirm move' }))
+    expect(await screen.findByText('₦1000 moved to your salary account.')).toBeInTheDocument()
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ amount: '1000', requestId: expect.stringMatching(uuidPattern) })
+  })
+
+  it('reuses the request ID when a failed move is retried', async () => {
+    let attempts = 0
     const calls = mockApi({
-      ...signedIn,
-      'GET /api/wallets': { status: 200, body: { wallets: [{ id: 'w1', name: 'Rent', targetKobo: null, target: '', balanceKobo: 500000, balance: '5,000.00', progressPercent: 0 }] } },
-      'POST /api/wallets/w1/withdraw': { status: 200, body: { id: 'w1', name: 'Rent', targetKobo: null, target: '', balanceKobo: 400000, balance: '4,000.00', progressPercent: 0 } },
+      ...signedIn, ...wallets,
+      'POST /api/wallets/w1/withdraw': () => (++attempts === 1 ? { status: 500, body: { error: 'internal_error', message: 'Something went wrong. Please try again.' } } : moved),
     })
     const user = renderAt('/wallets')
     await user.type(await screen.findByLabelText('Amount to move to salary (₦)'), '1000')
     await user.click(screen.getByRole('button', { name: 'Move to salary' }))
+    await user.click(await screen.findByRole('button', { name: 'Confirm move' }))
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Confirm move' }))
     expect(await screen.findByText('₦1000 moved to your salary account.')).toBeInTheDocument()
-    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ amount: '1000' })
+    const posts = calls.filter((c) => c.method === 'POST')
+    expect(posts).toHaveLength(2)
+    expect((posts[1].body as { requestId: string }).requestId).toBe((posts[0].body as { requestId: string }).requestId)
   })
 })
 

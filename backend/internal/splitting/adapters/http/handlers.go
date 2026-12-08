@@ -152,8 +152,21 @@ func (h *Handler) preview(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, r, http.StatusOK, v, err)
 }
 
+// run needs a request ID made by the browser when the preview opened. A
+// retry with the same ID returns the first run (FR-18).
 func (h *Handler) run(w http.ResponseWriter, r *http.Request) {
-	v, err := h.svc.RunNow(r.Context(), userID(r))
+	var b struct {
+		RequestID string `json:"requestId"`
+	}
+	if r.ContentLength != 0 && !httpserver.DecodeJSON(w, r, &b) {
+		return
+	}
+	req, err := uuid.Parse(b.RequestID)
+	if err != nil {
+		h.reply(w, r, 0, nil, app.ValidationError{Fields: map[string]string{"requestId": "Send a request ID (a UUID) with each run"}})
+		return
+	}
+	v, err := h.svc.RunNow(r.Context(), userID(r), req)
 	if err == nil {
 		h.log.Info("split run", "user", userID(r), "execution", v.ID, "allocatedKobo", v.AllocatedKobo, "status", v.Status)
 	}

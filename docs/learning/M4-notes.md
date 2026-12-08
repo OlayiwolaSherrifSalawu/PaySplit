@@ -143,7 +143,7 @@ reversal:  external_payouts −x     salary +x               (bank returned it)
 - **Provider fees (₦35 per transfer) aren't in the ledger.** PaySplit absorbs them.
 - **Reconciliation gives up after 24 h.** A transfer still pending then needs a person. It's logged.
 - **A failed transfer isn't retried automatically.** The money is back in salary, so the next Run Now (or salary) pays it.
-- **No idempotency key on Run Now or withdraw.** A double click is two operations, each correct on its own (the lock prevents over-allocation), but the second one also runs.
+- ~~No idempotency key on Run Now or withdraw.~~ Fixed in M5 Task 18: both take a request ID made by the browser, and a retry returns the first result.
 - **Each send attempt may queue its own status-check chain.** It's harmless, because settling is idempotent, but it's extra polling.
 - **A 400/422 from Monnify is treated as "not sent".** If Monnify ever accepted a payout and still answered 4xx, reconciliation wouldn't catch it.
 - **In simulated mode, nothing leaves Monnify.** The README says so.

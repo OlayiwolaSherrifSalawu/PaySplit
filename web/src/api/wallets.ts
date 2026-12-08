@@ -29,5 +29,7 @@ export type WalletInput = { name: string; category: string; target: string; desc
 export const createWallet = (input: WalletInput) => api<Wallet>('POST', '/wallets', input)
 export const archiveWallet = (id: string) => api<void>('DELETE', `/wallets/${encodeURIComponent(id)}`)
 // Moves money from a wallet back to the salary account (needs verification).
-export const withdrawWallet = (id: string, amount: string) =>
-  api<Wallet>('POST', `/wallets/${encodeURIComponent(id)}/withdraw`, { amount })
+// requestId is made once per reviewed move and reused on a retry, so the
+// server moves the money at most once (FR-11).
+export const withdrawWallet = (id: string, amount: string, requestId: string) =>
+  api<Wallet>('POST', `/wallets/${encodeURIComponent(id)}/withdraw`, { amount, requestId })

@@ -351,6 +351,7 @@ function Lines({ lines }: { lines: Line[] }) {
 function RunNow() {
   const queryClient = useQueryClient()
   const [preview, setPreview] = useState<Preview | null>(null)
+  const [requestId, setRequestId] = useState('')
   const [done, setDone] = useState<Execution | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -361,6 +362,7 @@ function RunNow() {
     setDone(null)
     try {
       setPreview(await previewSplit())
+      setRequestId(crypto.randomUUID())
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -372,7 +374,7 @@ function RunNow() {
     setBusy(true)
     setError(null)
     try {
-      setDone(await runSplit())
+      setDone(await runSplit(requestId))
       setPreview(null)
       await Promise.all(['splits', 'wallets', 'salary-account'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })))
     } catch (err) {

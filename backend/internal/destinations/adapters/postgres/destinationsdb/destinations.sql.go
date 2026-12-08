@@ -391,3 +391,19 @@ func (q *Queries) UpdateWallet(ctx context.Context, arg UpdateWalletParams) (Upd
 	)
 	return i, err
 }
+
+const withdrawWallet = `-- name: WithdrawWallet :one
+SELECT la.owner_id::uuid AS wallet_id FROM journal_entries je
+JOIN postings p ON p.entry_id = je.id
+JOIN ledger_accounts la ON la.id = p.account_id
+WHERE je.reference = $1 AND la.kind = 'wallet'
+`
+
+// Which wallet a withdraw reference moved money out of, if it exists
+// (FR-11 retries). The wallet's ledger account is owned by the wallet id.
+func (q *Queries) WithdrawWallet(ctx context.Context, reference string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, withdrawWallet, reference)
+	var wallet_id uuid.UUID
+	err := row.Scan(&wallet_id)
+	return wallet_id, err
+}

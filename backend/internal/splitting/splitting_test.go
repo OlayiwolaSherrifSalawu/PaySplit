@@ -300,7 +300,7 @@ func TestPreviewMatchesRunNow(t *testing.T) {
 	if err != nil || p.AvailableKobo != 10000000 || len(p.Lines) != 3 {
 		t.Fatalf("preview = %+v, %v", p, err)
 	}
-	run, err := e.svc.RunNow(ctx, u)
+	run, err := e.svc.RunNow(ctx, u, uuid.New())
 	if err != nil || run.Trigger != "manual" {
 		t.Fatalf("run = %+v, %v", run, err)
 	}
@@ -309,7 +309,7 @@ func TestPreviewMatchesRunNow(t *testing.T) {
 			t.Fatalf("line %d: preview %+v, run %+v", i, p.Lines[i], run.Lines[i])
 		}
 	}
-	if _, err := e.svc.RunNow(ctx, e.user(t)); !errors.Is(err, app.ErrNothingToSplit) {
+	if _, err := e.svc.RunNow(ctx, e.user(t), uuid.New()); !errors.Is(err, app.ErrNothingToSplit) {
 		t.Fatalf("empty salary: %v", err)
 	}
 }
@@ -324,8 +324,8 @@ func TestConcurrentRunsNeverOverAllocate(t *testing.T) {
 	pay := e.salary(t, u, 10000000)
 	ctx := context.Background()
 	var wg sync.WaitGroup
-	wg.Go(func() { _, _ = e.svc.RunNow(ctx, u) })
-	wg.Go(func() { _, _ = e.svc.RunNow(ctx, u) })
+	wg.Go(func() { _, _ = e.svc.RunNow(ctx, u, uuid.New()) })
+	wg.Go(func() { _, _ = e.svc.RunNow(ctx, u, uuid.New()) })
 	wg.Go(func() { _ = e.svc.HandleAutoSplit(ctx, autoPayload(u, pay, 10000000)) })
 	wg.Wait()
 	if got := e.balance(t, ledger.KindWallet, rent); got != 6000000 {
@@ -343,7 +343,7 @@ func TestArchivedDestinationSkipped(t *testing.T) {
 	e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "100", Priority: 1}, true)
 	e.exec(t, `UPDATE wallets SET archived_at = now() WHERE id = $1`, rent)
 	e.salary(t, u, 100000)
-	run, err := e.svc.RunNow(context.Background(), u)
+	run, err := e.svc.RunNow(context.Background(), u, uuid.New())
 	if err != nil || run.Lines[0].Outcome != "skipped_destination_unavailable" || run.Status != "failed" {
 		t.Fatalf("run = %+v, %v", run, err)
 	}
@@ -402,7 +402,7 @@ func TestRuleHistoryShowsAvailableBefore(t *testing.T) {
 	big := e.rule(t, u, app.RuleInput{Name: "Big", DestinationType: "wallet", DestinationID: e.wallet(t, u, "A"), AmountKind: "fixed", Amount: "60000", Priority: 1}, true)
 	next := e.rule(t, u, app.RuleInput{Name: "Next", DestinationType: "wallet", DestinationID: e.wallet(t, u, "B"), AmountKind: "fixed", Amount: "50000", Priority: 2}, true)
 	e.salary(t, u, 10000000)
-	if _, err := e.svc.RunNow(ctx, u); err != nil {
+	if _, err := e.svc.RunNow(ctx, u, uuid.New()); err != nil {
 		t.Fatal(err)
 	}
 	runs, err := e.svc.RuleHistory(ctx, u, next.ID)
@@ -420,5 +420,31 @@ func TestRuleHistoryShowsAvailableBefore(t *testing.T) {
 	}
 	if _, err := e.svc.RuleHistory(ctx, e.user(t), big.ID); !errors.Is(err, app.ErrNotFound) {
 		t.Fatalf("another user's history: %v", err)
+	}
+}
+
+// FR-18: Run Now retried with the same request ID returns the first run
+// instead of splitting what is left a second time.
+func TestRunNowSameRequestRunsOnce(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	rent := e.wallet(t, u, "Rent")
+	e.rule(t, u, app.RuleInput{Name: "Rule", DestinationType: "wallet", DestinationID: rent, AmountKind: "percent", Percent: "30", Priority: 1}, true)
+	e.salary(t, u, 10000000)
+	ctx := context.Background()
+	req := uuid.New()
+	first, err := e.svc.RunNow(ctx, u, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := e.svc.RunNow(ctx, u, req)
+	if err != nil || again.ID != first.ID || len(again.Lines) != 1 {
+		t.Fatalf("retry = %+v, %v; want execution %s", again, err, first.ID)
+	}
+	if n := e.count(t, `SELECT count(*) FROM split_executions WHERE user_id = $1`, u); n != 1 {
+		t.Fatalf("executions = %d", n)
+	}
+	if got := e.balance(t, ledger.KindWallet, rent); got != 3000000 {
+		t.Fatalf("rent = %d; want one 30%% allocation", got)
 	}
 }

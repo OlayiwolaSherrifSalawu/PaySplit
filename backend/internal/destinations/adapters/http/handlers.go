@@ -101,12 +101,20 @@ func (h *Handler) withdraw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b struct {
-		Amount string `json:"amount"`
+		Amount    string `json:"amount"`
+		RequestID string `json:"requestId"`
 	}
 	if !httpserver.DecodeJSON(w, r, &b) {
 		return
 	}
-	v, err := h.svc.Withdraw(r.Context(), userID(r), id, b.Amount)
+	// The browser makes the request ID once per withdraw and resends it on a
+	// retry, so a repeat can't move the money twice (FR-11).
+	req, err := uuid.Parse(b.RequestID)
+	if err != nil {
+		h.reply(w, r, 0, nil, app.ValidationError{Fields: map[string]string{"requestId": "Send a request ID (a UUID) with each withdraw"}})
+		return
+	}
+	v, err := h.svc.Withdraw(r.Context(), userID(r), id, req, b.Amount)
 	if err == nil {
 		h.log.Info("wallet withdraw", "user", userID(r), "wallet", id, "amount", b.Amount)
 	}

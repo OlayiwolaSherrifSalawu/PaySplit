@@ -229,7 +229,7 @@ func TestWithdrawToSalary(t *testing.T) {
 	ctx := context.Background()
 	w, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "savings", Target: ""})
 	e.fund(t, w.ID, 500000)
-	got, err := e.svc.Withdraw(ctx, u, w.ID, "2000")
+	got, err := e.svc.Withdraw(ctx, u, w.ID, uuid.New(), "2000")
 	if err != nil || got.BalanceKobo != 300000 || got.Balance != "3,000.00" {
 		t.Fatalf("wallet = %+v, %v", got, err)
 	}
@@ -245,11 +245,11 @@ func TestWithdrawValidationAndOwnership(t *testing.T) {
 	w, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "savings", Target: ""})
 	e.fund(t, w.ID, 500000)
 	for _, amount := range []string{"0", "abc", "5000.01"} {
-		if _, err := e.svc.Withdraw(ctx, u, w.ID, amount); !field(err, "amount") {
+		if _, err := e.svc.Withdraw(ctx, u, w.ID, uuid.New(), amount); !field(err, "amount") {
 			t.Errorf("%q: err = %v", amount, err)
 		}
 	}
-	if _, err := e.svc.Withdraw(ctx, e.user(t), w.ID, "10"); !errors.Is(err, app.ErrNotFound) {
+	if _, err := e.svc.Withdraw(ctx, e.user(t), w.ID, uuid.New(), "10"); !errors.Is(err, app.ErrNotFound) {
 		t.Fatalf("other user: %v", err)
 	}
 }
@@ -266,7 +266,7 @@ func TestConcurrentWithdrawsCannotOverdraw(t *testing.T) {
 	var ok atomic.Int32
 	for range 5 {
 		wg.Go(func() {
-			if _, err := e.svc.Withdraw(ctx, u, w.ID, "2000"); err == nil {
+			if _, err := e.svc.Withdraw(ctx, u, w.ID, uuid.New(), "2000"); err == nil {
 				ok.Add(1)
 			}
 		})
@@ -361,5 +361,44 @@ func TestBeneficiaryDetailsAndEdit(t *testing.T) {
 	}
 	if list, _ := e.svc.ListBeneficiaries(ctx, u); len(list) != 1 || list[0].Nickname != "Mother" {
 		t.Fatalf("list = %+v", list)
+	}
+}
+
+// FR-11: a retried withdraw (double click, network retry) carries the same
+// request ID and moves the money once. Five copies at once still move once.
+func TestWithdrawSameRequestMovesOnce(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	ctx := context.Background()
+	w, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "savings", Target: ""})
+	e.fund(t, w.ID, 500000)
+	req := uuid.New()
+	first, err := e.svc.Withdraw(ctx, u, w.ID, req, "1000")
+	if err != nil || first.BalanceKobo != 400000 {
+		t.Fatalf("first = %+v, %v", first, err)
+	}
+	again, err := e.svc.Withdraw(ctx, u, w.ID, req, "1000")
+	if err != nil || again.BalanceKobo != 400000 {
+		t.Fatalf("retry = %+v, %v", again, err)
+	}
+	var wg sync.WaitGroup
+	burst := uuid.New()
+	for range 5 {
+		wg.Go(func() { _, _ = e.svc.Withdraw(ctx, u, w.ID, burst, "1000") })
+	}
+	wg.Wait()
+	if s := e.salary(t, u); s != 200000 {
+		t.Fatalf("salary = %d; want two ₦1,000 moves", s)
+	}
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM journal_entries WHERE reference IN ($1, $2)`,
+		"withdraw:"+req.String(), "withdraw:"+burst.String()).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("entries = %d, %v", n, err)
+	}
+	// The same request ID against another wallet or another customer is not theirs.
+	other, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Bills", Category: "bills", Target: ""})
+	e.fund(t, other.ID, 500000)
+	if _, err := e.svc.Withdraw(ctx, u, other.ID, req, "1000"); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("other wallet: %v", err)
 	}
 }

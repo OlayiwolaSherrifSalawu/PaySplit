@@ -154,8 +154,8 @@ func (s *Service) Preview(ctx context.Context, userID uuid.UUID) (PreviewView, e
 }
 
 // RunNow splits the whole current salary balance (base = available).
-func (s *Service) RunNow(ctx context.Context, userID uuid.UUID) (ExecutionView, error) {
-	e, err := s.execute(ctx, userID, TriggerManual, nil, 0)
+func (s *Service) RunNow(ctx context.Context, userID, requestID uuid.UUID) (ExecutionView, error) {
+	e, err := s.execute(ctx, userID, TriggerManual, nil, &requestID, 0)
 	return executionView(e), err
 }
 
@@ -174,7 +174,7 @@ func (s *Service) HandleAutoSplit(ctx context.Context, payload json.RawMessage) 
 	if err := json.Unmarshal(payload, &job); err != nil {
 		return fmt.Errorf("splitting: decode auto split job: %w", err)
 	}
-	_, err := s.execute(ctx, job.UserID, TriggerAuto, &job.SalaryPaymentID, job.AmountKobo)
+	_, err := s.execute(ctx, job.UserID, TriggerAuto, &job.SalaryPaymentID, nil, job.AmountKobo)
 	if errors.Is(err, ErrAlreadySplit) || errors.Is(err, ErrNoActiveRules) {
 		return nil
 	}
@@ -194,12 +194,27 @@ func record(p planned, pos int) LineRecord {
 // account lock, so two runs for the same customer (auto and Run Now, or
 // two Run Now clicks) go one after the other and the second sees what the
 // first left. base 0 means "the whole balance" (Run Now).
-func (s *Service) execute(ctx context.Context, userID uuid.UUID, trigger string, payment *uuid.UUID, base int64) (Execution, error) {
+//
+// A Run Now request ID that already made a run returns that run. The check
+// is under the lock and before the balance check, so a retry after a
+// successful run gets the run back, not "nothing to split". The unique
+// (user_id, request_id) index is the backstop.
+func (s *Service) execute(ctx context.Context, userID uuid.UUID, trigger string, payment, request *uuid.UUID, base int64) (Execution, error) {
 	var e Execution
 	err := s.Store.InTx(ctx, func(tx Tx) error {
 		available, err := tx.LockSalary(ctx, userID)
 		if err != nil {
 			return err
+		}
+		if request != nil {
+			prev, err := tx.ExecutionByRequest(ctx, userID, *request)
+			if err == nil {
+				e = prev
+				return nil
+			}
+			if !errors.Is(err, ErrNotFound) {
+				return err
+			}
 		}
 		if trigger == TriggerManual {
 			if available <= 0 {
@@ -215,7 +230,7 @@ func (s *Service) execute(ctx context.Context, userID uuid.UUID, trigger string,
 			return ErrNoActiveRules
 		}
 		lines, total := plan(base, max(available, 0), rules)
-		e = Execution{UserID: userID, Trigger: trigger, SalaryPaymentID: payment, BaseKobo: base,
+		e = Execution{UserID: userID, Trigger: trigger, SalaryPaymentID: payment, RequestID: request, BaseKobo: base,
 			AvailableKobo: max(available, 0), Allocated: total}
 		// The execution goes in first: for an automatic run its unique
 		// salary payment stops a repeat before any money moves.

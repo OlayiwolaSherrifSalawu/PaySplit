@@ -92,14 +92,18 @@ func TestSplittingOverHTTP(t *testing.T) {
 	expect(do("POST", "/api/split-rules/"+r.ID.String()+"/pause", nil, c), 200, `"status":"paused"`)
 	expect(do("POST", "/api/split-rules/"+r.ID.String()+"/activate", nil, c), 200, `"status":"active"`)
 	expect(do("PATCH", "/api/split-rules/"+r.ID.String(), map[string]any{"name": "Rent rule", "amountKind": "percent", "percent": "50", "priority": 2}, c), 200, `"percent":"50"`)
-	expect(do("POST", "/api/splits/run", nil, c), 409, "nothing_to_split")
+	expect(do("POST", "/api/splits/run", nil, c), 400, `"requestId"`)
+	expect(do("POST", "/api/splits/run", map[string]string{"requestId": "not-a-uuid"}, c), 400, `"requestId"`)
+	expect(do("POST", "/api/splits/run", map[string]string{"requestId": uuid.NewString()}, c), 409, "nothing_to_split")
 
 	acct, _ := ledgerpg.EnsureAccount(ctx, pool, ledger.KindSalary, &user)
 	clearing, _ := ledgerpg.ProviderClearing(ctx, pool)
 	_, _ = ledgerpg.Post(ctx, pool, ledger.Entry{Reference: "test:" + uuid.NewString(), Kind: "test",
 		Postings: []ledger.Posting{{AccountID: clearing, Amount: -1000000}, {AccountID: acct, Amount: 1000000}}})
 	expect(do("GET", "/api/splits/preview", nil, c), 200, `"allocated":"5,000.00"`)
-	expect(do("POST", "/api/splits/run", nil, c), 200, `"status":"successful"`)
+	req := map[string]string{"requestId": uuid.NewString()}
+	expect(do("POST", "/api/splits/run", req, c), 200, `"status":"successful"`)
+	expect(do("POST", "/api/splits/run", req, c), 200, `"status":"successful"`) // a retry returns the same run
 	expect(do("GET", "/api/splits", nil, c), 200, `"trigger":"manual"`)
 	expect(do("DELETE", "/api/split-rules/"+r.ID.String(), nil, c), 204, "")
 	expect(do("DELETE", "/api/split-rules/"+r.ID.String(), nil, c), 404, "not_found")

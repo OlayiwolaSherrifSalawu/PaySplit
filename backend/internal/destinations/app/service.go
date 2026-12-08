@@ -82,8 +82,11 @@ type Tx interface {
 	// LockSalary locks the customer's salary ledger account row: always
 	// before a wallet row, the same order a split uses.
 	LockSalary(ctx context.Context, userID uuid.UUID) error
-	// MoveToSalary posts wallet −x, salary +x.
-	MoveToSalary(ctx context.Context, userID, walletID uuid.UUID, amount int64) error
+	// MoveToSalary posts wallet −x, salary +x under "withdraw:<requestID>".
+	MoveToSalary(ctx context.Context, userID, walletID, requestID uuid.UUID, amount int64) error
+	// WithdrawnFrom is the wallet a request ID already moved money out of;
+	// found is false when the request is new.
+	WithdrawnFrom(ctx context.Context, requestID uuid.UUID) (walletID uuid.UUID, found bool, err error)
 }
 
 type Service struct {

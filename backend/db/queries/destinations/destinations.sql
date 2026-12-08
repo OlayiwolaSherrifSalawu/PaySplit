@@ -53,3 +53,11 @@ UPDATE beneficiaries SET archived_at = $3 WHERE id = $1 AND user_id = $2 AND arc
 UPDATE beneficiaries SET nickname = $3, category = $4, narration = $5
 WHERE id = $1 AND user_id = $2 AND archived_at IS NULL
 RETURNING id, bank_code, bank_name, account_number, account_name, nickname, category, narration, created_at;
+
+-- name: WithdrawWallet :one
+-- Which wallet a withdraw reference moved money out of, if it exists
+-- (FR-11 retries). The wallet's ledger account is owned by the wallet id.
+SELECT la.owner_id::uuid AS wallet_id FROM journal_entries je
+JOIN postings p ON p.entry_id = je.id
+JOIN ledger_accounts la ON la.id = p.account_id
+WHERE je.reference = $1 AND la.kind = 'wallet';

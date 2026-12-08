@@ -45,9 +45,43 @@ func (q *Queries) DeleteRule(ctx context.Context, arg DeleteRuleParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const executionByRequest = `-- name: ExecutionByRequest :one
+SELECT id, trigger, base_kobo, available_kobo, allocated_kobo, created_at FROM split_executions
+WHERE user_id = $1 AND request_id = $2
+`
+
+type ExecutionByRequestParams struct {
+	UserID    uuid.UUID
+	RequestID *uuid.UUID
+}
+
+type ExecutionByRequestRow struct {
+	ID            uuid.UUID
+	Trigger       string
+	BaseKobo      int64
+	AvailableKobo int64
+	AllocatedKobo int64
+	CreatedAt     time.Time
+}
+
+// The run a request ID already made, if any (FR-18 retries).
+func (q *Queries) ExecutionByRequest(ctx context.Context, arg ExecutionByRequestParams) (ExecutionByRequestRow, error) {
+	row := q.db.QueryRow(ctx, executionByRequest, arg.UserID, arg.RequestID)
+	var i ExecutionByRequestRow
+	err := row.Scan(
+		&i.ID,
+		&i.Trigger,
+		&i.BaseKobo,
+		&i.AvailableKobo,
+		&i.AllocatedKobo,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertExecution = `-- name: InsertExecution :one
-INSERT INTO split_executions (user_id, trigger, salary_payment_id, base_kobo, available_kobo, allocated_kobo)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO split_executions (user_id, trigger, salary_payment_id, base_kobo, available_kobo, allocated_kobo, request_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (salary_payment_id) WHERE trigger = 'auto' DO NOTHING
 RETURNING id, created_at
 `
@@ -59,6 +93,7 @@ type InsertExecutionParams struct {
 	BaseKobo        int64
 	AvailableKobo   int64
 	AllocatedKobo   int64
+	RequestID       *uuid.UUID
 }
 
 type InsertExecutionRow struct {
@@ -76,6 +111,7 @@ func (q *Queries) InsertExecution(ctx context.Context, arg InsertExecutionParams
 		arg.BaseKobo,
 		arg.AvailableKobo,
 		arg.AllocatedKobo,
+		arg.RequestID,
 	)
 	var i InsertExecutionRow
 	err := row.Scan(&i.ID, &i.CreatedAt)

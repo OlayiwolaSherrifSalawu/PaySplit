@@ -156,6 +156,7 @@ type SplitExecution struct {
 	AvailableKobo   int64
 	AllocatedKobo   int64
 	CreatedAt       time.Time
+	RequestID       *uuid.UUID
 }
 
 type SplitLine struct {

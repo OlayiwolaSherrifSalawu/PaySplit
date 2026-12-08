@@ -933,3 +933,18 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Splits page:** All/Active/Paused/Draft tabs, rule names link to the rule page, a verification banner when KYC isn't approved, and the next expected split date (= expected salary date; it's an estimate).
 - **Shared helpers:** `categoryLabel` and `amountText` live in `api/splits.ts`, and `RuleSummary` is a component used by both the review panel and the rule page (keeps fast refresh happy: component files only export components).
 - **Tests:** Go `TestRuleNameRequiredAndPriorityRange`, `TestRuleHistoryShowsAvailableBefore` (₦60k then ₦50k on ₦100k → rule 2 skipped with ₦40k available). Web: create with name, activation review, tabs, edit PATCH, banner, next split, rule page and not-found. All failed first, then passed. Two web assertions were scoped to the rule's row, because "Draft" and "Rent" also appear legitimately as a tab and a category label.
+
+### M5 Task 18: duplicate-safe withdraw and Run Now (FR-11, FR-18)
+- **The problem:** a double click or a network retry was two operations. Each was correct on its own (the lock stops over-allocation), but the second still ran: a second withdraw, or a second Run Now splitting whatever was left.
+- **The fix is a request ID** made by the browser (`crypto.randomUUID()`) once per action and resent on a retry. Both endpoints now require `requestId` (a UUID); without it → 400 on the field `requestId`.
+- **Withdraw:** the ledger reference is now `withdraw:<requestID>` (it was a random UUID per call). Under the salary lock, the service asks "did this reference already move money, and out of which wallet?" (query `WithdrawWallet`):
+  - same wallet → return the wallet as it is now, with no second move;
+  - another wallet or another customer → 404, because the ID isn't theirs;
+  - new → move. The unique `journal_entries.reference` is the backstop.
+- **Run Now:** migration `00013_request_ids` adds `split_executions.request_id`, plus a partial unique index on `(user_id, request_id)`. Under the lock and **before** the "nothing to split" check, `ExecutionByRequest` looks for the run. If found, it's returned as is. Checking first matters: after a successful run, the salary may be empty, and a retry should get its run back, not an error.
+- **Why the lock is enough:** both paths take the customer's salary account lock first, so copies of one request run one after the other, and the second sees the first's row. Tested with 5 parallel withdraws sharing one ID → one move.
+- **Web:**
+  - withdraw now has a **review step**: "Move ₦x from Rent to your salary account. Fee: ₦0.00", then Confirm or Cancel. The ID is made when the review opens; a retry after an error reuses it.
+  - Run Now makes its ID when the preview opens.
+  - `crypto.randomUUID` needs a secure context: HTTPS on Render, localhost in dev, both fine.
+- **Tests:** Go `TestWithdrawSameRequestMovesOnce`, `TestRunNowSameRequestRunsOnce`, plus HTTP checks (missing or invalid `requestId` → 400; a repeated run → 200, same run). Web: review with fee, request ID reused on retry, Run Now sends a UUID. All failed first, then passed.

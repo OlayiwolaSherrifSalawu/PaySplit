@@ -123,18 +123,35 @@ func (t *tx) RecentExecutions(ctx context.Context, userID uuid.UUID, limit int) 
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	ids := make([]uuid.UUID, 0, len(rows))
-	byID := make(map[uuid.UUID]*app.Execution, len(rows))
 	out := make([]app.Execution, len(rows))
 	for i, r := range rows {
 		out[i] = app.Execution{ID: r.ID, UserID: userID, Trigger: r.Trigger, BaseKobo: r.BaseKobo,
 			AvailableKobo: r.AvailableKobo, Allocated: r.AllocatedKobo, CreatedAt: r.CreatedAt}
-		ids = append(ids, r.ID)
-		byID[r.ID] = &out[i]
+	}
+	return out, t.withLines(ctx, out)
+}
+
+func (t *tx) ExecutionByRequest(ctx context.Context, userID, requestID uuid.UUID) (app.Execution, error) {
+	r, err := t.q.ExecutionByRequest(ctx, splittingdb.ExecutionByRequestParams{UserID: userID, RequestID: &requestID})
+	if err != nil {
+		return app.Execution{}, notFound(err)
+	}
+	out := []app.Execution{{ID: r.ID, UserID: userID, Trigger: r.Trigger, RequestID: &requestID, BaseKobo: r.BaseKobo,
+		AvailableKobo: r.AvailableKobo, Allocated: r.AllocatedKobo, CreatedAt: r.CreatedAt}}
+	return out[0], t.withLines(ctx, out)
+}
+
+// withLines loads every execution's lines in one query.
+func (t *tx) withLines(ctx context.Context, execs []app.Execution) error {
+	ids := make([]uuid.UUID, 0, len(execs))
+	byID := make(map[uuid.UUID]*app.Execution, len(execs))
+	for i := range execs {
+		ids = append(ids, execs[i].ID)
+		byID[execs[i].ID] = &execs[i]
 	}
 	lines, err := t.q.LinesOf(ctx, ids)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, l := range lines {
 		e := byID[l.ExecutionID]
@@ -142,7 +159,7 @@ func (t *tx) RecentExecutions(ctx context.Context, userID uuid.UUID, limit int) 
 			Label: l.DestinationLabel, Requested: l.RequestedKobo, Allocated: l.AllocatedKobo,
 			Outcome: domain.Outcome(l.Outcome), TransferStatus: l.TransferStatus})
 	}
-	return out, nil
+	return nil
 }
 
 func (t *tx) Destination(ctx context.Context, userID uuid.UUID, typ string, id uuid.UUID) (string, bool, error) {
@@ -214,7 +231,8 @@ func (t *tx) LockSalary(ctx context.Context, userID uuid.UUID) (int64, error) {
 
 func (t *tx) InsertExecution(ctx context.Context, e app.Execution) (uuid.UUID, time.Time, error) {
 	row, err := t.q.InsertExecution(ctx, splittingdb.InsertExecutionParams{UserID: e.UserID, Trigger: e.Trigger,
-		SalaryPaymentID: e.SalaryPaymentID, BaseKobo: e.BaseKobo, AvailableKobo: e.AvailableKobo, AllocatedKobo: e.Allocated})
+		SalaryPaymentID: e.SalaryPaymentID, BaseKobo: e.BaseKobo, AvailableKobo: e.AvailableKobo, AllocatedKobo: e.Allocated,
+		RequestID: e.RequestID})
 	if errors.Is(err, pgx.ErrNoRows) { // ON CONFLICT DO NOTHING: already split
 		return uuid.Nil, time.Time{}, app.ErrAlreadySplit
 	}

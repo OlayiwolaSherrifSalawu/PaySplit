@@ -85,6 +85,7 @@ type Execution struct {
 	UserID                             uuid.UUID
 	Trigger                            string
 	SalaryPaymentID                    *uuid.UUID
+	RequestID                          *uuid.UUID // Run Now only (FR-18)
 	BaseKobo, AvailableKobo, Allocated int64
 	CreatedAt                          time.Time
 	Lines                              []LineRecord
@@ -154,6 +155,9 @@ type Tx interface {
 	// its balance. Every movement out of salary takes this lock first.
 	LockSalary(ctx context.Context, userID uuid.UUID) (int64, error)
 	InsertExecution(ctx context.Context, e Execution) (uuid.UUID, time.Time, error) // ErrAlreadySplit
+	// ExecutionByRequest is the run a Run Now request ID already made, with
+	// its lines. ErrNotFound when the request is new.
+	ExecutionByRequest(ctx context.Context, userID, requestID uuid.UUID) (Execution, error)
 	// FundWallet posts salary −x, wallet +x.
 	FundWallet(ctx context.Context, userID, walletID uuid.UUID, amount int64, reference string) (uuid.UUID, error)
 	// HoldForTransfer posts salary −x, transfers_in_flight +x.

@@ -98,7 +98,9 @@ export const activateRule = (id: string) => api<Rule>('POST', `${rulePath(id)}/a
 export const pauseRule = (id: string) => api<Rule>('POST', `${rulePath(id)}/pause`)
 export const deleteRule = (id: string) => api<void>('DELETE', rulePath(id))
 export const previewSplit = () => api<Preview>('GET', '/splits/preview')
-export const runSplit = () => api<Execution>('POST', '/splits/run')
+// The request ID is made when the preview opens and resent on a retry, so a
+// repeated click or a network retry returns the first run (FR-18).
+export const runSplit = (requestId: string) => api<Execution>('POST', '/splits/run', { requestId })
 
 export const statusLabel: Record<Execution['status'], string> = {
   successful: 'Successful',

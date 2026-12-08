@@ -42,10 +42,15 @@ UPDATE split_rules SET deleted_at = now(), status = 'paused' WHERE id = $1 AND u
 -- name: InsertExecution :one
 -- An automatic run for a salary payment that already has one inserts
 -- nothing and returns no row: the job is a no-op.
-INSERT INTO split_executions (user_id, trigger, salary_payment_id, base_kobo, available_kobo, allocated_kobo)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO split_executions (user_id, trigger, salary_payment_id, base_kobo, available_kobo, allocated_kobo, request_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (salary_payment_id) WHERE trigger = 'auto' DO NOTHING
 RETURNING id, created_at;
+
+-- name: ExecutionByRequest :one
+-- The run a request ID already made, if any (FR-18 retries).
+SELECT id, trigger, base_kobo, available_kobo, allocated_kobo, created_at FROM split_executions
+WHERE user_id = $1 AND request_id = $2;
 
 -- name: InsertLine :one
 INSERT INTO split_lines (execution_id, position, rule_id, destination_kind, destination_label, requested_kobo, allocated_kobo, outcome, entry_id)

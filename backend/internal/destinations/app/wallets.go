@@ -153,7 +153,13 @@ func (s *Service) ArchiveWallet(ctx context.Context, userID, id uuid.UUID) error
 // order a split uses, so the two can't deadlock, and the balance check and
 // the move happen under both locks, so concurrent withdrawals can't
 // overdraw the wallet.
-func (s *Service) Withdraw(ctx context.Context, userID, id uuid.UUID, rawAmount string) (WalletView, error) {
+//
+// The request ID is made by the browser when the customer reviews the move,
+// and reused on a retry: a request that already moved money returns the
+// wallet as it is now instead of moving it again (FR-11). The salary lock
+// makes copies of one request run one after the other, so the second sees
+// the first's ledger entry.
+func (s *Service) Withdraw(ctx context.Context, userID, id, requestID uuid.UUID, rawAmount string) (WalletView, error) {
 	amount, err := money.ParseNaira(rawAmount)
 	if err != nil {
 		return WalletView{}, invalid("amount", "Enter an amount in naira above 0, like 5000 or 5000.50")
@@ -167,10 +173,21 @@ func (s *Service) Withdraw(ctx context.Context, userID, id uuid.UUID, rawAmount 
 		if err != nil {
 			return err
 		}
+		done, found, err := tx.WithdrawnFrom(ctx, requestID)
+		if err != nil {
+			return err
+		}
+		if found {
+			if done != id { // someone else's request ID, or another wallet's
+				return ErrNotFound
+			}
+			out = w
+			return nil
+		}
 		if amount > w.BalanceKobo {
 			return invalid("amount", "Your "+w.Name+" wallet holds ₦"+money.FormatNaira(w.BalanceKobo))
 		}
-		if err := tx.MoveToSalary(ctx, userID, id, amount); err != nil {
+		if err := tx.MoveToSalary(ctx, userID, id, requestID, amount); err != nil {
 			return err
 		}
 		w.BalanceKobo -= amount

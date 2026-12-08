@@ -124,8 +124,13 @@ func TestDestinationsOverHTTP(t *testing.T) {
 	// Withdraw: an empty wallet refuses, and the KYC guard is on the route.
 	rec = do("POST", "/api/wallets", map[string]string{"name": "Savings", "category": "savings"}, c)
 	_ = json.Unmarshal(rec.Body.Bytes(), &w)
-	if rec := do("POST", "/api/wallets/"+w.ID.String()+"/withdraw", map[string]string{"amount": "10"}, c); rec.Code != 400 || !guarded ||
+	if rec := do("POST", "/api/wallets/"+w.ID.String()+"/withdraw", map[string]string{"amount": "10", "requestId": uuid.NewString()}, c); rec.Code != 400 || !guarded ||
 		!bytes.Contains(rec.Body.Bytes(), []byte(`"amount"`)) {
 		t.Fatalf("withdraw = %d %s (guarded %v)", rec.Code, rec.Body, guarded)
+	}
+	// A withdraw without a request ID can't be retried safely, so it's refused.
+	if rec := do("POST", "/api/wallets/"+w.ID.String()+"/withdraw", map[string]string{"amount": "10"}, c); rec.Code != 400 ||
+		!bytes.Contains(rec.Body.Bytes(), []byte(`"requestId"`)) {
+		t.Fatalf("withdraw without request = %d %s", rec.Code, rec.Body)
 	}
 }

@@ -164,7 +164,15 @@ func (t *tx) LockSalary(ctx context.Context, userID uuid.UUID) error {
 	return err
 }
 
-func (t *tx) MoveToSalary(ctx context.Context, userID, walletID uuid.UUID, amount int64) error {
+func (t *tx) WithdrawnFrom(ctx context.Context, requestID uuid.UUID) (uuid.UUID, bool, error) {
+	id, err := t.q.WithdrawWallet(ctx, "withdraw:"+requestID.String())
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	return id, err == nil, err
+}
+
+func (t *tx) MoveToSalary(ctx context.Context, userID, walletID, requestID uuid.UUID, amount int64) error {
 	wallet, err := ledgerpg.FindAccount(ctx, t.db, ledger.KindWallet, walletID)
 	if err != nil {
 		return err
@@ -173,7 +181,7 @@ func (t *tx) MoveToSalary(ctx context.Context, userID, walletID uuid.UUID, amoun
 	if err != nil {
 		return err
 	}
-	_, err = ledgerpg.Post(ctx, t.db, ledger.Entry{Reference: "withdraw:" + uuid.NewString(), Kind: "wallet_withdraw",
+	_, err = ledgerpg.Post(ctx, t.db, ledger.Entry{Reference: "withdraw:" + requestID.String(), Kind: "wallet_withdraw",
 		Memo: "Wallet to salary", Postings: []ledger.Posting{{AccountID: wallet, Amount: -amount}, {AccountID: salary, Amount: amount}}})
 	return err
 }
