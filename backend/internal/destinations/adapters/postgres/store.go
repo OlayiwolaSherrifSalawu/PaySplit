@@ -56,7 +56,8 @@ func (t *tx) ListWallets(ctx context.Context, userID uuid.UUID) ([]app.Wallet, e
 	rows, err := t.q.ListWallets(ctx, userID)
 	out := make([]app.Wallet, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, app.Wallet{ID: r.ID, Name: r.Name, TargetKobo: r.TargetKobo, BalanceKobo: r.BalanceKobo})
+		out = append(out, app.Wallet{ID: r.ID, Name: r.Name, Category: r.Category, Description: r.Description,
+			TargetKobo: r.TargetKobo, BalanceKobo: r.BalanceKobo})
 	}
 	return out, err
 }
@@ -65,7 +66,7 @@ func (t *tx) ListBeneficiaries(ctx context.Context, userID uuid.UUID) ([]app.Ben
 	rows, err := t.q.ListBeneficiaries(ctx, userID)
 	out := make([]app.Beneficiary, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, app.Beneficiary{ID: r.ID, BankCode: r.BankCode, BankName: r.BankName, AccountNumber: r.AccountNumber, AccountName: r.AccountName})
+		out = append(out, beneficiary(r.ID, r.BankCode, r.BankName, r.AccountNumber, r.AccountName, r.Nickname, r.Category, r.Narration, r.CreatedAt))
 	}
 	return out, err
 }
@@ -79,8 +80,14 @@ func (t *tx) CountWallets(ctx context.Context, userID uuid.UUID) (int, error) {
 	return int(n), err
 }
 
-func (t *tx) InsertWallet(ctx context.Context, userID uuid.UUID, name string, target *int64) (app.Wallet, error) {
-	r, err := t.q.InsertWallet(ctx, destinationsdb.InsertWalletParams{UserID: userID, Name: name, TargetKobo: target})
+func beneficiary(id uuid.UUID, code, bank, number, name, nickname, category, narration string, created time.Time) app.Beneficiary {
+	return app.Beneficiary{ID: id, BankCode: code, BankName: bank, AccountNumber: number, AccountName: name,
+		Nickname: nickname, Category: category, Narration: narration, CreatedAt: created}
+}
+
+func (t *tx) InsertWallet(ctx context.Context, userID uuid.UUID, w app.Wallet) (app.Wallet, error) {
+	r, err := t.q.InsertWallet(ctx, destinationsdb.InsertWalletParams{UserID: userID, Name: w.Name, TargetKobo: w.TargetKobo,
+		Category: w.Category, Description: w.Description})
 	if uniqueViolation(err, "wallets_user_name_key") {
 		return app.Wallet{}, app.ErrNameTaken
 	}
@@ -90,7 +97,7 @@ func (t *tx) InsertWallet(ctx context.Context, userID uuid.UUID, name string, ta
 	if _, err := ledgerpg.EnsureAccount(ctx, t.db, ledger.KindWallet, &r.ID); err != nil {
 		return app.Wallet{}, err
 	}
-	return app.Wallet{ID: r.ID, Name: r.Name, TargetKobo: r.TargetKobo}, nil
+	return app.Wallet{ID: r.ID, Name: r.Name, Category: r.Category, Description: r.Description, TargetKobo: r.TargetKobo}, nil
 }
 
 func (t *tx) WalletForUpdate(ctx context.Context, userID, id uuid.UUID) (app.Wallet, error) {
@@ -98,7 +105,7 @@ func (t *tx) WalletForUpdate(ctx context.Context, userID, id uuid.UUID) (app.Wal
 	if err != nil {
 		return app.Wallet{}, notFound(err)
 	}
-	w := app.Wallet{ID: r.ID, Name: r.Name, TargetKobo: r.TargetKobo}
+	w := app.Wallet{ID: r.ID, Name: r.Name, Category: r.Category, Description: r.Description, TargetKobo: r.TargetKobo}
 	acct, err := ledgerpg.FindAccount(ctx, t.db, ledger.KindWallet, id)
 	if err != nil {
 		return app.Wallet{}, err
@@ -107,12 +114,13 @@ func (t *tx) WalletForUpdate(ctx context.Context, userID, id uuid.UUID) (app.Wal
 	return w, err
 }
 
-func (t *tx) UpdateWallet(ctx context.Context, userID, id uuid.UUID, name string, target *int64) (app.Wallet, error) {
-	r, err := t.q.UpdateWallet(ctx, destinationsdb.UpdateWalletParams{ID: id, UserID: userID, Name: name, TargetKobo: target})
+func (t *tx) UpdateWallet(ctx context.Context, userID, id uuid.UUID, w app.Wallet) (app.Wallet, error) {
+	r, err := t.q.UpdateWallet(ctx, destinationsdb.UpdateWalletParams{ID: id, UserID: userID, Name: w.Name, TargetKobo: w.TargetKobo,
+		Category: w.Category, Description: w.Description})
 	if uniqueViolation(err, "wallets_user_name_key") {
 		return app.Wallet{}, app.ErrNameTaken
 	}
-	return app.Wallet{ID: r.ID, Name: r.Name, TargetKobo: r.TargetKobo}, notFound(err)
+	return app.Wallet{ID: r.ID, Name: r.Name, Category: r.Category, Description: r.Description, TargetKobo: r.TargetKobo}, notFound(err)
 }
 
 func (t *tx) ArchiveWallet(ctx context.Context, userID, id uuid.UUID, now time.Time) error {
@@ -126,11 +134,21 @@ func (t *tx) CountBeneficiaries(ctx context.Context, userID uuid.UUID) (int, err
 
 func (t *tx) InsertBeneficiary(ctx context.Context, userID uuid.UUID, b app.Beneficiary) (app.Beneficiary, error) {
 	r, err := t.q.InsertBeneficiary(ctx, destinationsdb.InsertBeneficiaryParams{UserID: userID, BankCode: b.BankCode,
-		BankName: b.BankName, AccountNumber: b.AccountNumber, AccountName: b.AccountName})
+		BankName: b.BankName, AccountNumber: b.AccountNumber, AccountName: b.AccountName,
+		Nickname: b.Nickname, Category: b.Category, Narration: b.Narration})
 	if uniqueViolation(err, "beneficiaries_user_account_key") {
 		return app.Beneficiary{}, app.ErrBeneficiaryExists
 	}
-	return app.Beneficiary{ID: r.ID, BankCode: r.BankCode, BankName: r.BankName, AccountNumber: r.AccountNumber, AccountName: r.AccountName}, err
+	return beneficiary(r.ID, r.BankCode, r.BankName, r.AccountNumber, r.AccountName, r.Nickname, r.Category, r.Narration, r.CreatedAt), err
+}
+
+func (t *tx) UpdateBeneficiary(ctx context.Context, userID, id uuid.UUID, nickname, category, narration string) (app.Beneficiary, error) {
+	r, err := t.q.UpdateBeneficiary(ctx, destinationsdb.UpdateBeneficiaryParams{ID: id, UserID: userID,
+		Nickname: nickname, Category: category, Narration: narration})
+	if err != nil {
+		return app.Beneficiary{}, notFound(err)
+	}
+	return beneficiary(r.ID, r.BankCode, r.BankName, r.AccountNumber, r.AccountName, r.Nickname, r.Category, r.Narration, r.CreatedAt), nil
 }
 
 func (t *tx) ArchiveBeneficiary(ctx context.Context, userID, id uuid.UUID, now time.Time) error {

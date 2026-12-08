@@ -21,6 +21,7 @@ type Payouts struct {
 	Reject string
 
 	status map[string]app.PayoutStatus
+	last   app.Payout
 }
 
 var _ app.PayoutProvider = (*Payouts)(nil)
@@ -31,6 +32,7 @@ func (p *Payouts) Disburse(_ context.Context, po app.Payout) (app.PayoutResult, 
 	if p.status == nil {
 		p.status = map[string]app.PayoutStatus{}
 	}
+	p.last = po
 	if s, seen := p.status[po.Reference]; seen {
 		return app.PayoutResult{Status: s, ProviderReference: "FAKE-" + po.Reference}, nil
 	}
@@ -71,4 +73,11 @@ func (p *Payouts) Sent() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return len(p.status)
+}
+
+// Last is the most recent payout request, for checking what was sent.
+func (p *Payouts) Last() app.Payout {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.last
 }

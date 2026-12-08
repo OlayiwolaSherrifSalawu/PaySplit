@@ -41,6 +41,7 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Post("/beneficiaries/resolve", h.resolve)
 		r.Get("/beneficiaries", h.listBeneficiaries)
 		r.Post("/beneficiaries", h.addBeneficiary)
+		r.Patch("/beneficiaries/{id}", h.updateBeneficiary)
 		r.Delete("/beneficiaries/{id}", h.deleteBeneficiary)
 	})
 }
@@ -56,22 +57,17 @@ func pathID(r *http.Request) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
-type walletBody struct {
-	Name   string `json:"name"`
-	Target string `json:"target"` // naira, optional
-}
-
 func (h *Handler) listWallets(w http.ResponseWriter, r *http.Request) {
 	v, err := h.svc.ListWallets(r.Context(), userID(r))
 	h.reply(w, r, http.StatusOK, map[string]any{"wallets": v}, err)
 }
 
 func (h *Handler) createWallet(w http.ResponseWriter, r *http.Request) {
-	var b walletBody
+	var b app.WalletInput
 	if !httpserver.DecodeJSON(w, r, &b) {
 		return
 	}
-	v, err := h.svc.CreateWallet(r.Context(), userID(r), b.Name, b.Target)
+	v, err := h.svc.CreateWallet(r.Context(), userID(r), b)
 	h.reply(w, r, http.StatusCreated, v, err)
 }
 
@@ -81,11 +77,11 @@ func (h *Handler) updateWallet(w http.ResponseWriter, r *http.Request) {
 		h.reply(w, r, 0, nil, app.ErrNotFound)
 		return
 	}
-	var b walletBody
+	var b app.WalletInput
 	if !httpserver.DecodeJSON(w, r, &b) {
 		return
 	}
-	v, err := h.svc.UpdateWallet(r.Context(), userID(r), id, b.Name, b.Target)
+	v, err := h.svc.UpdateWallet(r.Context(), userID(r), id, b)
 	h.reply(w, r, http.StatusOK, v, err)
 }
 
@@ -142,14 +138,34 @@ func (h *Handler) listBeneficiaries(w http.ResponseWriter, r *http.Request) {
 }
 
 // addBeneficiary deliberately has no accountName field: the server looks
-// the name up itself.
+// the name up itself, and DecodeJSON refuses unknown fields.
 func (h *Handler) addBeneficiary(w http.ResponseWriter, r *http.Request) {
-	var b accountBody
+	var b app.BeneficiaryInput
 	if !httpserver.DecodeJSON(w, r, &b) {
 		return
 	}
-	v, err := h.svc.AddBeneficiary(r.Context(), userID(r), b.BankCode, b.AccountNumber)
+	v, err := h.svc.AddBeneficiary(r.Context(), userID(r), b)
 	h.reply(w, r, http.StatusCreated, v, err)
+}
+
+// updateBeneficiary takes only the editable details; an accountNumber in
+// the body is an unknown field, so it is refused with 400.
+func (h *Handler) updateBeneficiary(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	var b struct {
+		Nickname  string `json:"nickname"`
+		Category  string `json:"category"`
+		Narration string `json:"narration"`
+	}
+	if !httpserver.DecodeJSON(w, r, &b) {
+		return
+	}
+	v, err := h.svc.UpdateBeneficiary(r.Context(), userID(r), id, b.Nickname, b.Category, b.Narration)
+	h.reply(w, r, http.StatusOK, v, err)
 }
 
 func (h *Handler) deleteBeneficiary(w http.ResponseWriter, r *http.Request) {

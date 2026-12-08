@@ -68,7 +68,7 @@ func (q *Queries) CountActiveWallets(ctx context.Context, userID uuid.UUID) (int
 }
 
 const getWalletForUpdate = `-- name: GetWalletForUpdate :one
-SELECT id, name, target_kobo FROM wallets
+SELECT id, name, target_kobo, category, description FROM wallets
 WHERE id = $1 AND user_id = $2 AND archived_at IS NULL
 FOR UPDATE
 `
@@ -79,22 +79,30 @@ type GetWalletForUpdateParams struct {
 }
 
 type GetWalletForUpdateRow struct {
-	ID         uuid.UUID
-	Name       string
-	TargetKobo *int64
+	ID          uuid.UUID
+	Name        string
+	TargetKobo  *int64
+	Category    string
+	Description string
 }
 
 func (q *Queries) GetWalletForUpdate(ctx context.Context, arg GetWalletForUpdateParams) (GetWalletForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, getWalletForUpdate, arg.ID, arg.UserID)
 	var i GetWalletForUpdateRow
-	err := row.Scan(&i.ID, &i.Name, &i.TargetKobo)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.TargetKobo,
+		&i.Category,
+		&i.Description,
+	)
 	return i, err
 }
 
 const insertBeneficiary = `-- name: InsertBeneficiary :one
-INSERT INTO beneficiaries (user_id, bank_code, bank_name, account_number, account_name)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, bank_code, bank_name, account_number, account_name
+INSERT INTO beneficiaries (user_id, bank_code, bank_name, account_number, account_name, nickname, category, narration)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, bank_code, bank_name, account_number, account_name, nickname, category, narration, created_at
 `
 
 type InsertBeneficiaryParams struct {
@@ -103,6 +111,9 @@ type InsertBeneficiaryParams struct {
 	BankName      string
 	AccountNumber string
 	AccountName   string
+	Nickname      string
+	Category      string
+	Narration     string
 }
 
 type InsertBeneficiaryRow struct {
@@ -111,6 +122,10 @@ type InsertBeneficiaryRow struct {
 	BankName      string
 	AccountNumber string
 	AccountName   string
+	Nickname      string
+	Category      string
+	Narration     string
+	CreatedAt     time.Time
 }
 
 func (q *Queries) InsertBeneficiary(ctx context.Context, arg InsertBeneficiaryParams) (InsertBeneficiaryRow, error) {
@@ -120,6 +135,9 @@ func (q *Queries) InsertBeneficiary(ctx context.Context, arg InsertBeneficiaryPa
 		arg.BankName,
 		arg.AccountNumber,
 		arg.AccountName,
+		arg.Nickname,
+		arg.Category,
+		arg.Narration,
 	)
 	var i InsertBeneficiaryRow
 	err := row.Scan(
@@ -128,36 +146,56 @@ func (q *Queries) InsertBeneficiary(ctx context.Context, arg InsertBeneficiaryPa
 		&i.BankName,
 		&i.AccountNumber,
 		&i.AccountName,
+		&i.Nickname,
+		&i.Category,
+		&i.Narration,
+		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const insertWallet = `-- name: InsertWallet :one
-INSERT INTO wallets (user_id, name, target_kobo) VALUES ($1, $2, $3)
-RETURNING id, name, target_kobo
+INSERT INTO wallets (user_id, name, target_kobo, category, description) VALUES ($1, $2, $3, $4, $5)
+RETURNING id, name, target_kobo, category, description
 `
 
 type InsertWalletParams struct {
-	UserID     uuid.UUID
-	Name       string
-	TargetKobo *int64
+	UserID      uuid.UUID
+	Name        string
+	TargetKobo  *int64
+	Category    string
+	Description string
 }
 
 type InsertWalletRow struct {
-	ID         uuid.UUID
-	Name       string
-	TargetKobo *int64
+	ID          uuid.UUID
+	Name        string
+	TargetKobo  *int64
+	Category    string
+	Description string
 }
 
 func (q *Queries) InsertWallet(ctx context.Context, arg InsertWalletParams) (InsertWalletRow, error) {
-	row := q.db.QueryRow(ctx, insertWallet, arg.UserID, arg.Name, arg.TargetKobo)
+	row := q.db.QueryRow(ctx, insertWallet,
+		arg.UserID,
+		arg.Name,
+		arg.TargetKobo,
+		arg.Category,
+		arg.Description,
+	)
 	var i InsertWalletRow
-	err := row.Scan(&i.ID, &i.Name, &i.TargetKobo)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.TargetKobo,
+		&i.Category,
+		&i.Description,
+	)
 	return i, err
 }
 
 const listBeneficiaries = `-- name: ListBeneficiaries :many
-SELECT id, bank_code, bank_name, account_number, account_name FROM beneficiaries
+SELECT id, bank_code, bank_name, account_number, account_name, nickname, category, narration, created_at FROM beneficiaries
 WHERE user_id = $1 AND archived_at IS NULL ORDER BY created_at, id
 `
 
@@ -167,6 +205,10 @@ type ListBeneficiariesRow struct {
 	BankName      string
 	AccountNumber string
 	AccountName   string
+	Nickname      string
+	Category      string
+	Narration     string
+	CreatedAt     time.Time
 }
 
 func (q *Queries) ListBeneficiaries(ctx context.Context, userID uuid.UUID) ([]ListBeneficiariesRow, error) {
@@ -184,6 +226,10 @@ func (q *Queries) ListBeneficiaries(ctx context.Context, userID uuid.UUID) ([]Li
 			&i.BankName,
 			&i.AccountNumber,
 			&i.AccountName,
+			&i.Nickname,
+			&i.Category,
+			&i.Narration,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -196,7 +242,7 @@ func (q *Queries) ListBeneficiaries(ctx context.Context, userID uuid.UUID) ([]Li
 }
 
 const listWallets = `-- name: ListWallets :many
-SELECT w.id, w.name, w.target_kobo,
+SELECT w.id, w.name, w.target_kobo, w.category, w.description,
        COALESCE((SELECT SUM(p.amount) FROM ledger_accounts a JOIN postings p ON p.account_id = a.id
                  WHERE a.kind = 'wallet' AND a.owner_id = w.id), 0)::bigint AS balance_kobo
 FROM wallets w
@@ -208,6 +254,8 @@ type ListWalletsRow struct {
 	ID          uuid.UUID
 	Name        string
 	TargetKobo  *int64
+	Category    string
+	Description string
 	BalanceKobo int64
 }
 
@@ -225,6 +273,8 @@ func (q *Queries) ListWallets(ctx context.Context, userID uuid.UUID) ([]ListWall
 			&i.ID,
 			&i.Name,
 			&i.TargetKobo,
+			&i.Category,
+			&i.Description,
 			&i.BalanceKobo,
 		); err != nil {
 			return nil, err
@@ -248,23 +298,78 @@ func (q *Queries) LockUserDestinations(ctx context.Context, userID string) error
 	return err
 }
 
-const updateWallet = `-- name: UpdateWallet :one
-UPDATE wallets SET name = $3, target_kobo = $4
+const updateBeneficiary = `-- name: UpdateBeneficiary :one
+UPDATE beneficiaries SET nickname = $3, category = $4, narration = $5
 WHERE id = $1 AND user_id = $2 AND archived_at IS NULL
-RETURNING id, name, target_kobo
+RETURNING id, bank_code, bank_name, account_number, account_name, nickname, category, narration, created_at
+`
+
+type UpdateBeneficiaryParams struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Nickname  string
+	Category  string
+	Narration string
+}
+
+type UpdateBeneficiaryRow struct {
+	ID            uuid.UUID
+	BankCode      string
+	BankName      string
+	AccountNumber string
+	AccountName   string
+	Nickname      string
+	Category      string
+	Narration     string
+	CreatedAt     time.Time
+}
+
+// Bank and account number never change here: a different account is a new
+// beneficiary, so the bank lookup always runs for it.
+func (q *Queries) UpdateBeneficiary(ctx context.Context, arg UpdateBeneficiaryParams) (UpdateBeneficiaryRow, error) {
+	row := q.db.QueryRow(ctx, updateBeneficiary,
+		arg.ID,
+		arg.UserID,
+		arg.Nickname,
+		arg.Category,
+		arg.Narration,
+	)
+	var i UpdateBeneficiaryRow
+	err := row.Scan(
+		&i.ID,
+		&i.BankCode,
+		&i.BankName,
+		&i.AccountNumber,
+		&i.AccountName,
+		&i.Nickname,
+		&i.Category,
+		&i.Narration,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateWallet = `-- name: UpdateWallet :one
+UPDATE wallets SET name = $3, target_kobo = $4, category = $5, description = $6
+WHERE id = $1 AND user_id = $2 AND archived_at IS NULL
+RETURNING id, name, target_kobo, category, description
 `
 
 type UpdateWalletParams struct {
-	ID         uuid.UUID
-	UserID     uuid.UUID
-	Name       string
-	TargetKobo *int64
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	Name        string
+	TargetKobo  *int64
+	Category    string
+	Description string
 }
 
 type UpdateWalletRow struct {
-	ID         uuid.UUID
-	Name       string
-	TargetKobo *int64
+	ID          uuid.UUID
+	Name        string
+	TargetKobo  *int64
+	Category    string
+	Description string
 }
 
 func (q *Queries) UpdateWallet(ctx context.Context, arg UpdateWalletParams) (UpdateWalletRow, error) {
@@ -273,8 +378,16 @@ func (q *Queries) UpdateWallet(ctx context.Context, arg UpdateWalletParams) (Upd
 		arg.UserID,
 		arg.Name,
 		arg.TargetKobo,
+		arg.Category,
+		arg.Description,
 	)
 	var i UpdateWalletRow
-	err := row.Scan(&i.ID, &i.Name, &i.TargetKobo)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.TargetKobo,
+		&i.Category,
+		&i.Description,
+	)
 	return i, err
 }

@@ -61,7 +61,7 @@ type Rule struct {
 	Bank              BankAccount // beneficiaries only
 }
 
-type BankAccount struct{ Code, Name, Number, AccountName string }
+type BankAccount struct{ Code, Name, Number, AccountName, Narration string }
 
 func (r Rule) plan() domain.Rule {
 	return domain.Rule{ID: r.ID, Priority: r.Priority, CreatedAt: r.CreatedAt, Kind: r.Kind, AmountKobo: r.AmountKobo, PercentBps: r.PercentBps}

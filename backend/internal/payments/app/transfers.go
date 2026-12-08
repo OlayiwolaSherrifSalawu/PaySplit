@@ -15,6 +15,9 @@ import (
 
 const (
 	KindCheckTransfer = "payments.check_transfer"
+	// DefaultNarration is what the recipient's bank statement shows when the
+	// customer didn't set one for the beneficiary.
+	DefaultNarration = "PaySplit salary split"
 
 	OutcomeTransferUpdated Outcome = "transfer_updated"
 	OutcomeUnknownTransfer Outcome = "unknown_transfer" // not one of ours
@@ -63,8 +66,12 @@ func (s *Service) HandleSendTransfer(ctx context.Context, payload json.RawMessag
 	if t.Status != PayoutPending {
 		return nil // already settled
 	}
+	narration := t.Narration
+	if narration == "" {
+		narration = DefaultNarration
+	}
 	res, err := s.Payouts.Disburse(ctx, Payout{Reference: t.Reference, AmountKobo: t.AmountKobo, BankCode: t.BankCode,
-		AccountNumber: t.AccountNumber, AccountName: t.AccountName, Narration: "PaySplit transfer"})
+		AccountNumber: t.AccountNumber, AccountName: t.AccountName, Narration: narration})
 	var rejected PayoutRejected
 	if errors.As(err, &rejected) {
 		_, err = s.settleTransfer(ctx, TransferEvent{Reference: t.Reference, Status: PayoutFailed, Reason: rejected.Reason})

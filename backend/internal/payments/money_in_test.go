@@ -305,3 +305,10 @@ func TestAutoSplitQueuedWithPayment(t *testing.T) {
 		t.Fatalf("auto split jobs = %d", n)
 	}
 }
+
+func (e *moneyEnv) exec(t *testing.T, q string, args ...any) {
+	t.Helper()
+	if _, err := e.pool.Exec(context.Background(), q, args...); err != nil {
+		t.Fatal(err)
+	}
+}

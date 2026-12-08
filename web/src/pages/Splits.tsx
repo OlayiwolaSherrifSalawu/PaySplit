@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
 import { formatPaidAt, nairaPattern } from '../api/money'
-import { useBeneficiaries } from '../api/beneficiaries'
+import { displayName, useBeneficiaries } from '../api/beneficiaries'
 import { useWallets } from '../api/wallets'
 import {
   activateRule, createRule, deleteRule, lineText, pauseRule, previewSplit, runSplit, statusLabel,
@@ -31,7 +32,16 @@ function NewRule() {
   const queryClient = useQueryClient()
   const wallets = useWallets()
   const beneficiaries = useBeneficiaries()
-  const [destination, setDestination] = useState('')
+  const { data: rules } = useRules()
+  // "Save and create split rule" on Wallets or Beneficiaries arrives here
+  // with ?destination=wallet:<id>, so that destination starts selected.
+  const [params] = useSearchParams()
+  const [destination, setDestination] = useState(() => {
+    const d = params.get('destination') ?? ''
+    return /^(wallet|beneficiary):[0-9a-zA-Z-]+$/.test(d) ? d : ''
+  })
+  // One rule per destination (FR-14): point at the existing one instead.
+  const taken = rules?.some((r) => `${r.destinationType}:${r.destinationId}` === destination)
   const [kind, setKind] = useState<'fixed' | 'percent'>('fixed')
   const [amount, setAmount] = useState('')
   const [percent, setPercent] = useState('')
@@ -82,9 +92,10 @@ function NewRule() {
           <option value="">Choose…</option>
           {wallets.data?.map((w) => <option key={w.id} value={`wallet:${w.id}`}>Wallet: {w.name}</option>)}
           {beneficiaries.data?.map((b) => (
-            <option key={b.id} value={`beneficiary:${b.id}`}>Beneficiary: {b.accountName} · {b.bankName}</option>
+            <option key={b.id} value={`beneficiary:${b.id}`}>Beneficiary: {displayName(b)} · {b.bankName}</option>
           ))}
         </SelectField>
+        {taken && <p role="status" className="-mt-2 mb-4 text-sm text-amber-800">This destination already has a rule. Edit it below instead.</p>}
         <fieldset className="mb-4">
           <legend className="mb-1 text-sm font-medium text-slate-800">Amount</legend>
           <div className="flex flex-wrap gap-4 text-sm text-slate-800">

@@ -48,6 +48,8 @@ type BankDirectory interface {
 type Wallet struct {
 	ID          uuid.UUID
 	Name        string
+	Category    string
+	Description string
 	TargetKobo  *int64
 	BalanceKobo int64
 }
@@ -55,6 +57,8 @@ type Wallet struct {
 type Beneficiary struct {
 	ID                                             uuid.UUID
 	BankCode, BankName, AccountNumber, AccountName string
+	Nickname, Category, Narration                  string
+	CreatedAt                                      time.Time
 }
 
 type Store interface {
@@ -66,13 +70,14 @@ type Store interface {
 type Tx interface {
 	LockUser(ctx context.Context, userID uuid.UUID) error
 	CountWallets(ctx context.Context, userID uuid.UUID) (int, error)
-	InsertWallet(ctx context.Context, userID uuid.UUID, name string, target *int64) (Wallet, error) // ErrNameTaken
+	InsertWallet(ctx context.Context, userID uuid.UUID, w Wallet) (Wallet, error) // ErrNameTaken
 	WalletForUpdate(ctx context.Context, userID, id uuid.UUID) (Wallet, error)                      // ErrNotFound; with balance
-	UpdateWallet(ctx context.Context, userID, id uuid.UUID, name string, target *int64) (Wallet, error)
+	UpdateWallet(ctx context.Context, userID, id uuid.UUID, w Wallet) (Wallet, error)
 	ArchiveWallet(ctx context.Context, userID, id uuid.UUID, now time.Time) error
 	CountBeneficiaries(ctx context.Context, userID uuid.UUID) (int, error)
 	InsertBeneficiary(ctx context.Context, userID uuid.UUID, b Beneficiary) (Beneficiary, error) // ErrBeneficiaryExists
 	ArchiveBeneficiary(ctx context.Context, userID, id uuid.UUID, now time.Time) error           // ErrNotFound
+	UpdateBeneficiary(ctx context.Context, userID, id uuid.UUID, nickname, category, narration string) (Beneficiary, error) // ErrNotFound
 
 	// LockSalary locks the customer's salary ledger account row: always
 	// before a wallet row, the same order a split uses.

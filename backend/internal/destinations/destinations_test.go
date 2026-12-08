@@ -72,11 +72,11 @@ func TestWalletCreateAndList(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	ctx := context.Background()
-	w, err := e.svc.CreateWallet(ctx, u, "  Rent  ", "500000")
+	w, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "  Rent  ", Category: "savings", Target: "500000"})
 	if err != nil || w.Name != "Rent" || w.TargetKobo == nil || *w.TargetKobo != 50000000 || w.Target != "500,000.00" {
 		t.Fatalf("created = %+v, %v", w, err)
 	}
-	if _, err := e.svc.CreateWallet(ctx, u, "Savings", ""); err != nil {
+	if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Savings", Category: "savings", Target: ""}); err != nil {
 		t.Fatal(err)
 	}
 	e.fund(t, w.ID, 12500000)
@@ -91,19 +91,19 @@ func TestWalletValidation(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	ctx := context.Background()
-	if _, err := e.svc.CreateWallet(ctx, u, "   ", ""); !field(err, "name") {
+	if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "   ", Category: "savings", Target: ""}); !field(err, "name") {
 		t.Errorf("blank name: %v", err)
 	}
-	if _, err := e.svc.CreateWallet(ctx, u, "This wallet name is far too long to be useful ok", ""); !field(err, "name") {
+	if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "This wallet name is far too long to be useful ok", Category: "savings", Target: ""}); !field(err, "name") {
 		t.Errorf("long name: %v", err)
 	}
-	if _, err := e.svc.CreateWallet(ctx, u, "Rent", "1.234"); !field(err, "target") {
+	if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "savings", Target: "1.234"}); !field(err, "target") {
 		t.Errorf("bad target: %v", err)
 	}
-	if _, err := e.svc.CreateWallet(ctx, u, "Rent", ""); err != nil {
+	if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "savings", Target: ""}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.CreateWallet(ctx, u, "rent", ""); !field(err, "name") {
+	if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "rent", Category: "savings", Target: ""}); !field(err, "name") {
 		t.Errorf("duplicate name (any case): %v", err)
 	}
 }
@@ -113,11 +113,11 @@ func TestWalletLimit(t *testing.T) {
 	u := e.user(t)
 	ctx := context.Background()
 	for i := range app.MaxWallets {
-		if _, err := e.svc.CreateWallet(ctx, u, "W"+string(rune('a'+i)), ""); err != nil {
+		if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "W"+string(rune('a'+i)), Category: "savings", Target: ""}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := e.svc.CreateWallet(ctx, u, "One more", ""); !field(err, "name") {
+	if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "One more", Category: "savings", Target: ""}); !field(err, "name") {
 		t.Fatalf("11th wallet: %v", err)
 	}
 }
@@ -126,12 +126,12 @@ func TestWalletUpdate(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	ctx := context.Background()
-	w, _ := e.svc.CreateWallet(ctx, u, "Rent", "500000")
-	got, err := e.svc.UpdateWallet(ctx, u, w.ID, "House rent", "")
+	w, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "savings", Target: "500000"})
+	got, err := e.svc.UpdateWallet(ctx, u, w.ID, app.WalletInput{Name: "House rent", Category: "rent", Target: ""})
 	if err != nil || got.Name != "House rent" || got.TargetKobo != nil {
 		t.Fatalf("updated = %+v, %v", got, err)
 	}
-	if _, err := e.svc.UpdateWallet(ctx, e.user(t), w.ID, "Mine now", ""); !errors.Is(err, app.ErrNotFound) {
+	if _, err := e.svc.UpdateWallet(ctx, e.user(t), w.ID, app.WalletInput{Name: "Mine now", Category: "rent", Target: ""}); !errors.Is(err, app.ErrNotFound) {
 		t.Fatalf("another user's wallet: %v", err)
 	}
 }
@@ -140,8 +140,8 @@ func TestArchiveWallet(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	ctx := context.Background()
-	empty, _ := e.svc.CreateWallet(ctx, u, "Empty", "")
-	funded, _ := e.svc.CreateWallet(ctx, u, "Funded", "")
+	empty, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Empty", Category: "savings", Target: ""})
+	funded, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Funded", Category: "savings", Target: ""})
 	e.fund(t, funded.ID, 100)
 	if err := e.svc.ArchiveWallet(ctx, e.user(t), empty.ID); !errors.Is(err, app.ErrNotFound) {
 		t.Fatalf("another user: %v", err)
@@ -156,7 +156,7 @@ func TestArchiveWallet(t *testing.T) {
 	if len(list) != 1 || list[0].Name != "Funded" {
 		t.Fatalf("list = %+v", list)
 	}
-	if _, err := e.svc.CreateWallet(ctx, u, "Empty", ""); err != nil {
+	if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Empty", Category: "savings", Target: ""}); err != nil {
 		t.Fatalf("name reusable after archiving: %v", err)
 	}
 }
@@ -169,11 +169,11 @@ func TestResolveAndAddBeneficiary(t *testing.T) {
 	if err != nil || name != "Ahamad Musa" {
 		t.Fatalf("resolve = %q, %v", name, err)
 	}
-	b, err := e.svc.AddBeneficiary(ctx, u, "044", "1234567890")
+	b, err := e.svc.AddBeneficiary(ctx, u, app.BeneficiaryInput{BankCode: "044", AccountNumber: "1234567890", Category: "family"})
 	if err != nil || b.AccountName != "Ahamad Musa" || b.BankName != "Access Bank" || b.AccountNumber != "1234567890" {
 		t.Fatalf("added = %+v, %v", b, err)
 	}
-	if _, err := e.svc.AddBeneficiary(ctx, u, "044", "1234567890"); !errors.Is(err, app.ErrBeneficiaryExists) {
+	if _, err := e.svc.AddBeneficiary(ctx, u, app.BeneficiaryInput{BankCode: "044", AccountNumber: "1234567890", Category: "family"}); !errors.Is(err, app.ErrBeneficiaryExists) {
 		t.Fatalf("duplicate: %v", err)
 	}
 	list, _ := e.svc.ListBeneficiaries(ctx, u)
@@ -196,14 +196,14 @@ func TestBeneficiaryValidation(t *testing.T) {
 	u := e.user(t)
 	ctx := context.Background()
 	for _, n := range []string{"", "123", "12345678901", "12345abcde"} {
-		if _, err := e.svc.AddBeneficiary(ctx, u, "044", n); !field(err, "accountNumber") {
+		if _, err := e.svc.AddBeneficiary(ctx, u, app.BeneficiaryInput{BankCode: "044", AccountNumber: n, Category: "family"}); !field(err, "accountNumber") {
 			t.Errorf("number %q: %v", n, err)
 		}
 	}
-	if _, err := e.svc.AddBeneficiary(ctx, u, "999", "1234567890"); !field(err, "bankCode") {
+	if _, err := e.svc.AddBeneficiary(ctx, u, app.BeneficiaryInput{BankCode: "999", AccountNumber: "1234567890", Category: "family"}); !field(err, "bankCode") {
 		t.Errorf("unknown bank: %v", err)
 	}
-	if _, err := e.svc.AddBeneficiary(ctx, u, "058", "0000000000"); !field(err, "accountNumber") {
+	if _, err := e.svc.AddBeneficiary(ctx, u, app.BeneficiaryInput{BankCode: "058", AccountNumber: "0000000000", Category: "family"}); !field(err, "accountNumber") {
 		t.Errorf("account the bank doesn't know: %v", err)
 	}
 	e.bank.Fail = paymentsapp.ErrProviderUnavailable
@@ -227,7 +227,7 @@ func TestWithdrawToSalary(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	ctx := context.Background()
-	w, _ := e.svc.CreateWallet(ctx, u, "Rent", "")
+	w, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "savings", Target: ""})
 	e.fund(t, w.ID, 500000)
 	got, err := e.svc.Withdraw(ctx, u, w.ID, "2000")
 	if err != nil || got.BalanceKobo != 300000 || got.Balance != "3,000.00" {
@@ -242,7 +242,7 @@ func TestWithdrawValidationAndOwnership(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	ctx := context.Background()
-	w, _ := e.svc.CreateWallet(ctx, u, "Rent", "")
+	w, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "savings", Target: ""})
 	e.fund(t, w.ID, 500000)
 	for _, amount := range []string{"0", "abc", "5000.01"} {
 		if _, err := e.svc.Withdraw(ctx, u, w.ID, amount); !field(err, "amount") {
@@ -260,7 +260,7 @@ func TestConcurrentWithdrawsCannotOverdraw(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	ctx := context.Background()
-	w, _ := e.svc.CreateWallet(ctx, u, "Rent", "")
+	w, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "savings", Target: ""})
 	e.fund(t, w.ID, 500000)
 	var wg sync.WaitGroup
 	var ok atomic.Int32
@@ -284,8 +284,8 @@ func TestRemovingDestinationsWaitsForSplitLock(t *testing.T) {
 	e := newEnv(t)
 	u := e.user(t)
 	ctx := context.Background()
-	w, _ := e.svc.CreateWallet(ctx, u, "Rent", "")
-	b, err := e.svc.AddBeneficiary(ctx, u, "044", "1234567890")
+	w, _ := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "savings", Target: ""})
+	b, err := e.svc.AddBeneficiary(ctx, u, app.BeneficiaryInput{BankCode: "044", AccountNumber: "1234567890", Category: "family"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,5 +307,59 @@ func TestRemovingDestinationsWaitsForSplitLock(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s did not wait for the split's lock", name)
 		}
+	}
+}
+
+func TestWalletCategoryRequired(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	ctx := context.Background()
+	if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent"}); !field(err, "category") {
+		t.Fatalf("missing category: %v", err)
+	}
+	if _, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "yachts"}); !field(err, "category") {
+		t.Fatalf("unknown category: %v", err)
+	}
+	long := app.WalletInput{Name: "Rent", Category: "rent", Description: string(make([]byte, 201))}
+	if _, err := e.svc.CreateWallet(ctx, u, long); !field(err, "description") {
+		t.Fatalf("long description: %v", err)
+	}
+	w, err := e.svc.CreateWallet(ctx, u, app.WalletInput{Name: "Rent", Category: "rent", Description: " Lagos flat "})
+	if err != nil || w.Category != "rent" || w.Description != "Lagos flat" {
+		t.Fatalf("created = %+v, %v", w, err)
+	}
+	w, err = e.svc.UpdateWallet(ctx, u, w.ID, app.WalletInput{Name: "Rent", Category: "bills", Target: "100000"})
+	if err != nil || w.Category != "bills" || w.Description != "" {
+		t.Fatalf("updated = %+v, %v", w, err)
+	}
+	if list, _ := e.svc.ListWallets(ctx, u); len(list) != 1 || list[0].Category != "bills" {
+		t.Fatalf("list = %+v", list)
+	}
+}
+
+func TestBeneficiaryDetailsAndEdit(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	ctx := context.Background()
+	if _, err := e.svc.AddBeneficiary(ctx, u, app.BeneficiaryInput{BankCode: "044", AccountNumber: "1234567890"}); !field(err, "category") {
+		t.Fatalf("missing category: %v", err)
+	}
+	b, err := e.svc.AddBeneficiary(ctx, u, app.BeneficiaryInput{BankCode: "044", AccountNumber: "1234567890",
+		Nickname: " Mum ", Category: "family", Narration: "Monthly upkeep"})
+	if err != nil || b.Nickname != "Mum" || b.Category != "family" || b.Narration != "Monthly upkeep" || b.CreatedAt.IsZero() {
+		t.Fatalf("added = %+v, %v", b, err)
+	}
+	if _, err := e.svc.UpdateBeneficiary(ctx, u, b.ID, "Mum", "cars", ""); !field(err, "category") {
+		t.Fatalf("unknown category on edit: %v", err)
+	}
+	got, err := e.svc.UpdateBeneficiary(ctx, u, b.ID, "Mother", "personal", "")
+	if err != nil || got.Nickname != "Mother" || got.Category != "personal" || got.Narration != "" || got.AccountNumber != "1234567890" {
+		t.Fatalf("edited = %+v, %v", got, err)
+	}
+	if _, err := e.svc.UpdateBeneficiary(ctx, e.user(t), b.ID, "Mine", "family", ""); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("another user's edit: %v", err)
+	}
+	if list, _ := e.svc.ListBeneficiaries(ctx, u); len(list) != 1 || list[0].Nickname != "Mother" {
+		t.Fatalf("list = %+v", list)
 	}
 }

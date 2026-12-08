@@ -70,5 +70,6 @@ type Transfer struct {
 	BankCode, BankName, AccountNumber, AccountName string
 	Status                                         PayoutStatus
 	CreatedAt                                      time.Time
+	Narration                                      string // the beneficiary's, copied when the split made it
 	FirstName, Email                               string // the customer, for emails
 }

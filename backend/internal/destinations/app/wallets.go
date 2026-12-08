@@ -14,6 +14,8 @@ import (
 type WalletView struct {
 	ID              uuid.UUID `json:"id"`
 	Name            string    `json:"name"`
+	Category        string    `json:"category"`
+	Description     string    `json:"description"`
 	TargetKobo      *int64    `json:"targetKobo"`
 	Target          string    `json:"target"` // "" when no target
 	BalanceKobo     int64     `json:"balanceKobo"`
@@ -22,7 +24,7 @@ type WalletView struct {
 }
 
 func view(w Wallet) WalletView {
-	v := WalletView{ID: w.ID, Name: w.Name, TargetKobo: w.TargetKobo, BalanceKobo: w.BalanceKobo,
+	v := WalletView{ID: w.ID, Name: w.Name, Category: w.Category, Description: w.Description, TargetKobo: w.TargetKobo, BalanceKobo: w.BalanceKobo,
 		Balance: money.FormatNaira(w.BalanceKobo), ProgressPercent: domain.Progress(w.BalanceKobo, w.TargetKobo)}
 	if w.TargetKobo != nil {
 		v.Target = money.FormatNaira(*w.TargetKobo)
@@ -30,16 +32,33 @@ func view(w Wallet) WalletView {
 	return v
 }
 
-// walletInput validates a name and an optional target ("" = no target).
-func walletInput(rawName, rawTarget string) (string, *int64, error) {
+// WalletInput is what the customer submits. Target is naira ("" = none);
+// Description is optional.
+type WalletInput struct {
+	Name        string `json:"name"`
+	Category    string `json:"category"`
+	Target      string `json:"target"`
+	Description string `json:"description"`
+}
+
+// walletInput validates the form and returns the wallet to save.
+func walletInput(in WalletInput) (Wallet, error) {
 	fields := map[string]string{}
-	name, err := domain.WalletName(rawName)
+	name, err := domain.WalletName(in.Name)
 	if err != nil {
 		fields["name"] = err.Error()
 	}
+	category, err := domain.Category(in.Category, domain.WalletCategories)
+	if err != nil {
+		fields["category"] = err.Error()
+	}
+	description, ok := domain.Text(in.Description, domain.MaxWalletDescription)
+	if !ok {
+		fields["description"] = "Keep the description under 200 characters"
+	}
 	var target *int64
-	if rawTarget != "" {
-		kobo, err := money.ParseNaira(rawTarget)
+	if in.Target != "" {
+		kobo, err := money.ParseNaira(in.Target)
 		if err != nil {
 			fields["target"] = "Enter a target like 500000 or 500000.50, or leave it empty"
 		} else {
@@ -47,9 +66,9 @@ func walletInput(rawName, rawTarget string) (string, *int64, error) {
 		}
 	}
 	if len(fields) > 0 {
-		return "", nil, ValidationError{Fields: fields}
+		return Wallet{}, ValidationError{Fields: fields}
 	}
-	return name, target, nil
+	return Wallet{Name: name, Category: category, Description: description, TargetKobo: target}, nil
 }
 
 func (s *Service) ListWallets(ctx context.Context, userID uuid.UUID) ([]WalletView, error) {
@@ -61,8 +80,8 @@ func (s *Service) ListWallets(ctx context.Context, userID uuid.UUID) ([]WalletVi
 	return out, err
 }
 
-func (s *Service) CreateWallet(ctx context.Context, userID uuid.UUID, rawName, rawTarget string) (WalletView, error) {
-	name, target, err := walletInput(rawName, rawTarget)
+func (s *Service) CreateWallet(ctx context.Context, userID uuid.UUID, in WalletInput) (WalletView, error) {
+	want, err := walletInput(in)
 	if err != nil {
 		return WalletView{}, err
 	}
@@ -78,7 +97,7 @@ func (s *Service) CreateWallet(ctx context.Context, userID uuid.UUID, rawName, r
 		if n >= MaxWallets {
 			return invalid("name", "You can have up to 10 wallets. Archive one first.")
 		}
-		w, err = tx.InsertWallet(ctx, userID, name, target)
+		w, err = tx.InsertWallet(ctx, userID, want)
 		return err
 	})
 	if errors.Is(err, ErrNameTaken) {
@@ -87,8 +106,8 @@ func (s *Service) CreateWallet(ctx context.Context, userID uuid.UUID, rawName, r
 	return view(w), err
 }
 
-func (s *Service) UpdateWallet(ctx context.Context, userID, id uuid.UUID, rawName, rawTarget string) (WalletView, error) {
-	name, target, err := walletInput(rawName, rawTarget)
+func (s *Service) UpdateWallet(ctx context.Context, userID, id uuid.UUID, in WalletInput) (WalletView, error) {
+	want, err := walletInput(in)
 	if err != nil {
 		return WalletView{}, err
 	}
@@ -98,7 +117,7 @@ func (s *Service) UpdateWallet(ctx context.Context, userID, id uuid.UUID, rawNam
 		if err != nil {
 			return err
 		}
-		w, err = tx.UpdateWallet(ctx, userID, id, name, target)
+		w, err = tx.UpdateWallet(ctx, userID, id, want)
 		w.BalanceKobo = cur.BalanceKobo
 		return err
 	})

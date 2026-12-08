@@ -63,11 +63,12 @@ describe('Wallets', () => {
     const user = renderAt('/wallets')
     expect(await screen.findByText(/No wallets yet/)).toBeInTheDocument()
     await user.type(screen.getByLabelText('Name'), 'Rent')
+    await user.selectOptions(screen.getByLabelText('Category'), 'rent')
     await user.type(screen.getByLabelText('Target (₦, optional)'), '500000')
-    await user.click(screen.getByRole('button', { name: 'Create wallet' }))
+    await user.click(screen.getByRole('button', { name: 'Save wallet' }))
     expect(await screen.findByText('25% of ₦500,000.00')).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Rent progress towards target' })).toHaveAttribute('value', '25')
-    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ name: 'Rent', target: '500000' })
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ name: 'Rent', category: 'rent', target: '500000', description: '' })
   })
 
   it('catches a bad target before sending', async () => {
@@ -75,8 +76,9 @@ describe('Wallets', () => {
     const user = renderAt('/wallets')
     await user.type(await screen.findByLabelText('Name'), 'Rent')
     await user.type(screen.getByLabelText('Target (₦, optional)'), '1.234')
-    await user.click(screen.getByRole('button', { name: 'Create wallet' }))
+    await user.click(screen.getByRole('button', { name: 'Save wallet' }))
     expect(await screen.findByText('Enter a target like 500000 or 500000.50, or leave it empty')).toBeInTheDocument()
+    expect(screen.getByText('Choose a category')).toBeInTheDocument()
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
   })
 
@@ -89,6 +91,30 @@ describe('Wallets', () => {
     const user = renderAt('/wallets')
     await user.click(await screen.findByRole('button', { name: 'Archive Rent' }))
     expect(await screen.findByText('Move the money out of this wallet before archiving it.')).toBeInTheDocument()
+  })
+})
+
+describe('Save and create split rule', () => {
+  it('creates the wallet and opens Splits with it already chosen', async () => {
+    let wallets: unknown[] = []
+    mockApi({
+      ...signedIn, ...approved,
+      'GET /api/wallets': () => ({ status: 200, body: { wallets } }),
+      'POST /api/wallets': () => {
+        wallets = [{ id: 'w1', name: 'Rent', category: 'rent', description: '', targetKobo: null, target: '', balanceKobo: 0, balance: '0.00', progressPercent: 0 }]
+        return { status: 201, body: wallets[0] }
+      },
+      'GET /api/beneficiaries': { status: 200, body: { beneficiaries: [] } },
+      'GET /api/split-rules': { status: 200, body: { rules: [] } },
+      'GET /api/splits': { status: 200, body: { executions: [] } },
+    })
+    const user = renderAt('/wallets')
+    await user.type(await screen.findByLabelText('Name'), 'Rent')
+    await user.selectOptions(screen.getByLabelText('Category'), 'rent')
+    await user.click(screen.getByRole('button', { name: 'Save and create split rule' }))
+    expect(await screen.findByRole('heading', { name: 'Splits', level: 1 })).toBeInTheDocument()
+    expect(await screen.findByRole('option', { name: 'Wallet: Rent' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Send to')).toHaveValue('wallet:w1')
   })
 })
 
@@ -108,8 +134,25 @@ describe('Beneficiaries', () => {
     expect(screen.queryByRole('button', { name: 'Save beneficiary' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Check account' }))
     expect(await screen.findByText('Ahamad Musa')).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Category'), 'family')
+    await user.type(screen.getByLabelText('Name (optional)'), 'Mum')
     await user.click(screen.getByRole('button', { name: 'Save beneficiary' }))
-    expect(calls.find((c) => c.method === 'POST' && c.path === '/api/beneficiaries')?.body).toEqual({ bankCode: '044', accountNumber: '1234567890' })
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/api/beneficiaries')?.body).toEqual(
+      { bankCode: '044', accountNumber: '1234567890', nickname: 'Mum', category: 'family', narration: '' })
+  })
+
+  it('keeps the account number masked until Show is pressed', async () => {
+    mockApi({
+      ...signedIn,
+      'GET /api/banks': { status: 200, body: { banks: [] } },
+      'GET /api/beneficiaries': { status: 200, body: { beneficiaries: [{ id: 'b1', bankCode: '044', bankName: 'Access Bank',
+        accountNumber: '1234567890', accountName: 'Ahamad Musa', nickname: 'Mum', category: 'family', narration: '', createdAt: '2026-12-01T10:00:00Z' }] } },
+    })
+    const user = renderAt('/beneficiaries')
+    expect(await screen.findByText('******7890')).toBeInTheDocument()
+    expect(screen.queryByText('1234567890')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Show account number for Mum' }))
+    expect(screen.getByText('1234567890')).toBeInTheDocument()
   })
 
   it('shows the bank saying the account does not exist', async () => {

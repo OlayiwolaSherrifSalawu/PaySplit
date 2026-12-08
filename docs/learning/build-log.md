@@ -906,3 +906,18 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - account closure.
 - **Still out of scope:** international KYC (Nigeria only). The README will say so.
 - **Migrations:** numbered at execution time in run order, because goose refuses out-of-order versions on the shared test DB.
+
+### M5 Task 16: wallet and beneficiary fields (FR-09, FR-12)
+- **Migration `00011_destination_details`:**
+  - wallets get `category` (the PRD's 8 values, CHECKed) and `description`;
+  - beneficiaries get `nickname` ("Beneficiary name"), `category` (7 values) and `narration`;
+  - transfers get `narration`, copied from the beneficiary when a split creates the transfer, so a later edit doesn't rewrite history.
+  - Existing rows default to "other".
+- **Service inputs are structs now** (`WalletInput`, `BeneficiaryInput`). The category is required and checked in Go against `domain.WalletCategories` and `BeneficiaryCategories`, and by the DB CHECK.
+- **`PATCH /api/beneficiaries/{id}`** edits only name, category and narration. Sending `accountNumber` is an unknown JSON field → 400. A different account is a new beneficiary, so the bank lookup always runs for it (FR-12 "revalidated").
+- **The payout narration** is the beneficiary's, or "PaySplit salary split" (`DefaultNarration`).
+- **Web:**
+  - category selects and the optional fields;
+  - **"Save and create split rule"** → `/splits?destination=wallet:<id>`, which preselects the destination, or says it already has a rule;
+  - beneficiary account numbers show **masked** (`******7890`) until "Show".
+- **Tests:** Go `TestWalletCategoryRequired`, `TestBeneficiaryDetailsAndEdit`, `TestTransferUsesNarration`, plus the HTTP PATCH checks. Web: save-and-create-rule and masked number. All failed first (missing types, missing UI), then passed.

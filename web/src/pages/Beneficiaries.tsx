@@ -1,7 +1,11 @@
 import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
-import { addBeneficiary, deleteBeneficiary, resolveAccount, useBanks, useBeneficiaries, type Beneficiary } from '../api/beneficiaries'
+import {
+  addBeneficiary, beneficiaryCategories, deleteBeneficiary, displayName, maskAccount, resolveAccount, useBanks, useBeneficiaries,
+  type Beneficiary,
+} from '../api/beneficiaries'
 import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
 import { Alert, Field, SelectField } from '../components/ui'
 
@@ -28,9 +32,13 @@ export default function Beneficiaries() {
 
 function NewBeneficiary() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const { data: banks, isError: banksError } = useBanks()
   const [bankCode, setBankCode] = useState('')
   const [number, setNumber] = useState('')
+  const [nickname, setNickname] = useState('')
+  const [category, setCategory] = useState('')
+  const [narration, setNarration] = useState('')
   const [checkedName, setCheckedName] = useState<string | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
@@ -65,15 +73,26 @@ function NewBeneficiary() {
     }
   }
 
-  const save = async () => {
+  // save stores the beneficiary; with andRule it then opens Splits with it
+  // already chosen as the rule's destination (FR-12).
+  const save = async (andRule: boolean) => {
+    if (!category) {
+      setFields({ category: 'Choose a category' })
+      return
+    }
     setBusy(true)
     setError(null)
+    setFields({})
     try {
-      await addBeneficiary(bankCode, number.trim())
+      const b = await addBeneficiary({ bankCode, accountNumber: number.trim(), nickname, category, narration })
       setBankCode('')
       setNumber('')
+      setNickname('')
+      setCategory('')
+      setNarration('')
       setCheckedName(null)
       await queryClient.invalidateQueries({ queryKey: ['beneficiaries'] })
+      if (andRule) navigate(`/splits?destination=beneficiary:${encodeURIComponent(b.id)}`)
     } catch (err) {
       fail(err)
     } finally {
@@ -101,9 +120,25 @@ function NewBeneficiary() {
             <div role="status" className="rounded-md bg-emerald-50 p-3">
               <p className="text-sm text-emerald-900">Account name: <span className="font-semibold">{checkedName}</span></p>
               <p className="mt-1 text-sm text-emerald-900">Is this who you want to pay?</p>
-              <button type="button" onClick={save} disabled={busy} className={`mt-3 ${primaryButton}`}>
-                {busy ? 'Saving…' : 'Save beneficiary'}
-              </button>
+              <div className="mt-3 sm:grid sm:grid-cols-2 sm:gap-x-4">
+                <SelectField label="Category" name="beneficiaryCategory" value={category} error={fields.category}
+                  onChange={(e) => setCategory(e.target.value)}>
+                  <option value="">Choose…</option>
+                  {Object.entries(beneficiaryCategories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </SelectField>
+                <Field label="Name (optional)" name="beneficiaryNickname" value={nickname} maxLength={60} error={fields.nickname}
+                  hint="What you call them, like Mum" onChange={(e) => setNickname(e.target.value)} />
+                <Field label="Narration (optional)" name="beneficiaryNarration" value={narration} maxLength={100}
+                  error={fields.narration} hint="Shows on their bank statement" onChange={(e) => setNarration(e.target.value)} />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => void save(false)} disabled={busy} className={primaryButton}>
+                  {busy ? 'Saving…' : 'Save beneficiary'}
+                </button>
+                <button type="button" onClick={() => void save(true)} disabled={busy} className={quietButton}>
+                  Save and create split rule
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -114,6 +149,7 @@ function NewBeneficiary() {
 
 function BeneficiaryRow({ b }: { b: Beneficiary }) {
   const queryClient = useQueryClient()
+  const [shown, setShown] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const remove = async () => {
@@ -130,12 +166,21 @@ function BeneficiaryRow({ b }: { b: Beneficiary }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-4">
       <div>
-        <p className="font-medium text-slate-900">{b.accountName}</p>
-        <p className="text-sm text-slate-600">{b.bankName} · <span className="tabular-nums">{b.accountNumber}</span></p>
+        <p className="font-medium text-slate-900">
+          {displayName(b)} <span className="ml-1 text-sm font-normal text-slate-500">{beneficiaryCategories[b.category] ?? 'Other'}</span>
+        </p>
+        <p className="text-sm text-slate-600">
+          {b.nickname && <>{b.accountName} · </>}{b.bankName} · <span className="tabular-nums">{shown ? b.accountNumber : maskAccount(b.accountNumber)}</span>
+          <button type="button" onClick={() => setShown(!shown)} aria-label={`${shown ? 'Hide' : 'Show'} account number for ${displayName(b)}`}
+            className="ml-2 text-sm font-medium text-emerald-700 underline-offset-2 hover:underline">
+            {shown ? 'Hide' : 'Show'}
+          </button>
+        </p>
+        {b.narration && <p className="text-sm text-slate-500">Narration: {b.narration}</p>}
         {error && <p role="alert" className="mt-1 text-sm text-red-700">{error}</p>}
       </div>
       <button type="button" onClick={remove} disabled={busy} className={quietButton}>
-        {busy ? 'Removing…' : `Remove ${b.accountName}`}
+        {busy ? 'Removing…' : `Remove ${displayName(b)}`}
       </button>
     </li>
   )

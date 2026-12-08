@@ -56,3 +56,44 @@ func Progress(balance int64, target *int64) int {
 	}
 	return int(balance * 100 / *target)
 }
+
+// WalletCategories and BeneficiaryCategories are the PRD's fixed lists
+// (FR-09, FR-12), in display order. The database CHECKs the same values.
+var (
+	WalletCategories      = []string{"savings", "emergency", "rent", "bills", "education", "travel", "investment", "other"}
+	BeneficiaryCategories = []string{"family", "personal", "rent", "utilities", "education", "bills", "other"}
+)
+
+const (
+	MaxWalletDescription = 200
+	MaxNickname          = 60
+	MaxNarration         = 100
+)
+
+var ErrCategory = errors.New("Choose a category from the list")
+
+// Category accepts only a value from the given list.
+func Category(raw string, allowed []string) (string, error) {
+	c := strings.ToLower(strings.TrimSpace(raw))
+	for _, a := range allowed {
+		if c == a {
+			return c, nil
+		}
+	}
+	return "", ErrCategory
+}
+
+// Text trims and collapses spaces, and rejects text that is too long or has
+// control characters. Empty is allowed: these fields are optional.
+func Text(raw string, max int) (string, bool) {
+	s := strings.Join(strings.Fields(raw), " ")
+	if utf8.RuneCountInString(s) > max {
+		return "", false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return "", false
+		}
+	}
+	return s, true
+}

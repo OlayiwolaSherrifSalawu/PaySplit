@@ -25,7 +25,7 @@ func (q *Queries) GetSalaryDay(ctx context.Context, userID uuid.UUID) (int32, er
 
 const getTransfer = `-- name: GetTransfer :one
 SELECT t.id, t.user_id, t.reference, t.amount_kobo, t.bank_code, t.bank_name, t.account_number, t.account_name,
-       t.status, t.created_at, u.first_name, u.email
+       t.status, t.created_at, t.narration, u.first_name, u.email
 FROM transfers t JOIN users u ON u.id = t.user_id WHERE t.id = $1
 `
 
@@ -40,6 +40,7 @@ type GetTransferRow struct {
 	AccountName   string
 	Status        string
 	CreatedAt     time.Time
+	Narration     string
 	FirstName     string
 	Email         string
 }
@@ -58,6 +59,7 @@ func (q *Queries) GetTransfer(ctx context.Context, id uuid.UUID) (GetTransferRow
 		&i.AccountName,
 		&i.Status,
 		&i.CreatedAt,
+		&i.Narration,
 		&i.FirstName,
 		&i.Email,
 	)
@@ -183,7 +185,7 @@ func (q *Queries) InsertVirtualAccount(ctx context.Context, arg InsertVirtualAcc
 
 const lockTransferByReference = `-- name: LockTransferByReference :one
 SELECT t.id, t.user_id, t.reference, t.amount_kobo, t.bank_code, t.bank_name, t.account_number, t.account_name,
-       t.status, t.created_at, u.first_name, u.email
+       t.status, t.created_at, t.narration, u.first_name, u.email
 FROM transfers t JOIN users u ON u.id = t.user_id WHERE t.reference = $1 FOR UPDATE OF t
 `
 
@@ -198,6 +200,7 @@ type LockTransferByReferenceRow struct {
 	AccountName   string
 	Status        string
 	CreatedAt     time.Time
+	Narration     string
 	FirstName     string
 	Email         string
 }
@@ -216,6 +219,7 @@ func (q *Queries) LockTransferByReference(ctx context.Context, reference string)
 		&i.AccountName,
 		&i.Status,
 		&i.CreatedAt,
+		&i.Narration,
 		&i.FirstName,
 		&i.Email,
 	)

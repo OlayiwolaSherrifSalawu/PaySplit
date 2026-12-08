@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
 import { nairaPattern } from '../api/money'
-import { archiveWallet, createWallet, useWallets, withdrawWallet, type Wallet } from '../api/wallets'
+import { archiveWallet, createWallet, useWallets, walletCategories, withdrawWallet, type Wallet } from '../api/wallets'
 import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
-import { Alert, Field } from '../components/ui'
+import { Alert, Field, SelectField } from '../components/ui'
 
 // Wallets (FR-09/10): named pots with an optional target. Creating them is
 // allowed before verification; money moves into them from M4's splits.
@@ -29,32 +30,45 @@ export default function Wallets() {
 
 function NewWallet() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [name, setName] = useState('')
+  const [category, setCategory] = useState('')
   const [target, setTarget] = useState('')
+  const [description, setDescription] = useState('')
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
+  // save creates the wallet; with andRule it then opens Splits with this
+  // wallet already chosen as the rule's destination (FR-09).
+  const save = async (andRule: boolean) => {
     const local: Record<string, string> = {}
     if (!name.trim()) local.name = 'Give the wallet a name'
+    if (!category) local.category = 'Choose a category'
     if (target && !nairaPattern.test(target)) local.target = 'Enter a target like 500000 or 500000.50, or leave it empty'
     setFields(local)
     setError(null)
     if (Object.keys(local).length) return
     setBusy(true)
     try {
-      await createWallet(name, target)
+      const w = await createWallet({ name, category, target, description })
       setName('')
+      setCategory('')
       setTarget('')
+      setDescription('')
       await queryClient.invalidateQueries({ queryKey: ['wallets'] })
+      if (andRule) navigate(`/splits?destination=wallet:${encodeURIComponent(w.id)}`)
     } catch (err) {
       if (err instanceof ApiError && err.fields) setFields(err.fields)
       else setError(errorText(err))
     } finally {
       setBusy(false)
     }
+  }
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    void save(false)
   }
 
   return (
@@ -64,10 +78,20 @@ function NewWallet() {
       <form noValidate onSubmit={submit} className="sm:grid sm:grid-cols-2 sm:gap-x-4">
         <Field label="Name" name="walletName" value={name} maxLength={40} error={fields.name}
           onChange={(e) => setName(e.target.value)} />
+        <SelectField label="Category" name="walletCategory" value={category} error={fields.category}
+          onChange={(e) => setCategory(e.target.value)}>
+          <option value="">Choose…</option>
+          {Object.entries(walletCategories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </SelectField>
         <Field label="Target (₦, optional)" name="walletTarget" inputMode="decimal" value={target} error={fields.target}
           placeholder="500000" onChange={(e) => setTarget(e.target.value)} />
-        <div className="sm:col-span-2">
-          <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Creating…' : 'Create wallet'}</button>
+        <Field label="Description (optional)" name="walletDescription" value={description} maxLength={200}
+          error={fields.description} onChange={(e) => setDescription(e.target.value)} />
+        <div className="flex flex-wrap gap-2 sm:col-span-2">
+          <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Saving…' : 'Save wallet'}</button>
+          <button type="button" disabled={busy} className={quietButton} onClick={() => void save(true)}>
+            Save and create split rule
+          </button>
         </div>
       </form>
     </section>
@@ -94,9 +118,12 @@ function WalletRow({ wallet: w }: { wallet: Wallet }) {
   return (
     <li className="py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="font-medium text-slate-900">{w.name}</p>
+        <p className="font-medium text-slate-900">
+          {w.name} <span className="ml-1 text-sm font-normal text-slate-500">{walletCategories[w.category] ?? 'Other'}</span>
+        </p>
         <p className="tabular-nums text-slate-900">₦{w.balance}</p>
       </div>
+      {w.description && <p className="text-sm text-slate-600">{w.description}</p>}
       {w.targetKobo !== null && (
         <div className="mt-2">
           {/* A native <progress>: no inline styles, which our CSP forbids. */}

@@ -29,12 +29,12 @@ WHERE user_id = $1 ORDER BY paid_at DESC, created_at DESC LIMIT $2;
 
 -- name: GetTransfer :one
 SELECT t.id, t.user_id, t.reference, t.amount_kobo, t.bank_code, t.bank_name, t.account_number, t.account_name,
-       t.status, t.created_at, u.first_name, u.email
+       t.status, t.created_at, t.narration, u.first_name, u.email
 FROM transfers t JOIN users u ON u.id = t.user_id WHERE t.id = $1;
 
 -- name: LockTransferByReference :one
 SELECT t.id, t.user_id, t.reference, t.amount_kobo, t.bank_code, t.bank_name, t.account_number, t.account_name,
-       t.status, t.created_at, u.first_name, u.email
+       t.status, t.created_at, t.narration, u.first_name, u.email
 FROM transfers t JOIN users u ON u.id = t.user_id WHERE t.reference = $1 FOR UPDATE OF t;
 
 -- name: SetTransferStatus :exec

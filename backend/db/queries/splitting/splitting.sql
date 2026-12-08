@@ -15,7 +15,8 @@ SELECT r.id, r.wallet_id, r.beneficiary_id, r.amount_kind, r.amount_kobo, r.perc
        COALESCE(w.name, b.account_name || ' · ' || b.bank_name)::text AS label,
        (COALESCE(w.archived_at, b.archived_at) IS NULL)::bool AS destination_active,
        COALESCE(b.bank_code, '')::text AS bank_code, COALESCE(b.bank_name, '')::text AS bank_name,
-       COALESCE(b.account_number, '')::text AS account_number, COALESCE(b.account_name, '')::text AS account_name
+       COALESCE(b.account_number, '')::text AS account_number, COALESCE(b.account_name, '')::text AS account_name,
+       COALESCE(b.narration, '')::text AS narration
 FROM split_rules r
 LEFT JOIN wallets w ON w.id = r.wallet_id
 LEFT JOIN beneficiaries b ON b.id = r.beneficiary_id
@@ -50,8 +51,8 @@ INSERT INTO split_lines (execution_id, position, rule_id, destination_kind, dest
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id;
 
 -- name: InsertTransfer :exec
-INSERT INTO transfers (id, user_id, split_line_id, reference, amount_kobo, bank_code, bank_name, account_number, account_name)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+INSERT INTO transfers (id, user_id, split_line_id, reference, amount_kobo, bank_code, bank_name, account_number, account_name, narration)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
 
 -- name: RecentExecutions :many
 SELECT id, trigger, base_kobo, available_kobo, allocated_kobo, created_at FROM split_executions

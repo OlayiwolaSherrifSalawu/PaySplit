@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/bankdir"
 	destinationshttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/http"
@@ -64,15 +65,15 @@ func TestDestinationsOverHTTP(t *testing.T) {
 	if rec := do("GET", "/api/wallets", nil, nil); rec.Code != 401 {
 		t.Fatalf("anonymous = %d", rec.Code)
 	}
-	rec := do("POST", "/api/wallets", map[string]string{"name": "Rent", "target": "500000"}, c)
+	rec := do("POST", "/api/wallets", map[string]string{"name": "Rent", "category": "savings", "target": "500000"}, c)
 	var w app.WalletView
 	if rec.Code != 201 || json.Unmarshal(rec.Body.Bytes(), &w) != nil || w.Target != "500,000.00" {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
-	if rec := do("POST", "/api/wallets", map[string]string{"name": "rent"}, c); rec.Code != 400 || !bytes.Contains(rec.Body.Bytes(), []byte(`"name"`)) {
+	if rec := do("POST", "/api/wallets", map[string]string{"name": "rent", "category": "savings"}, c); rec.Code != 400 || !bytes.Contains(rec.Body.Bytes(), []byte(`"name"`)) {
 		t.Fatalf("duplicate = %d %s", rec.Code, rec.Body)
 	}
-	if rec := do("PATCH", "/api/wallets/"+w.ID.String(), map[string]string{"name": "House"}, c); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"House"`)) {
+	if rec := do("PATCH", "/api/wallets/"+w.ID.String(), map[string]string{"name": "House", "category": "savings"}, c); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"House"`)) {
 		t.Fatalf("update = %d %s", rec.Code, rec.Body)
 	}
 	if rec := do("DELETE", "/api/wallets/not-a-uuid", nil, c); rec.Code != 404 {
@@ -96,19 +97,32 @@ func TestDestinationsOverHTTP(t *testing.T) {
 	if rec := do("POST", "/api/beneficiaries", map[string]string{"bankCode": "044", "accountNumber": "1234567890", "accountName": "Someone Else"}, c); rec.Code != 400 {
 		t.Fatalf("client-supplied name = %d", rec.Code)
 	}
-	rec = do("POST", "/api/beneficiaries", map[string]string{"bankCode": "044", "accountNumber": "1234567890"}, c)
+	rec = do("POST", "/api/beneficiaries", map[string]string{"bankCode": "044", "accountNumber": "1234567890", "category": "family"}, c)
 	if rec.Code != 201 || !bytes.Contains(rec.Body.Bytes(), []byte(`"accountName":"Ahamad Musa"`)) {
 		t.Fatalf("add = %d %s", rec.Code, rec.Body)
 	}
-	if rec := do("POST", "/api/beneficiaries", map[string]string{"bankCode": "044", "accountNumber": "1234567890"}, c); rec.Code != 409 {
+	if rec := do("POST", "/api/beneficiaries", map[string]string{"bankCode": "044", "accountNumber": "1234567890", "category": "family"}, c); rec.Code != 409 {
 		t.Fatalf("duplicate beneficiary = %d", rec.Code)
+	}
+	// Editing: name, category and narration only. The account number can't be
+	// changed in place (delete and add again, which re-runs the lookup).
+	var ben struct {
+		ID uuid.UUID `json:"id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &ben)
+	if rec := do("PATCH", "/api/beneficiaries/"+ben.ID.String(), map[string]string{"nickname": "Mum", "category": "family", "accountNumber": "0987654321"}, c); rec.Code != 400 {
+		t.Fatalf("account number edit = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("PATCH", "/api/beneficiaries/"+ben.ID.String(), map[string]string{"nickname": "Mum", "category": "family"}, c); rec.Code != 200 ||
+		!bytes.Contains(rec.Body.Bytes(), []byte(`"nickname":"Mum"`)) || !bytes.Contains(rec.Body.Bytes(), []byte(`"accountNumber":"1234567890"`)) {
+		t.Fatalf("edit = %d %s", rec.Code, rec.Body)
 	}
 	if rec := do("POST", "/api/beneficiaries/resolve", map[string]string{"bankCode": "058", "accountNumber": "0000000000"}, c); rec.Code != 400 {
 		t.Fatalf("unknown account = %d %s", rec.Code, rec.Body)
 	}
 
 	// Withdraw: an empty wallet refuses, and the KYC guard is on the route.
-	rec = do("POST", "/api/wallets", map[string]string{"name": "Savings"}, c)
+	rec = do("POST", "/api/wallets", map[string]string{"name": "Savings", "category": "savings"}, c)
 	_ = json.Unmarshal(rec.Body.Bytes(), &w)
 	if rec := do("POST", "/api/wallets/"+w.ID.String()+"/withdraw", map[string]string{"amount": "10"}, c); rec.Code != 400 || !guarded ||
 		!bytes.Contains(rec.Body.Bytes(), []byte(`"amount"`)) {

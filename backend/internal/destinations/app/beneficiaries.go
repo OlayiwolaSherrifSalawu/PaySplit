@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,10 +16,43 @@ type BeneficiaryView struct {
 	BankName      string    `json:"bankName"`
 	AccountNumber string    `json:"accountNumber"`
 	AccountName   string    `json:"accountName"`
+	Nickname      string    `json:"nickname"` // the customer's own name for them; "" = use AccountName
+	Category      string    `json:"category"`
+	Narration     string    `json:"narration"`
+	CreatedAt     time.Time `json:"createdAt"`
 }
 
 func beneficiaryView(b Beneficiary) BeneficiaryView {
-	return BeneficiaryView{ID: b.ID, BankCode: b.BankCode, BankName: b.BankName, AccountNumber: b.AccountNumber, AccountName: b.AccountName}
+	return BeneficiaryView{ID: b.ID, BankCode: b.BankCode, BankName: b.BankName, AccountNumber: b.AccountNumber,
+		AccountName: b.AccountName, Nickname: b.Nickname, Category: b.Category, Narration: b.Narration, CreatedAt: b.CreatedAt}
+}
+
+// BeneficiaryInput is what the customer submits. There is no account name:
+// the server looks it up from the bank.
+type BeneficiaryInput struct {
+	BankCode      string `json:"bankCode"`
+	AccountNumber string `json:"accountNumber"`
+	Nickname      string `json:"nickname"`
+	Category      string `json:"category"`
+	Narration     string `json:"narration"`
+}
+
+// beneficiaryDetails validates the editable fields (name, category,
+// narration), shared by add and edit.
+func beneficiaryDetails(rawNickname, rawCategory, rawNarration string) (nickname, category, narration string, fields map[string]string) {
+	fields = map[string]string{}
+	var ok bool
+	if nickname, ok = domain.Text(rawNickname, domain.MaxNickname); !ok {
+		fields["nickname"] = "Keep the name under 60 characters"
+	}
+	var err error
+	if category, err = domain.Category(rawCategory, domain.BeneficiaryCategories); err != nil {
+		fields["category"] = err.Error()
+	}
+	if narration, ok = domain.Text(rawNarration, domain.MaxNarration); !ok {
+		fields["narration"] = "Keep the narration under 100 characters"
+	}
+	return nickname, category, narration, fields
 }
 
 func (s *Service) ListBanks(ctx context.Context) ([]Bank, error) { return s.Banks.Banks(ctx) }
@@ -57,8 +91,12 @@ func (s *Service) ResolveAccount(ctx context.Context, bankCode, number string) (
 
 // AddBeneficiary looks the name up again on the server: the name saved is
 // the bank's answer, never a name sent by the browser.
-func (s *Service) AddBeneficiary(ctx context.Context, userID uuid.UUID, bankCode, number string) (BeneficiaryView, error) {
-	bank, num, name, err := s.lookup(ctx, bankCode, number)
+func (s *Service) AddBeneficiary(ctx context.Context, userID uuid.UUID, in BeneficiaryInput) (BeneficiaryView, error) {
+	nickname, category, narration, fields := beneficiaryDetails(in.Nickname, in.Category, in.Narration)
+	if len(fields) > 0 {
+		return BeneficiaryView{}, ValidationError{Fields: fields}
+	}
+	bank, num, name, err := s.lookup(ctx, in.BankCode, in.AccountNumber)
 	if err != nil {
 		return BeneficiaryView{}, err
 	}
@@ -74,7 +112,25 @@ func (s *Service) AddBeneficiary(ctx context.Context, userID uuid.UUID, bankCode
 		if n >= MaxBeneficiaries {
 			return invalid("accountNumber", "You can save up to 20 beneficiaries. Remove one first.")
 		}
-		b, err = tx.InsertBeneficiary(ctx, userID, Beneficiary{BankCode: bank.Code, BankName: bank.Name, AccountNumber: num, AccountName: name})
+		b, err = tx.InsertBeneficiary(ctx, userID, Beneficiary{BankCode: bank.Code, BankName: bank.Name, AccountNumber: num, AccountName: name,
+			Nickname: nickname, Category: category, Narration: narration})
+		return err
+	})
+	return beneficiaryView(b), err
+}
+
+// UpdateBeneficiary changes the customer's name for them, the category and
+// the narration. Bank and account number can't change: a different account
+// is a new beneficiary, so it always goes through the bank lookup (FR-12).
+func (s *Service) UpdateBeneficiary(ctx context.Context, userID, id uuid.UUID, rawNickname, rawCategory, rawNarration string) (BeneficiaryView, error) {
+	nickname, category, narration, fields := beneficiaryDetails(rawNickname, rawCategory, rawNarration)
+	if len(fields) > 0 {
+		return BeneficiaryView{}, ValidationError{Fields: fields}
+	}
+	var b Beneficiary
+	err := s.Store.InTx(ctx, func(tx Tx) error {
+		var err error
+		b, err = tx.UpdateBeneficiary(ctx, userID, id, nickname, category, narration)
 		return err
 	})
 	return beneficiaryView(b), err

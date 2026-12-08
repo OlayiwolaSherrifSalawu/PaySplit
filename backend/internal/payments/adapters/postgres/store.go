@@ -125,7 +125,7 @@ func (t *tx) Enqueue(ctx context.Context, kind string, payload any) error {
 func transfer(r paymentsdb.GetTransferRow) app.Transfer {
 	return app.Transfer{ID: r.ID, UserID: r.UserID, Reference: r.Reference, AmountKobo: r.AmountKobo, BankCode: r.BankCode,
 		BankName: r.BankName, AccountNumber: r.AccountNumber, AccountName: r.AccountName, Status: app.PayoutStatus(r.Status),
-		CreatedAt: r.CreatedAt, FirstName: r.FirstName, Email: r.Email}
+		CreatedAt: r.CreatedAt, Narration: r.Narration, FirstName: r.FirstName, Email: r.Email}
 }
 
 func (t *tx) Transfer(ctx context.Context, id uuid.UUID) (app.Transfer, error) {

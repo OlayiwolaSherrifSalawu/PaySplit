@@ -32,6 +32,9 @@ type Beneficiary struct {
 	AccountName   string
 	ArchivedAt    *time.Time
 	CreatedAt     time.Time
+	Nickname      string
+	Category      string
+	Narration     string
 }
 
 type EmailToken struct {
@@ -198,6 +201,7 @@ type Transfer struct {
 	ProviderReference string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	Narration         string
 }
 
 type User struct {
@@ -224,10 +228,12 @@ type VirtualAccount struct {
 }
 
 type Wallet struct {
-	ID         uuid.UUID
-	UserID     uuid.UUID
-	Name       string
-	TargetKobo *int64
-	ArchivedAt *time.Time
-	CreatedAt  time.Time
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	Name        string
+	TargetKobo  *int64
+	ArchivedAt  *time.Time
+	CreatedAt   time.Time
+	Category    string
+	Description string
 }

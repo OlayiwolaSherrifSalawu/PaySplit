@@ -74,7 +74,7 @@ func (t *tx) rules(ctx context.Context, userID uuid.UUID, activeOnly bool, id *u
 	for _, r := range rows {
 		rule := app.Rule{ID: r.ID, Label: r.Label, DestinationActive: r.DestinationActive, Kind: domain.AmountKind(r.AmountKind),
 			Priority: int(r.Priority), Status: r.Status, CreatedAt: r.CreatedAt,
-			Bank: app.BankAccount{Code: r.BankCode, Name: r.BankName, Number: r.AccountNumber, AccountName: r.AccountName}}
+			Bank: app.BankAccount{Code: r.BankCode, Name: r.BankName, Number: r.AccountNumber, AccountName: r.AccountName, Narration: r.Narration}}
 		if r.WalletID != nil {
 			rule.DestinationType, rule.DestinationID = app.DestWallet, *r.WalletID
 		} else if r.BeneficiaryID != nil {
@@ -255,7 +255,7 @@ func (t *tx) InsertLine(ctx context.Context, execID uuid.UUID, l app.LineRecord)
 func (t *tx) InsertTransfer(ctx context.Context, tr app.Transfer) error {
 	return t.q.InsertTransfer(ctx, splittingdb.InsertTransferParams{ID: tr.ID, UserID: tr.UserID, SplitLineID: &tr.LineID,
 		Reference: tr.Reference, AmountKobo: tr.AmountKobo, BankCode: tr.Bank.Code, BankName: tr.Bank.Name,
-		AccountNumber: tr.Bank.Number, AccountName: tr.Bank.AccountName})
+		AccountNumber: tr.Bank.Number, AccountName: tr.Bank.AccountName, Narration: tr.Bank.Narration})
 }
 
 func (t *tx) Contact(ctx context.Context, userID uuid.UUID) (string, string, error) {

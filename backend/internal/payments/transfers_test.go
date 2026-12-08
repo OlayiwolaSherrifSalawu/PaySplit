@@ -264,3 +264,24 @@ func TestCheckStillPendingReschedules(t *testing.T) {
 		t.Fatalf("second check jobs = %d", n)
 	}
 }
+
+// The beneficiary's narration (FR-12) travels with the transfer to the bank.
+func TestTransferUsesNarration(t *testing.T) {
+	e := newTransferEnv(t)
+	ctx := context.Background()
+	_, id, _ := e.transfer(t, 100000, 40000)
+	e.exec(t, `UPDATE transfers SET narration = 'Monthly upkeep' WHERE id = $1`, id)
+	if err := e.svc.HandleSendTransfer(ctx, sendPayload(id)); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.payouts.Last().Narration; got != "Monthly upkeep" {
+		t.Fatalf("narration = %q", got)
+	}
+	_, id2, _ := e.transfer(t, 100000, 40000)
+	if err := e.svc.HandleSendTransfer(ctx, sendPayload(id2)); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.payouts.Last().Narration; got != "PaySplit salary split" {
+		t.Fatalf("default narration = %q", got)
+	}
+}
