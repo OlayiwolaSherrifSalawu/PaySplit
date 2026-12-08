@@ -144,6 +144,62 @@ type Session struct {
 	UserAgent  *string
 }
 
+type SplitExecution struct {
+	ID              uuid.UUID
+	UserID          uuid.UUID
+	Trigger         string
+	SalaryPaymentID *uuid.UUID
+	BaseKobo        int64
+	AvailableKobo   int64
+	AllocatedKobo   int64
+	CreatedAt       time.Time
+}
+
+type SplitLine struct {
+	ID               uuid.UUID
+	ExecutionID      uuid.UUID
+	Position         int32
+	RuleID           uuid.UUID
+	DestinationKind  string
+	DestinationLabel string
+	RequestedKobo    int64
+	AllocatedKobo    int64
+	Outcome          string
+	EntryID          *uuid.UUID
+}
+
+type SplitRule struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	WalletID      *uuid.UUID
+	BeneficiaryID *uuid.UUID
+	AmountKind    string
+	AmountKobo    *int64
+	PercentBps    *int64
+	Priority      int32
+	Status        string
+	DeletedAt     *time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+type Transfer struct {
+	ID                uuid.UUID
+	UserID            uuid.UUID
+	SplitLineID       *uuid.UUID
+	Reference         string
+	AmountKobo        int64
+	BankCode          string
+	BankName          string
+	AccountNumber     string
+	AccountName       string
+	Status            string
+	FailureReason     string
+	ProviderReference string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
 type User struct {
 	ID              uuid.UUID
 	FirstName       string

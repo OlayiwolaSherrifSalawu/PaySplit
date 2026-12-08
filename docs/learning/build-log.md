@@ -690,3 +690,52 @@ A standards audit (OWASP ASVS L2, API Top 10, NIST 800-63B, NDPA) found the M1 l
 ### Next
 - M4: split rules, the split engine, payouts.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
+
+## M4: split rules, the split engine and money out (2026-12-08)
+
+Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `docs/superpowers/plans/2026-12-08-m4-splits-payouts.md`. Branch `m4-splits`.
+
+### Task 1: the pure split function
+- `splitting/domain/plan.go`: `Plan(base, available, rules)`.
+  - Order: priority, then the older rule, then ID.
+  - A percentage is of the **base** (the salary), rounded **down**, computed with `big.Int`.
+  - **A rule is paid in full or skipped, never partly.** A later, smaller rule can still fit.
+- `ParsePercent("12.5")` → 1250 basis points (1 bp = 0.01%), with integer maths.
+- Unit tests: ties, rounding, overflow, never above the money available, and the input slice isn't reordered.
+
+### Task 2: ledger accounts for money leaving, delayed jobs
+- **Migration 00009:** system accounts `transfers_in_flight` and `external_payouts`. The constraint "system kinds ⇔ no owner" was rewritten to cover them.
+- `ledgerpg.LockOwnedAccount`: `SELECT … FOR UPDATE` on a customer's account row. This is the lock every split and withdraw takes first.
+- `jobs.EnqueueAt(…, runAt)`: a job that isn't claimed before its time (for the reconciliation backoff in Task 5).
+
+### Tasks 3+4: split rules and running them
+- **Migration 00010:**
+  - `split_rules`: wallet XOR beneficiary, fixed XOR percent, priority 1–999, draft/active/paused, soft delete.
+    - **One rule per destination** by partial unique indexes, so it can't be beaten by two requests at once.
+  - `split_executions`: one run. `UNIQUE (salary_payment_id) WHERE trigger = 'auto'` makes the automatic split of a salary happen once.
+  - `split_lines`: each rule's result, with a **snapshot of the destination name**, so history still reads right after a rename.
+  - `transfers`: owned by payments; filled in by the split. Status `pending → success | failed`, then `success → reversed`.
+  - Executions and lines are append-only (the same trigger as the ledger).
+- **Rules** (`splitting/app/rules.go`):
+  - Create (as a draft), list, update the amount and priority, activate or pause, delete.
+  - Activating is refused if the wallet was archived or the beneficiary removed.
+  - Another customer's wallet → "choose one of your wallets", never a hint that it exists.
+- **Running** (`splitting/app/execute.go`), in **one transaction**:
+  1. **Lock the salary ledger account row** and read the balance. Run Now, the automatic split and (Task 6) withdrawals for one customer queue behind this lock, so the second one sees what the first left.
+  2. Plan with the pure function. A rule whose destination is gone → `skipped_destination_unavailable`, and its money stays available.
+  3. Insert the execution **first**. For an automatic run, a repeat hits the unique index here and the job ends before any money moves.
+  4. Per allocated line:
+     - **Wallet:** entry `salary −x, wallet +x`.
+     - **Beneficiary:** entry `salary −x, transfers_in_flight +x`, a pending `transfers` row with our reference `PS-<uuid>`, and a queued `payments.send_transfer` job (sent in Task 5).
+  5. Queue the split summary email (template `split_summary`).
+- **Run Now:** base = available = the whole salary balance. An empty balance → `ErrNothingToSplit`.
+- **Preview** plans the same way **without** the lock. Run Now re-plans under the lock, so a stale preview can't over-allocate.
+- **Status is derived when read:** pending (a transfer in flight), failed (nothing landed), partial (something skipped or a transfer failed), successful.
+- **Payments:** `receive` now queues `splitting.auto_split {userId, salaryPaymentId, amountKobo}` in the same transaction as the payment. `InsertSalaryPayment` returns the payment's ID.
+- **Tests (11 integration + 1 payments):**
+  - the standard ₦100,000 example: 30% to Rent, ₦50,000 to a beneficiary, ₦40,000 skipped, ₦20,000 left;
+  - the job twice → one execution;
+  - **two Run Now + the auto split at the same moment → exactly one ₦60,000 allocation**;
+  - archived destination skipped;
+  - preview = run;
+  - validation, one rule per destination, and ownership.

@@ -37,7 +37,7 @@ type Tx interface {
 	SalaryAccountID(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) // created on first use
 	ClearingAccountID(ctx context.Context) (uuid.UUID, error)
 	Post(ctx context.Context, e ledger.Entry) (uuid.UUID, error) // ErrDuplicateEntry
-	InsertSalaryPayment(ctx context.Context, p SalaryPayment) error
+	InsertSalaryPayment(ctx context.Context, p SalaryPayment) (uuid.UUID, error)
 	SalaryBalance(ctx context.Context, userID uuid.UUID) (int64, error)
 	Enqueue(ctx context.Context, kind string, payload any) error
 }

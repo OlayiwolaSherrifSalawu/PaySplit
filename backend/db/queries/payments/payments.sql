@@ -19,9 +19,9 @@ INSERT INTO virtual_accounts (user_id, provider, account_reference, bank_name, b
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (user_id) DO NOTHING;
 
--- name: InsertSalaryPayment :exec
+-- name: InsertSalaryPayment :one
 INSERT INTO salary_payments (user_id, provider, provider_reference, amount_kobo, paid_at, entry_id)
-VALUES ($1, $2, $3, $4, $5, $6);
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING id;
 
 -- name: RecentSalaryPayments :many
 SELECT provider_reference, amount_kobo, paid_at FROM salary_payments

@@ -109,3 +109,8 @@ func ParsePercent(s string) (int64, error) {
 	}
 	return bps, nil
 }
+
+// SkippedDestinationUnavailable is set by the executor, not by Plan: the
+// rule's wallet was archived or its beneficiary removed after the rule was
+// made, so there is nowhere to send the money.
+const SkippedDestinationUnavailable Outcome = "skipped_destination_unavailable"

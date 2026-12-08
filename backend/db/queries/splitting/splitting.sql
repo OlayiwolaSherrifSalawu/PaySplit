@@ -1,0 +1,68 @@
+-- name: OwnedWallet :one
+SELECT name, (archived_at IS NULL)::bool AS active FROM wallets WHERE id = $1 AND user_id = $2;
+
+-- name: OwnedBeneficiary :one
+SELECT (account_name || ' · ' || bank_name)::text AS label, (archived_at IS NULL)::bool AS active
+FROM beneficiaries WHERE id = $1 AND user_id = $2;
+
+-- name: InsertRule :one
+INSERT INTO split_rules (user_id, wallet_id, beneficiary_id, amount_kind, amount_kobo, percent_bps, priority)
+VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id;
+
+-- name: ListRules :many
+-- Destination labels and state come from the destinations tables.
+SELECT r.id, r.wallet_id, r.beneficiary_id, r.amount_kind, r.amount_kobo, r.percent_bps, r.priority, r.status, r.created_at,
+       COALESCE(w.name, b.account_name || ' · ' || b.bank_name)::text AS label,
+       (COALESCE(w.archived_at, b.archived_at) IS NULL)::bool AS destination_active,
+       COALESCE(b.bank_code, '')::text AS bank_code, COALESCE(b.bank_name, '')::text AS bank_name,
+       COALESCE(b.account_number, '')::text AS account_number, COALESCE(b.account_name, '')::text AS account_name
+FROM split_rules r
+LEFT JOIN wallets w ON w.id = r.wallet_id
+LEFT JOIN beneficiaries b ON b.id = r.beneficiary_id
+WHERE r.user_id = sqlc.arg(user_id) AND r.deleted_at IS NULL
+  AND (NOT sqlc.arg(active_only)::bool OR r.status = 'active')
+  AND (sqlc.narg(rule_id)::uuid IS NULL OR r.id = sqlc.narg(rule_id))
+ORDER BY r.priority, r.created_at, r.id;
+
+-- name: LockRule :one
+SELECT id FROM split_rules WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR UPDATE;
+
+-- name: UpdateRuleAmount :exec
+UPDATE split_rules SET amount_kind = $3, amount_kobo = $4, percent_bps = $5, priority = $6, updated_at = now()
+WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL;
+
+-- name: SetRuleStatus :exec
+UPDATE split_rules SET status = $3, updated_at = now() WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL;
+
+-- name: DeleteRule :execrows
+UPDATE split_rules SET deleted_at = now(), status = 'paused' WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL;
+
+-- name: InsertExecution :one
+-- An automatic run for a salary payment that already has one inserts
+-- nothing and returns no row: the job is a no-op.
+INSERT INTO split_executions (user_id, trigger, salary_payment_id, base_kobo, available_kobo, allocated_kobo)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (salary_payment_id) WHERE trigger = 'auto' DO NOTHING
+RETURNING id, created_at;
+
+-- name: InsertLine :one
+INSERT INTO split_lines (execution_id, position, rule_id, destination_kind, destination_label, requested_kobo, allocated_kobo, outcome, entry_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id;
+
+-- name: InsertTransfer :exec
+INSERT INTO transfers (id, user_id, split_line_id, reference, amount_kobo, bank_code, bank_name, account_number, account_name)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+
+-- name: RecentExecutions :many
+SELECT id, trigger, base_kobo, available_kobo, allocated_kobo, created_at FROM split_executions
+WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT $2;
+
+-- name: LinesOf :many
+SELECT l.execution_id, l.position, l.destination_kind, l.destination_label, l.requested_kobo, l.allocated_kobo, l.outcome,
+       COALESCE(t.status, '')::text AS transfer_status
+FROM split_lines l LEFT JOIN transfers t ON t.split_line_id = l.id
+WHERE l.execution_id = ANY(sqlc.arg(ids)::uuid[])
+ORDER BY l.execution_id, l.position;
+
+-- name: Contact :one
+SELECT first_name, email FROM users WHERE id = $1;

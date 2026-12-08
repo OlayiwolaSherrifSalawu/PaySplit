@@ -101,7 +101,7 @@ func (t *tx) Post(ctx context.Context, e ledger.Entry) (uuid.UUID, error) {
 	return id, err
 }
 
-func (t *tx) InsertSalaryPayment(ctx context.Context, p app.SalaryPayment) error {
+func (t *tx) InsertSalaryPayment(ctx context.Context, p app.SalaryPayment) (uuid.UUID, error) {
 	return t.q.InsertSalaryPayment(ctx, paymentsdb.InsertSalaryPaymentParams{UserID: p.UserID, Provider: p.Provider,
 		ProviderReference: p.Reference, AmountKobo: p.AmountKobo, PaidAt: p.PaidAt, EntryID: p.EntryID})
 }

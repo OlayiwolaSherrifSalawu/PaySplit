@@ -81,9 +81,9 @@ func (q *Queries) GetVirtualAccountByRef(ctx context.Context, accountReference s
 	return i, err
 }
 
-const insertSalaryPayment = `-- name: InsertSalaryPayment :exec
+const insertSalaryPayment = `-- name: InsertSalaryPayment :one
 INSERT INTO salary_payments (user_id, provider, provider_reference, amount_kobo, paid_at, entry_id)
-VALUES ($1, $2, $3, $4, $5, $6)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING id
 `
 
 type InsertSalaryPaymentParams struct {
@@ -95,8 +95,8 @@ type InsertSalaryPaymentParams struct {
 	EntryID           uuid.UUID
 }
 
-func (q *Queries) InsertSalaryPayment(ctx context.Context, arg InsertSalaryPaymentParams) error {
-	_, err := q.db.Exec(ctx, insertSalaryPayment,
+func (q *Queries) InsertSalaryPayment(ctx context.Context, arg InsertSalaryPaymentParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertSalaryPayment,
 		arg.UserID,
 		arg.Provider,
 		arg.ProviderReference,
@@ -104,7 +104,9 @@ func (q *Queries) InsertSalaryPayment(ctx context.Context, arg InsertSalaryPayme
 		arg.PaidAt,
 		arg.EntryID,
 	)
-	return err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertVirtualAccount = `-- name: InsertVirtualAccount :exec

@@ -1,0 +1,363 @@
+// Integration tests for split rules and split execution (FR-14 to FR-20).
+package splitting_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	ledgerpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/adapters/postgres"
+	ledger "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/domain"
+	paymentsapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/database/dbtest"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/adapters/postgres"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/app"
+)
+
+type env struct {
+	svc  *app.Service
+	pool *pgxpool.Pool
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	pool := dbtest.Pool(t)
+	return &env{pool: pool, svc: app.NewService(postgres.NewStore(pool), time.Now)}
+}
+
+func (e *env) exec(t *testing.T, q string, args ...any) {
+	t.Helper()
+	if _, err := e.pool.Exec(context.Background(), q, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) count(t *testing.T, q string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := e.pool.QueryRow(context.Background(), q, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func (e *env) user(t *testing.T) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(context.Background(),
+		`INSERT INTO users (first_name, last_name, email, password_hash, email_verified_at) VALUES ('Ada','Obi',$1,'x',now()) RETURNING id`,
+		dbtest.UniqueEmail(t)).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (e *env) wallet(t *testing.T, user uuid.UUID, name string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(context.Background(), `INSERT INTO wallets (user_id, name) VALUES ($1, $2) RETURNING id`, user, name).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ledgerpg.EnsureAccount(context.Background(), e.pool, ledger.KindWallet, &id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (e *env) beneficiary(t *testing.T, user uuid.UUID) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(context.Background(),
+		`INSERT INTO beneficiaries (user_id, bank_code, bank_name, account_number, account_name) VALUES ($1,'044','Access Bank','1234567890','Ahamad Musa') RETURNING id`,
+		user).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// salary credits the customer's salary account through the ledger and
+// records a salary payment, as M3's webhook does. Returns the payment ID.
+func (e *env) salary(t *testing.T, user uuid.UUID, kobo int64) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	acct, _ := ledgerpg.EnsureAccount(ctx, e.pool, ledger.KindSalary, &user)
+	clearing, _ := ledgerpg.ProviderClearing(ctx, e.pool)
+	ref := "TEST|" + uuid.NewString()
+	entry, err := ledgerpg.Post(ctx, e.pool, ledger.Entry{Reference: "salary:test:" + ref, Kind: "salary_in",
+		Postings: []ledger.Posting{{AccountID: clearing, Amount: -kobo}, {AccountID: acct, Amount: kobo}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id uuid.UUID
+	if err := e.pool.QueryRow(ctx, `INSERT INTO salary_payments (user_id, provider, provider_reference, amount_kobo, paid_at, entry_id)
+		VALUES ($1,'test',$2,$3,now(),$4) RETURNING id`, user, ref, kobo, entry).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (e *env) balance(t *testing.T, kind string, owner uuid.UUID) int64 {
+	t.Helper()
+	acct, err := ledgerpg.FindAccount(context.Background(), e.pool, kind, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := ledgerpg.Balance(context.Background(), e.pool, acct)
+	return b
+}
+
+func (e *env) rule(t *testing.T, user uuid.UUID, in app.RuleInput, activate bool) app.RuleView {
+	t.Helper()
+	r, err := e.svc.CreateRule(context.Background(), user, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if activate {
+		if r, err = e.svc.SetStatus(context.Background(), user, r.ID, "active"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r
+}
+
+func field(err error, name string) bool {
+	var ve app.ValidationError
+	return errors.As(err, &ve) && ve.Fields[name] != ""
+}
+
+func TestCreateAndListRules(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	w := e.wallet(t, u, "Rent")
+	b := e.beneficiary(t, u)
+	ctx := context.Background()
+	e.rule(t, u, app.RuleInput{DestinationType: "beneficiary", DestinationID: b, AmountKind: "fixed", Amount: "20000", Priority: 2}, false)
+	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: w, AmountKind: "percent", Percent: "12.5", Priority: 1}, false)
+	rules, err := e.svc.ListRules(ctx, u)
+	if err != nil || len(rules) != 2 {
+		t.Fatalf("rules = %+v, %v", rules, err)
+	}
+	r := rules[0]
+	if r.DestinationLabel != "Rent" || r.Percent != "12.5" || r.PercentBps != 1250 || r.Status != "draft" || r.Priority != 1 {
+		t.Fatalf("first = %+v", r)
+	}
+	if rules[1].DestinationLabel != "Ahamad Musa · Access Bank" || rules[1].Amount != "20,000.00" {
+		t.Fatalf("second = %+v", rules[1])
+	}
+}
+
+func TestRuleValidation(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	w := e.wallet(t, u, "Rent")
+	ctx := context.Background()
+	cases := map[string]app.RuleInput{
+		"amount":          {DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "0", Priority: 1},
+		"percent":         {DestinationType: "wallet", DestinationID: w, AmountKind: "percent", Percent: "101", Priority: 1},
+		"amountKind":      {DestinationType: "wallet", DestinationID: w, AmountKind: "half", Priority: 1},
+		"priority":        {DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 0},
+		"destinationId":   {DestinationType: "wallet", DestinationID: e.wallet(t, e.user(t), "Theirs"), AmountKind: "fixed", Amount: "10", Priority: 1},
+		"destinationType": {DestinationType: "bank", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1},
+	}
+	for name, in := range cases {
+		if _, err := e.svc.CreateRule(ctx, u, in); !field(err, name) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestOneRulePerDestination(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	w := e.wallet(t, u, "Rent")
+	in := app.RuleInput{DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1}
+	first := e.rule(t, u, in, false)
+	if _, err := e.svc.CreateRule(context.Background(), u, in); !errors.Is(err, app.ErrRuleExists) {
+		t.Fatalf("second rule: %v", err)
+	}
+	if err := e.svc.DeleteRule(context.Background(), u, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.rule(t, u, in, false) // allowed again once the first is deleted
+}
+
+func TestUpdatePauseAndOwnership(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	w := e.wallet(t, u, "Rent")
+	ctx := context.Background()
+	r := e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1}, true)
+	got, err := e.svc.UpdateRule(ctx, u, r.ID, app.RuleInput{AmountKind: "percent", Percent: "50", Priority: 3})
+	if err != nil || got.PercentBps != 5000 || got.Priority != 3 || got.Status != "active" || got.DestinationLabel != "Rent" {
+		t.Fatalf("updated = %+v, %v", got, err)
+	}
+	if got, err = e.svc.SetStatus(ctx, u, r.ID, "paused"); err != nil || got.Status != "paused" {
+		t.Fatalf("paused = %+v, %v", got, err)
+	}
+	other := e.user(t)
+	if _, err := e.svc.SetStatus(ctx, other, r.ID, "active"); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("other user: %v", err)
+	}
+	if err := e.svc.DeleteRule(ctx, other, r.ID); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("other user delete: %v", err)
+	}
+}
+
+func TestActivateArchivedDestinationRefused(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	w := e.wallet(t, u, "Rent")
+	r := e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: w, AmountKind: "fixed", Amount: "10", Priority: 1}, false)
+	e.exec(t, `UPDATE wallets SET archived_at = now() WHERE id = $1`, w)
+	if _, err := e.svc.SetStatus(context.Background(), u, r.ID, "active"); !errors.Is(err, app.ErrDestinationUnavailable) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// setup: salary ₦100,000, rules: Rent wallet 30% (p1), beneficiary ₦50,000
+// (p2), Savings wallet ₦40,000 (p3, skipped: only ₦20,000 left), and a paused rule.
+func (e *env) standard(t *testing.T) (u, rent, savings, ben uuid.UUID) {
+	u = e.user(t)
+	rent, savings, ben = e.wallet(t, u, "Rent"), e.wallet(t, u, "Savings"), e.beneficiary(t, u)
+	paused := e.wallet(t, u, "Paused")
+	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: rent, AmountKind: "percent", Percent: "30", Priority: 1}, true)
+	e.rule(t, u, app.RuleInput{DestinationType: "beneficiary", DestinationID: ben, AmountKind: "fixed", Amount: "50000", Priority: 2}, true)
+	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: savings, AmountKind: "fixed", Amount: "40000", Priority: 3}, true)
+	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: paused, AmountKind: "fixed", Amount: "1", Priority: 4}, false)
+	return
+}
+
+func autoPayload(user, payment uuid.UUID, kobo int64) json.RawMessage {
+	b, _ := json.Marshal(map[string]any{"userId": user.String(), "salaryPaymentId": payment.String(), "amountKobo": kobo})
+	return b
+}
+
+func TestAutoSplit(t *testing.T) {
+	e := newEnv(t)
+	u, rent, savings, _ := e.standard(t)
+	pay := e.salary(t, u, 10000000)
+	if err := e.svc.HandleAutoSplit(context.Background(), autoPayload(u, pay, 10000000)); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.balance(t, ledger.KindWallet, rent); got != 3000000 {
+		t.Fatalf("rent = %d", got)
+	}
+	if got := e.balance(t, ledger.KindWallet, savings); got != 0 {
+		t.Fatalf("savings = %d (should be skipped)", got)
+	}
+	if got := e.balance(t, ledger.KindSalary, u); got != 2000000 {
+		t.Fatalf("salary left = %d; want ₦20,000", got)
+	}
+	if n := e.count(t, `SELECT count(*) FROM transfers WHERE user_id = $1 AND status = 'pending' AND amount_kobo = 5000000`, u); n != 1 {
+		t.Fatalf("pending transfers = %d", n)
+	}
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'payments.send_transfer' AND payload->>'transferId' IN (SELECT id::text FROM transfers WHERE user_id = $1)`, u); n != 1 {
+		t.Fatalf("send jobs = %d", n)
+	}
+	hist, err := e.svc.History(context.Background(), u)
+	if err != nil || len(hist) != 1 {
+		t.Fatalf("history = %+v, %v", hist, err)
+	}
+	h := hist[0]
+	if h.Trigger != "auto" || h.Status != "pending" || len(h.Lines) != 3 || h.Lines[2].Outcome != "skipped_insufficient_funds" ||
+		h.Lines[1].TransferStatus != "pending" || h.Allocated != "80,000.00" {
+		t.Fatalf("history = %+v", h)
+	}
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'split_summary' AND payload->>'to' = (SELECT email FROM users WHERE id = $1)`, u); n != 1 {
+		t.Fatalf("summary emails = %d", n)
+	}
+}
+
+func TestAutoSplitRunsOncePerSalary(t *testing.T) {
+	e := newEnv(t)
+	u, rent, _, _ := e.standard(t)
+	pay := e.salary(t, u, 10000000)
+	for range 2 {
+		if err := e.svc.HandleAutoSplit(context.Background(), autoPayload(u, pay, 10000000)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.balance(t, ledger.KindWallet, rent); got != 3000000 {
+		t.Fatalf("rent = %d after a repeated job", got)
+	}
+	if n := e.count(t, `SELECT count(*) FROM split_executions WHERE salary_payment_id = $1`, pay); n != 1 {
+		t.Fatalf("executions = %d", n)
+	}
+}
+
+func TestPreviewMatchesRunNow(t *testing.T) {
+	e := newEnv(t)
+	u, _, _, _ := e.standard(t)
+	e.salary(t, u, 10000000)
+	ctx := context.Background()
+	p, err := e.svc.Preview(ctx, u)
+	if err != nil || p.AvailableKobo != 10000000 || len(p.Lines) != 3 {
+		t.Fatalf("preview = %+v, %v", p, err)
+	}
+	run, err := e.svc.RunNow(ctx, u)
+	if err != nil || run.Trigger != "manual" {
+		t.Fatalf("run = %+v, %v", run, err)
+	}
+	for i := range p.Lines {
+		if p.Lines[i].Outcome != run.Lines[i].Outcome || p.Lines[i].AllocatedKobo != run.Lines[i].AllocatedKobo {
+			t.Fatalf("line %d: preview %+v, run %+v", i, p.Lines[i], run.Lines[i])
+		}
+	}
+	if _, err := e.svc.RunNow(ctx, e.user(t)); !errors.Is(err, app.ErrNothingToSplit) {
+		t.Fatalf("empty salary: %v", err)
+	}
+}
+
+// Run Now twice and the automatic split, all at once: the salary account
+// lock means the money is allocated once, never more than the balance.
+func TestConcurrentRunsNeverOverAllocate(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	rent := e.wallet(t, u, "Rent")
+	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "60000", Priority: 1}, true)
+	pay := e.salary(t, u, 10000000)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	wg.Go(func() { _, _ = e.svc.RunNow(ctx, u) })
+	wg.Go(func() { _, _ = e.svc.RunNow(ctx, u) })
+	wg.Go(func() { _ = e.svc.HandleAutoSplit(ctx, autoPayload(u, pay, 10000000)) })
+	wg.Wait()
+	if got := e.balance(t, ledger.KindWallet, rent); got != 6000000 {
+		t.Fatalf("rent = %d; want exactly one ₦60,000 allocation", got)
+	}
+	if got := e.balance(t, ledger.KindSalary, u); got != 4000000 {
+		t.Fatalf("salary = %d", got)
+	}
+}
+
+func TestArchivedDestinationSkipped(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	rent := e.wallet(t, u, "Rent")
+	e.rule(t, u, app.RuleInput{DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "100", Priority: 1}, true)
+	e.exec(t, `UPDATE wallets SET archived_at = now() WHERE id = $1`, rent)
+	e.salary(t, u, 100000)
+	run, err := e.svc.RunNow(context.Background(), u)
+	if err != nil || run.Lines[0].Outcome != "skipped_destination_unavailable" || run.Status != "failed" {
+		t.Fatalf("run = %+v, %v", run, err)
+	}
+	if got := e.balance(t, ledger.KindSalary, u); got != 100000 {
+		t.Fatalf("salary = %d", got)
+	}
+}
+
+// The kind payments enqueues must be the kind splitting handles.
+func TestAutoSplitKindMatchesPayments(t *testing.T) {
+	if app.KindAutoSplit != paymentsapp.KindAutoSplit {
+		t.Fatalf("%q != %q", app.KindAutoSplit, paymentsapp.KindAutoSplit)
+	}
+	if app.KindSendTransfer != paymentsapp.KindSendTransfer {
+		t.Fatalf("%q != %q", app.KindSendTransfer, paymentsapp.KindSendTransfer)
+	}
+}
