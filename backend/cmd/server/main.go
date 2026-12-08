@@ -13,6 +13,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/bankdir"
+	destinationshttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/http"
+	destinationspg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/postgres"
+	destinationsapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/argon2"
 	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/postgres"
@@ -117,6 +121,15 @@ func run(logger *slog.Logger) error {
 		},
 	})
 
+	// Destinations: wallets and beneficiaries. The bank list and name lookup
+	// come from the same provider as the salary accounts.
+	bankProvider := bankdir.Provider(&fakebank.Provider{})
+	if m, ok := provider.(*monnify.Client); ok {
+		bankProvider = m
+	}
+	destinationsHTTP := destinationshttp.NewHandler(
+		destinationsapp.NewService(destinationspg.NewStore(pool), bankdir.New(bankProvider), time.Now), logger)
+
 	// Email: Brevo when configured (config.Load guarantees it in production),
 	// otherwise the development log mailer.
 	var mailer notifyapp.Mailer = logmail.Mailer{Logger: logger}
@@ -149,6 +162,7 @@ func run(logger *slog.Logger) error {
 				identityHTTP.Mount(api)
 				kycHTTP.Mount(api)
 				paymentsHTTP.Mount(api)
+				destinationsHTTP.Mount(api)
 			},
 			Production: cfg.IsProduction(),
 		}),

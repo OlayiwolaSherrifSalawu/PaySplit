@@ -23,6 +23,17 @@ type AuditEvent struct {
 	CreatedAt   time.Time
 }
 
+type Beneficiary struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	BankCode      string
+	BankName      string
+	AccountNumber string
+	AccountName   string
+	ArchivedAt    *time.Time
+	CreatedAt     time.Time
+}
+
 type EmailToken struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID
@@ -154,4 +165,13 @@ type VirtualAccount struct {
 	AccountNumber    string
 	AccountName      string
 	CreatedAt        time.Time
+}
+
+type Wallet struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	Name       string
+	TargetKobo *int64
+	ArchivedAt *time.Time
+	CreatedAt  time.Time
 }
