@@ -739,3 +739,41 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - archived destination skipped;
   - preview = run;
   - validation, one rule per destination, and ownership.
+
+### Task 5: money out (payouts)
+- **Sandbox re-probe (2026-12-08):** Monnify still answers `PENDING_AUTHORIZATION`, `twoFaEnabled: true`. Every sandbox transfer waits for an OTP, so the deployed demo will use `PAYOUTS_SIMULATED` (wired in Task 7). A repeated reference returned `D05 "Supplied reference already exists!"`, as the design expects.
+- **Monnify adapter** (`monnify/payouts.go`):
+  - `Disburse` → `POST /api/v2/disbursements/single`, from our wallet (`MONNIFY_WALLET_ACCOUNT`), with the beneficiary's name and **our** reference.
+    - **D05** → read the status instead (`GET …/single/summary?reference=`).
+    - **400/422 refusal** → `PayoutRejected`: final, so no money left.
+    - **5xx or network** → `ErrProviderUnavailable`: retryable.
+  - Statuses map to ours: SUCCESS → success; FAILED/EXPIRED/CANCELLED → failed; REVERSED → reversed; anything else → pending.
+  - Webhook: `ParseTransfer` reads `SUCCESSFUL/FAILED/REVERSED_DISBURSEMENT`; `BuildTransfer` signs one for simulation.
+- **Payments** (`app/transfers.go`):
+  - `HandleSendTransfer`:
+    - already settled → done.
+    - Rejected → failed.
+    - Timeout → error, and the job queue retries. **The retry hits D05 and reads the status: one payout.**
+    - Final status → settle.
+    - Simulated → a signed webhook to ourselves through `HandleWebhook`. An amount ending in **13 kobo** simulates a failure.
+    - Otherwise → queue a status check.
+  - `HandleCheckTransfer` (reconciliation): asks the provider, settles if final, otherwise checks again 30 s later, doubling up to 1 h, for 24 h.
+  - **`settleTransfer`**: under the transfer row lock (`FOR UPDATE`), status only moves forward:
+    - pending → success: `in_flight −x, external_payouts +x`
+    - pending → failed: `in_flight −x, salary +x`, plus a "transfer didn't go through" email
+    - success → reversed: `external_payouts −x, salary +x`, plus the same email
+    - Anything else (a replay, or FAILED after SUCCESS) → `duplicate`, no entry.
+    - An amount that disagrees with ours → `amount_mismatch`: ignored and logged as an error.
+  - `HandleWebhook` tries the pay-in parse, then the disbursement parse, so both arrive on the same route.
+- **Tests:**
+  - success settles once (webhook replayed);
+  - pending → a check job is queued, then FAILED → money back and email;
+  - success → reversed;
+  - FAILED after SUCCESS ignored;
+  - amount mismatch ignored;
+  - unknown reference acknowledged;
+  - **timeout then retry → one payout**;
+  - rejected → failed;
+  - a status check settles, or reschedules with a longer wait;
+  - simulated success and failure;
+  - Monnify adapter tests against a fake server.

@@ -24,6 +24,7 @@ type fakeMonnify struct {
 	logins   atomic.Int32
 	reserved map[string]bool
 	lastBody map[string]any
+	payouts  map[string]string // our reference → status
 }
 
 func (f *fakeMonnify) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -72,13 +73,39 @@ func (f *fakeMonnify) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(400)
 		io.WriteString(w, `{"requestSuccessful":false,"responseMessage":"Invalid account details supplied","responseCode":"99"}`)
+	case r.Method == "POST" && r.URL.Path == "/api/v2/disbursements/single":
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.lastBody = body
+		ref, _ := body["reference"].(string)
+		if _, ok := f.payouts[ref]; ok {
+			w.WriteHeader(400)
+			io.WriteString(w, `{"requestSuccessful":false,"responseMessage":"Supplied reference already exists!","responseCode":"D05"}`)
+			return
+		}
+		if body["destinationAccountNumber"] == "0000000000" {
+			w.WriteHeader(400)
+			io.WriteString(w, `{"requestSuccessful":false,"responseMessage":"Invalid destination account","responseCode":"99"}`)
+			return
+		}
+		f.payouts[ref] = "PENDING_AUTHORIZATION"
+		io.WriteString(w, `{"requestSuccessful":true,"responseCode":"0","responseBody":{"amount":400.00,"reference":"`+ref+`","status":"PENDING_AUTHORIZATION","comment":"Pending OTP authorization"}}`)
+	case r.Method == "GET" && r.URL.Path == "/api/v2/disbursements/single/summary":
+		ref := r.URL.Query().Get("reference")
+		st, ok := f.payouts[ref]
+		if !ok {
+			w.WriteHeader(404)
+			io.WriteString(w, `{"requestSuccessful":false,"responseMessage":"Could not find transfer with reference","responseCode":"99"}`)
+			return
+		}
+		io.WriteString(w, `{"requestSuccessful":true,"responseCode":"0","responseBody":{"amount":400.00,"reference":"`+ref+`","status":"`+st+`","transactionReference":"MFDS-1","transactionDescription":"Approved or completed successfully"}}`)
 	default:
 		w.WriteHeader(500)
 	}
 }
 
 func newClient(t *testing.T) (*monnify.Client, *fakeMonnify) {
-	f := &fakeMonnify{reserved: map[string]bool{}}
+	f := &fakeMonnify{reserved: map[string]bool{}, payouts: map[string]string{}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	return monnify.New(srv.URL, "key", "secret", "contract"), f
@@ -230,5 +257,82 @@ func TestBuildEventRoundTrips(t *testing.T) {
 	ev, err := w.Parse(body)
 	if err != nil || ev.AmountKobo != 12345 || ev.TransactionReference != "SIM-1" || ev.AccountReference != "user-9" || !ev.PaidAt.Equal(paid) {
 		t.Fatalf("round trip = %+v, %v", ev, err)
+	}
+}
+
+func payout(ref, number string) app.Payout {
+	return app.Payout{Reference: ref, AmountKobo: 40000, BankCode: "044", AccountNumber: number, AccountName: "Ahamad Musa", Narration: "PaySplit transfer"}
+}
+
+func TestDisburse(t *testing.T) {
+	c, f := newClient(t)
+	c.WalletAccount = "8000000001"
+	res, err := c.Disburse(context.Background(), payout("PS-1", "1234567890"))
+	if err != nil || res.Status != app.PayoutPending {
+		t.Fatalf("res = %+v, %v", res, err)
+	}
+	if f.lastBody["sourceAccountNumber"] != "8000000001" || f.lastBody["destinationAccountName"] != "Ahamad Musa" ||
+		f.lastBody["amount"] != 400.0 || f.lastBody["currency"] != "NGN" {
+		t.Fatalf("body = %v", f.lastBody)
+	}
+}
+
+// A repeated reference (our retry after a timeout) reads the status
+// instead of failing or paying twice.
+func TestDisburseDuplicateReadsStatus(t *testing.T) {
+	c, f := newClient(t)
+	if _, err := c.Disburse(context.Background(), payout("PS-2", "1234567890")); err != nil {
+		t.Fatal(err)
+	}
+	f.payouts["PS-2"] = "SUCCESS"
+	res, err := c.Disburse(context.Background(), payout("PS-2", "1234567890"))
+	if err != nil || res.Status != app.PayoutSuccess || res.ProviderReference != "MFDS-1" {
+		t.Fatalf("res = %+v, %v", res, err)
+	}
+}
+
+func TestDisburseRejected(t *testing.T) {
+	c, _ := newClient(t)
+	_, err := c.Disburse(context.Background(), payout("PS-3", "0000000000"))
+	var rej app.PayoutRejected
+	if !errors.As(err, &rej) || rej.Reason != "Invalid destination account" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestPayoutStatus(t *testing.T) {
+	c, f := newClient(t)
+	if _, err := c.PayoutStatus(context.Background(), "PS-none"); !errors.Is(err, app.ErrPayoutNotFound) {
+		t.Fatalf("unknown: %v", err)
+	}
+	for monnifyStatus, want := range map[string]app.PayoutStatus{"SUCCESS": app.PayoutSuccess, "FAILED": app.PayoutFailed,
+		"REVERSED": app.PayoutReversed, "PENDING_AUTHORIZATION": app.PayoutPending, "IN_PROGRESS": app.PayoutPending} {
+		f.payouts["PS-4"] = monnifyStatus
+		if res, err := c.PayoutStatus(context.Background(), "PS-4"); err != nil || res.Status != want {
+			t.Errorf("%s: %+v, %v", monnifyStatus, res, err)
+		}
+	}
+}
+
+func TestParseTransferEvent(t *testing.T) {
+	w := monnify.Webhook{Secret: []byte("s")}
+	body := []byte(`{"eventType":"FAILED_DISBURSEMENT","eventData":{"amount":400.00,"transactionReference":"MFDS-9","fee":35,"transactionDescription":"Insufficient balance","destinationAccountNumber":"1234567890","reference":"PS-9","currency":"NGN","status":"FAILED"}}`)
+	ev, err := w.ParseTransfer(body)
+	if err != nil || ev.Reference != "PS-9" || ev.AmountKobo != 40000 || ev.Status != app.PayoutFailed ||
+		ev.ProviderReference != "MFDS-9" || ev.Reason != "Insufficient balance" {
+		t.Fatalf("ev = %+v, %v", ev, err)
+	}
+	if _, err := w.ParseTransfer([]byte(`{"eventType":"SUCCESSFUL_TRANSACTION","eventData":{}}`)); !errors.Is(err, app.ErrIgnoredEvent) {
+		t.Fatalf("pay-in event: %v", err)
+	}
+	if _, err := w.ParseTransfer([]byte(`{"eventType":"SUCCESSFUL_DISBURSEMENT","eventData":{"amount":"x","reference":"PS-9"}}`)); !errors.Is(err, app.ErrBadPayload) {
+		t.Fatalf("bad amount: %v", err)
+	}
+	built, sig, err := w.BuildTransfer(app.TransferEvent{Reference: "PS-9", ProviderReference: "SIM-1", AmountKobo: 40013, Status: app.PayoutReversed})
+	if err != nil || !w.Verify(built, sig) {
+		t.Fatalf("build: %v", err)
+	}
+	if back, err := w.ParseTransfer(built); err != nil || back.AmountKobo != 40013 || back.Status != app.PayoutReversed {
+		t.Fatalf("round trip = %+v, %v", back, err)
 	}
 }

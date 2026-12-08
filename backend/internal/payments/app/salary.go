@@ -16,6 +16,12 @@ type Service struct {
 	Codec    WebhookCodec
 	SealKey  []byte // opens the sealed BVN/NIN in provision jobs (the KYC ID key)
 	Now      func() time.Time
+
+	// Payouts sends transfers. SimulatePayouts (PAYOUTS_SIMULATED) delivers
+	// each outcome as a signed webhook to ourselves instead of waiting for
+	// the provider: the Monnify sandbox wants an OTP for every transfer.
+	Payouts         PayoutProvider
+	SimulatePayouts bool
 }
 
 func NewService(store Store, provider AccountProvider, codec WebhookCodec, sealKey []byte, now func() time.Time) *Service {

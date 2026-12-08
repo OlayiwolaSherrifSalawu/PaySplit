@@ -231,7 +231,7 @@ func TestBadSignatureRejected(t *testing.T) {
 func TestIgnoredEventAcknowledged(t *testing.T) {
 	e := newMoneyEnv(t)
 	id := e.provisioned(t)
-	body := []byte(strings.Replace(string(e.webhook(t, id, "MNFY|x", 100)), "SUCCESSFUL_TRANSACTION", "SUCCESSFUL_DISBURSEMENT", 1))
+	body := []byte(strings.Replace(string(e.webhook(t, id, "MNFY|x", 100)), "SUCCESSFUL_TRANSACTION", "SETTLEMENT_COMPLETION", 1))
 	out, err := e.deliver(t, body)
 	if err != nil || out != app.OutcomeIgnored {
 		t.Fatalf("out = %q, %v", out, err)

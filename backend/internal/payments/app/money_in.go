@@ -46,7 +46,15 @@ func (s *Service) HandleWebhook(ctx context.Context, body []byte, signature stri
 	}
 	ev, err := s.Codec.Parse(body)
 	if errors.Is(err, ErrIgnoredEvent) {
-		return OutcomeIgnored, nil
+		// Not a pay-in: maybe the outcome of one of our transfers.
+		te, err := s.Codec.ParseTransfer(body)
+		if errors.Is(err, ErrIgnoredEvent) {
+			return OutcomeIgnored, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		return s.settleTransfer(ctx, te)
 	}
 	if err != nil {
 		return "", err

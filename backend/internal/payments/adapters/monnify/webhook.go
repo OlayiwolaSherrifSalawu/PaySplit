@@ -102,3 +102,69 @@ func (w Webhook) Build(ev app.PaymentEvent) ([]byte, string, error) {
 	m.Write(body)
 	return body, hex.EncodeToString(m.Sum(nil)), nil
 }
+
+// transferEvent is Monnify's disbursement webhook.
+type transferEvent struct {
+	EventType string `json:"eventType"`
+	EventData struct {
+		Amount                 json.Number `json:"amount"`
+		Reference              string      `json:"reference"`
+		TransactionReference   string      `json:"transactionReference"`
+		TransactionDescription string      `json:"transactionDescription,omitempty"`
+		Currency               string      `json:"currency"`
+		Status                 string      `json:"status"`
+	} `json:"eventData"`
+}
+
+var transferEvents = map[string]app.PayoutStatus{
+	"SUCCESSFUL_DISBURSEMENT": app.PayoutSuccess,
+	"FAILED_DISBURSEMENT":     app.PayoutFailed,
+	"REVERSED_DISBURSEMENT":   app.PayoutReversed,
+}
+
+// ParseTransfer reads the outcome of one of our payouts. The event type
+// decides the outcome; the amount is checked against our record later.
+func (w Webhook) ParseTransfer(body []byte) (app.TransferEvent, error) {
+	var e transferEvent
+	if err := json.Unmarshal(body, &e); err != nil {
+		return app.TransferEvent{}, app.ErrBadPayload
+	}
+	status, ok := transferEvents[e.EventType]
+	if !ok {
+		return app.TransferEvent{}, app.ErrIgnoredEvent
+	}
+	d := e.EventData
+	kobo, err := money.ParseNaira(d.Amount.String())
+	if err != nil || d.Reference == "" {
+		return app.TransferEvent{}, app.ErrBadPayload
+	}
+	return app.TransferEvent{Reference: d.Reference, ProviderReference: d.TransactionReference, AmountKobo: kobo,
+		Status: status, Reason: d.TransactionDescription}, nil
+}
+
+// BuildTransfer writes and signs a disbursement event (simulated payouts).
+func (w Webhook) BuildTransfer(ev app.TransferEvent) ([]byte, string, error) {
+	var e transferEvent
+	for name, s := range transferEvents {
+		if s == ev.Status {
+			e.EventType = name
+		}
+	}
+	e.EventData.Amount = json.Number(money.KoboToDecimal(ev.AmountKobo))
+	e.EventData.Reference = ev.Reference
+	e.EventData.TransactionReference = ev.ProviderReference
+	e.EventData.TransactionDescription = ev.Reason
+	e.EventData.Currency = "NGN"
+	e.EventData.Status = map[app.PayoutStatus]string{app.PayoutSuccess: "SUCCESS", app.PayoutFailed: "FAILED", app.PayoutReversed: "REVERSED"}[ev.Status]
+	body, err := json.Marshal(e)
+	if err != nil {
+		return nil, "", err
+	}
+	return body, w.sign(body), nil
+}
+
+func (w Webhook) sign(body []byte) string {
+	m := hmac.New(sha512.New, w.Secret)
+	m.Write(body)
+	return hex.EncodeToString(m.Sum(nil))
+}

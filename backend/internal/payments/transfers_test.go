@@ -1,0 +1,266 @@
+// Integration tests for money out: sending a transfer, its outcome from a
+// webhook or a status check, and every way a late or repeated message could
+// move money twice.
+package payments_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	ledgerpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/adapters/postgres"
+	ledger "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/domain"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/fakebank"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
+)
+
+type transferEnv struct {
+	*moneyEnv
+	payouts *fakebank.Payouts
+}
+
+func newTransferEnv(t *testing.T) *transferEnv {
+	e := &transferEnv{moneyEnv: newMoneyEnv(t), payouts: &fakebank.Payouts{}}
+	e.svc.Payouts = e.payouts
+	e.svc.Now = time.Now // check jobs are compared with the database clock
+	return e
+}
+
+// transfer gives a customer ₦salary, holds kobo of it in flight and creates
+// the pending transfer, as a split does. Returns the user, transfer ID and
+// our reference.
+func (e *transferEnv) transfer(t *testing.T, salary, kobo int64) (uuid.UUID, uuid.UUID, string) {
+	t.Helper()
+	ctx := context.Background()
+	user, _ := e.customer(t)
+	acct, _ := ledgerpg.EnsureAccount(ctx, e.pool, ledger.KindSalary, &user)
+	clearing, _ := ledgerpg.ProviderClearing(ctx, e.pool)
+	inFlight, _ := ledgerpg.SystemAccount(ctx, e.pool, ledger.KindTransfersInFlight)
+	id := uuid.New()
+	ref := "PS-" + uuid.NewString()[:8]
+	if _, err := ledgerpg.Post(ctx, e.pool, ledger.Entry{Reference: "salary:test:" + ref, Kind: "salary_in",
+		Postings: []ledger.Posting{{AccountID: clearing, Amount: -salary}, {AccountID: acct, Amount: salary}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ledgerpg.Post(ctx, e.pool, ledger.Entry{Reference: "transfer-out:" + id.String(), Kind: "transfer_out",
+		Postings: []ledger.Posting{{AccountID: acct, Amount: -kobo}, {AccountID: inFlight, Amount: kobo}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO transfers (id, user_id, reference, amount_kobo, bank_code, bank_name, account_number, account_name)
+		VALUES ($1, $2, $3, $4, '044', 'Access Bank', '1234567890', 'Ahamad Musa')`, id, user, ref, kobo); err != nil {
+		t.Fatal(err)
+	}
+	return user, id, ref
+}
+
+func sendPayload(id uuid.UUID) json.RawMessage {
+	b, _ := json.Marshal(map[string]string{"transferId": id.String()})
+	return b
+}
+
+func (e *transferEnv) status(t *testing.T, id uuid.UUID) string {
+	t.Helper()
+	var s string
+	if err := e.pool.QueryRow(context.Background(), `SELECT status FROM transfers WHERE id = $1`, id).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func (e *transferEnv) salaryOf(t *testing.T, user uuid.UUID) int64 {
+	t.Helper()
+	acct, _ := ledgerpg.FindAccount(context.Background(), e.pool, ledger.KindSalary, user)
+	b, _ := ledgerpg.Balance(context.Background(), e.pool, acct)
+	return b
+}
+
+func (e *transferEnv) entries(t *testing.T, id uuid.UUID) int {
+	return e.count(t, `SELECT count(*) FROM journal_entries WHERE reference LIKE 'transfer-%' AND reference LIKE '%' || $1::text`, id)
+}
+
+// event delivers a signed disbursement webhook.
+func (e *transferEnv) event(t *testing.T, ref string, kobo int64, status app.PayoutStatus) app.Outcome {
+	t.Helper()
+	body, sig, err := e.codec.BuildTransfer(app.TransferEvent{Reference: ref, ProviderReference: "MFDS-" + ref, AmountKobo: kobo, Status: status})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := e.svc.HandleWebhook(context.Background(), body, sig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestSendTransferSuccessSettlesOnce(t *testing.T) {
+	e := newTransferEnv(t)
+	e.payouts.Outcome = app.PayoutSuccess
+	user, id, ref := e.transfer(t, 100000, 40000)
+	if err := e.svc.HandleSendTransfer(context.Background(), sendPayload(id)); err != nil {
+		t.Fatal(err)
+	}
+	if s := e.status(t, id); s != "success" {
+		t.Fatalf("status = %s", s)
+	}
+	if out := e.event(t, ref, 40000, app.PayoutSuccess); out != app.OutcomeDuplicate {
+		t.Fatalf("replayed success = %s", out)
+	}
+	if n := e.entries(t, id); n != 2 { // out + paid, nothing more
+		t.Fatalf("entries = %d", n)
+	}
+	if got := e.salaryOf(t, user); got != 60000 {
+		t.Fatalf("salary = %d", got)
+	}
+}
+
+func TestPendingTransferQueuesCheckThenFailureReturnsMoney(t *testing.T) {
+	e := newTransferEnv(t)
+	user, id, ref := e.transfer(t, 100000, 40000)
+	if err := e.svc.HandleSendTransfer(context.Background(), sendPayload(id)); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'payments.check_transfer' AND payload->>'transferId' = $1::text AND run_at > now()`, id); n != 1 {
+		t.Fatalf("check jobs = %d", n)
+	}
+	if out := e.event(t, ref, 40000, app.PayoutFailed); out != app.OutcomeTransferUpdated {
+		t.Fatalf("failed event = %s", out)
+	}
+	if s := e.status(t, id); s != "failed" {
+		t.Fatalf("status = %s", s)
+	}
+	if got := e.salaryOf(t, user); got != 100000 {
+		t.Fatalf("salary = %d; the failed transfer's money should be back", got)
+	}
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'transfer_failed'
+		AND payload->>'to' = (SELECT email FROM users WHERE id = $1)`, user); n != 1 {
+		t.Fatalf("failure emails = %d", n)
+	}
+}
+
+func TestSuccessThenReversedReturnsMoney(t *testing.T) {
+	e := newTransferEnv(t)
+	user, id, ref := e.transfer(t, 100000, 40000)
+	e.event(t, ref, 40000, app.PayoutSuccess)
+	if out := e.event(t, ref, 40000, app.PayoutReversed); out != app.OutcomeTransferUpdated {
+		t.Fatalf("reversed = %s", out)
+	}
+	if s := e.status(t, id); s != "reversed" || e.salaryOf(t, user) != 100000 {
+		t.Fatalf("status = %s, salary = %d", s, e.salaryOf(t, user))
+	}
+}
+
+func TestLateFailureAfterSuccessIgnored(t *testing.T) {
+	e := newTransferEnv(t)
+	user, id, ref := e.transfer(t, 100000, 40000)
+	e.event(t, ref, 40000, app.PayoutSuccess)
+	if out := e.event(t, ref, 40000, app.PayoutFailed); out != app.OutcomeDuplicate {
+		t.Fatalf("late failure = %s", out)
+	}
+	if s := e.status(t, id); s != "success" || e.salaryOf(t, user) != 60000 {
+		t.Fatalf("status = %s, salary = %d", s, e.salaryOf(t, user))
+	}
+}
+
+func TestTransferAmountMismatchIgnored(t *testing.T) {
+	e := newTransferEnv(t)
+	_, id, ref := e.transfer(t, 100000, 40000)
+	if out := e.event(t, ref, 40001, app.PayoutSuccess); out != app.OutcomeAmountMismatch {
+		t.Fatalf("mismatch = %s", out)
+	}
+	if s := e.status(t, id); s != "pending" {
+		t.Fatalf("status = %s", s)
+	}
+}
+
+func TestUnknownTransferAcknowledged(t *testing.T) {
+	e := newTransferEnv(t)
+	if out := e.event(t, "PS-nobody", 100, app.PayoutSuccess); out != app.OutcomeUnknownTransfer {
+		t.Fatalf("unknown = %s", out)
+	}
+}
+
+// The provider accepted the payout but our request timed out. The retry
+// sends the same reference, the provider refuses it as a duplicate, and
+// we read the status instead: one payout, never two.
+func TestSendTimeoutThenRetryPaysOnce(t *testing.T) {
+	e := newTransferEnv(t)
+	e.payouts.Outcome = app.PayoutSuccess
+	e.payouts.FailAfterAccept = 1
+	_, id, _ := e.transfer(t, 100000, 40000)
+	if err := e.svc.HandleSendTransfer(context.Background(), sendPayload(id)); !errors.Is(err, app.ErrProviderUnavailable) {
+		t.Fatalf("first send: %v", err)
+	}
+	if s := e.status(t, id); s != "pending" {
+		t.Fatalf("status after timeout = %s", s)
+	}
+	if err := e.svc.HandleSendTransfer(context.Background(), sendPayload(id)); err != nil {
+		t.Fatal(err)
+	}
+	if e.payouts.Sent() != 1 || e.status(t, id) != "success" {
+		t.Fatalf("payouts = %d, status = %s", e.payouts.Sent(), e.status(t, id))
+	}
+}
+
+func TestRejectedPayoutFailsAndReturnsMoney(t *testing.T) {
+	e := newTransferEnv(t)
+	e.payouts.Reject = "Invalid destination account"
+	user, id, _ := e.transfer(t, 100000, 40000)
+	if err := e.svc.HandleSendTransfer(context.Background(), sendPayload(id)); err != nil {
+		t.Fatal(err)
+	}
+	if s := e.status(t, id); s != "failed" || e.salaryOf(t, user) != 100000 {
+		t.Fatalf("status = %s, salary = %d", s, e.salaryOf(t, user))
+	}
+}
+
+func TestCheckTransferSettlesFromStatus(t *testing.T) {
+	e := newTransferEnv(t)
+	_, id, ref := e.transfer(t, 100000, 40000)
+	if err := e.svc.HandleSendTransfer(context.Background(), sendPayload(id)); err != nil {
+		t.Fatal(err)
+	}
+	e.payouts.SetStatus(ref, app.PayoutSuccess)
+	if err := e.svc.HandleCheckTransfer(context.Background(), sendPayload(id)); err != nil {
+		t.Fatal(err)
+	}
+	if s := e.status(t, id); s != "success" {
+		t.Fatalf("status = %s", s)
+	}
+}
+
+// PAYOUTS_SIMULATED: the outcome arrives as a signed webhook through the
+// real path. An amount ending in 13 kobo simulates a failed transfer.
+func TestSimulatedPayouts(t *testing.T) {
+	e := newTransferEnv(t)
+	e.svc.SimulatePayouts = true
+	_, ok, _ := e.transfer(t, 100000, 40000)
+	user, bad, _ := e.transfer(t, 100000, 40013)
+	for _, id := range []uuid.UUID{ok, bad} {
+		if err := e.svc.HandleSendTransfer(context.Background(), sendPayload(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e.status(t, ok) != "success" || e.status(t, bad) != "failed" || e.salaryOf(t, user) != 100000 {
+		t.Fatalf("ok = %s, bad = %s, salary = %d", e.status(t, ok), e.status(t, bad), e.salaryOf(t, user))
+	}
+}
+
+// Still pending at the provider: check again later, with a longer wait.
+func TestCheckStillPendingReschedules(t *testing.T) {
+	e := newTransferEnv(t)
+	_, id, _ := e.transfer(t, 100000, 40000)
+	if err := e.svc.HandleSendTransfer(context.Background(), sendPayload(id)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.HandleCheckTransfer(context.Background(), json.RawMessage(`{"transferId":"`+id.String()+`","attempt":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = 'payments.check_transfer' AND payload->>'transferId' = $1::text
+		AND payload->>'attempt' = '2' AND run_at > now() + interval '50 seconds'`, id); n != 1 {
+		t.Fatalf("second check jobs = %d", n)
+	}
+}
