@@ -1082,3 +1082,23 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - Go: `TestWalletActivityTotals` (₦30k + ₦10k in, ₦5k out → 4,000,000 / 500,000 kobo; another user → not found), `TestBeneficiaryActivityTotals` (pending, then sent after success), `TestGetWalletAndBeneficiary`.
   - Web: the wallet page shows totals, target progress and the linked rule; the beneficiary page offers "Create split rule"; Transactions starts filtered from the link.
   - All failed first, then passed.
+
+### M5 Task 5: split history breakdown (FR-20)
+- **Priority snapshot.** Migration `00015_split_line_priority.sql` adds `split_lines.priority`. Every new line stores the rule's priority **at the moment the split ran**.
+  - History must not change when you edit a rule later. That's the same reason we store `destination_label` on the line.
+  - Older lines have no snapshot (NULL), so `LinesOf` reads `COALESCE(l.priority, r.priority)`.
+  - `split_lines` is append-only (a trigger refuses UPDATE), so old rows can't be backfilled; reading with a fallback is the honest option.
+- **Each run's totals**, computed when read from the lines:
+  - to wallets;
+  - to beneficiaries;
+  - left in salary = available − allocated.
+  - They add up: available = to wallets + to beneficiaries + left in salary.
+- **Each line:** `#priority label · ₦requested requested → ₦moved moved · outcome`.
+  - The outcome is the skip reason (the same `Reason()` as the rule page), the transfer's progress (Sending / Sent / Failed / Reversed), or Allocated.
+  - An allocated line links to its transaction via `entry_id`, the ledger entry the transactions page shows.
+- **Label:** the first total reads "Available to split", not "Salary used", because it is the amount the run had to work with (a ledgered ruling).
+- **Tests:**
+  - Go `TestHistoryBreakdown`: rules at priorities 1, 2, 3 on ₦100k; rule 1 then moved to priority 5. History still says [1, 2, 3]. Totals: wallets 3,000,000, beneficiaries 1,000,000, left 6,000,000. The skipped line has a reason and no entry.
+  - Web: totals, requested → moved, a link only on allocated lines.
+  - The older history test now checks the new line wording.
+  - All failed first, then passed.

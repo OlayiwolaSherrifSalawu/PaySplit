@@ -119,8 +119,8 @@ func (q *Queries) InsertExecution(ctx context.Context, arg InsertExecutionParams
 }
 
 const insertLine = `-- name: InsertLine :one
-INSERT INTO split_lines (execution_id, position, rule_id, destination_kind, destination_label, requested_kobo, allocated_kobo, outcome, entry_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id
+INSERT INTO split_lines (execution_id, position, rule_id, destination_kind, destination_label, requested_kobo, allocated_kobo, outcome, entry_id, priority)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id
 `
 
 type InsertLineParams struct {
@@ -133,6 +133,7 @@ type InsertLineParams struct {
 	AllocatedKobo    int64
 	Outcome          string
 	EntryID          *uuid.UUID
+	Priority         *int32
 }
 
 func (q *Queries) InsertLine(ctx context.Context, arg InsertLineParams) (uuid.UUID, error) {
@@ -146,6 +147,7 @@ func (q *Queries) InsertLine(ctx context.Context, arg InsertLineParams) (uuid.UU
 		arg.AllocatedKobo,
 		arg.Outcome,
 		arg.EntryID,
+		arg.Priority,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -220,8 +222,10 @@ func (q *Queries) InsertTransfer(ctx context.Context, arg InsertTransferParams) 
 
 const linesOf = `-- name: LinesOf :many
 SELECT l.execution_id, l.position, l.destination_kind, l.destination_label, l.requested_kobo, l.allocated_kobo, l.outcome,
-       COALESCE(t.status, '')::text AS transfer_status
-FROM split_lines l LEFT JOIN transfers t ON t.split_line_id = l.id
+       l.entry_id, COALESCE(l.priority, r.priority)::int AS priority, COALESCE(t.status, '')::text AS transfer_status
+FROM split_lines l
+JOIN split_rules r ON r.id = l.rule_id
+LEFT JOIN transfers t ON t.split_line_id = l.id
 WHERE l.execution_id = ANY($1::uuid[])
 ORDER BY l.execution_id, l.position
 `
@@ -234,9 +238,13 @@ type LinesOfRow struct {
 	RequestedKobo    int64
 	AllocatedKobo    int64
 	Outcome          string
+	EntryID          *uuid.UUID
+	Priority         int32
 	TransferStatus   string
 }
 
+// priority is the snapshot taken when the split ran (FR-20); lines from
+// before the snapshot existed use the rule's current priority.
 func (q *Queries) LinesOf(ctx context.Context, ids []uuid.UUID) ([]LinesOfRow, error) {
 	rows, err := q.db.Query(ctx, linesOf, ids)
 	if err != nil {
@@ -254,6 +262,8 @@ func (q *Queries) LinesOf(ctx context.Context, ids []uuid.UUID) ([]LinesOfRow, e
 			&i.RequestedKobo,
 			&i.AllocatedKobo,
 			&i.Outcome,
+			&i.EntryID,
+			&i.Priority,
 			&i.TransferStatus,
 		); err != nil {
 			return nil, err

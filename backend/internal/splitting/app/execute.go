@@ -22,14 +22,17 @@ const (
 
 // LineView is one rule's result, in a preview or in history.
 type LineView struct {
-	DestinationType  string `json:"destinationType"`
-	DestinationLabel string `json:"destinationLabel"`
-	RequestedKobo    int64  `json:"requestedKobo"`
-	Requested        string `json:"requested"`
-	AllocatedKobo    int64  `json:"allocatedKobo"`
-	Allocated        string `json:"allocated"`
-	Outcome          string `json:"outcome"`
-	TransferStatus   string `json:"transferStatus,omitempty"`
+	Priority         int        `json:"priority"`
+	DestinationType  string     `json:"destinationType"`
+	DestinationLabel string     `json:"destinationLabel"`
+	RequestedKobo    int64      `json:"requestedKobo"`
+	Requested        string     `json:"requested"`
+	AllocatedKobo    int64      `json:"allocatedKobo"`
+	Allocated        string     `json:"allocated"`
+	Outcome          string     `json:"outcome"`
+	Reason           string     `json:"reason"` // why it was skipped; "" when allocated
+	TransferStatus   string     `json:"transferStatus,omitempty"`
+	EntryID          *uuid.UUID `json:"entryId"` // the ledger entry (the transaction) for an allocated line
 }
 
 // PreviewView is what Run Now would do right now.
@@ -42,16 +45,25 @@ type PreviewView struct {
 }
 
 // ExecutionView is one run, as split history shows it.
+// Remaining is what stayed in the salary account: available − allocated.
 type ExecutionView struct {
-	ID            uuid.UUID  `json:"id"`
-	Trigger       string     `json:"trigger"`
-	Status        string     `json:"status"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	BaseKobo      int64      `json:"baseKobo"`
-	AvailableKobo int64      `json:"availableKobo"`
-	AllocatedKobo int64      `json:"allocatedKobo"`
-	Allocated     string     `json:"allocated"`
-	Lines         []LineView `json:"lines"`
+	ID                uuid.UUID  `json:"id"`
+	Trigger           string     `json:"trigger"`
+	Status            string     `json:"status"`
+	CreatedAt         time.Time  `json:"createdAt"`
+	BaseKobo          int64      `json:"baseKobo"`
+	Base              string     `json:"base"`
+	AvailableKobo     int64      `json:"availableKobo"`
+	Available         string     `json:"available"`
+	AllocatedKobo     int64      `json:"allocatedKobo"`
+	Allocated         string     `json:"allocated"`
+	WalletsKobo       int64      `json:"walletsKobo"`
+	Wallets           string     `json:"wallets"`
+	BeneficiariesKobo int64      `json:"beneficiariesKobo"`
+	Beneficiaries     string     `json:"beneficiaries"`
+	RemainingKobo     int64      `json:"remainingKobo"`
+	Remaining         string     `json:"remaining"`
+	Lines             []LineView `json:"lines"`
 }
 
 // planned is a plan line with the rule it came from.
@@ -91,10 +103,10 @@ func plan(base, available int64, rules []Rule) ([]planned, int64) {
 }
 
 func lineView(l LineRecord) LineView {
-	return LineView{DestinationType: l.DestinationType, DestinationLabel: l.Label,
+	return LineView{Priority: l.Priority, DestinationType: l.DestinationType, DestinationLabel: l.Label,
 		RequestedKobo: l.Requested, Requested: money.FormatNaira(l.Requested),
 		AllocatedKobo: l.Allocated, Allocated: money.FormatNaira(l.Allocated),
-		Outcome: string(l.Outcome), TransferStatus: l.TransferStatus}
+		Outcome: string(l.Outcome), Reason: Reason(l.Outcome), TransferStatus: l.TransferStatus, EntryID: l.EntryID}
 }
 
 // Status is derived when read, so a transfer settling later changes it:
@@ -123,12 +135,21 @@ func Status(lines []LineRecord) string {
 }
 
 func executionView(e Execution) ExecutionView {
-	v := ExecutionView{ID: e.ID, Trigger: e.Trigger, Status: Status(e.Lines), CreatedAt: e.CreatedAt, BaseKobo: e.BaseKobo,
-		AvailableKobo: e.AvailableKobo, AllocatedKobo: e.Allocated, Allocated: money.FormatNaira(e.Allocated),
+	v := ExecutionView{ID: e.ID, Trigger: e.Trigger, Status: Status(e.Lines), CreatedAt: e.CreatedAt,
+		BaseKobo: e.BaseKobo, Base: money.FormatNaira(e.BaseKobo),
+		AvailableKobo: e.AvailableKobo, Available: money.FormatNaira(e.AvailableKobo),
+		AllocatedKobo: e.Allocated, Allocated: money.FormatNaira(e.Allocated),
+		RemainingKobo: e.AvailableKobo - e.Allocated, Remaining: money.FormatNaira(e.AvailableKobo - e.Allocated),
 		Lines: make([]LineView, 0, len(e.Lines))}
 	for _, l := range e.Lines {
 		v.Lines = append(v.Lines, lineView(l))
+		if l.DestinationType == DestBeneficiary {
+			v.BeneficiariesKobo += l.Allocated
+		} else {
+			v.WalletsKobo += l.Allocated
+		}
 	}
+	v.Wallets, v.Beneficiaries = money.FormatNaira(v.WalletsKobo), money.FormatNaira(v.BeneficiariesKobo)
 	return v
 }
 
@@ -182,7 +203,7 @@ func (s *Service) HandleAutoSplit(ctx context.Context, payload json.RawMessage) 
 }
 
 func record(p planned, pos int) LineRecord {
-	l := LineRecord{Position: pos, RuleID: p.rule.ID, DestinationType: p.rule.DestinationType, Label: p.rule.Label,
+	l := LineRecord{Position: pos, Priority: p.rule.Priority, RuleID: p.rule.ID, DestinationType: p.rule.DestinationType, Label: p.rule.Label,
 		Requested: p.line.Requested, Allocated: p.line.Allocated, Outcome: p.line.Outcome}
 	if p.rule.DestinationType == DestBeneficiary && p.line.Outcome == domain.Allocated {
 		l.TransferStatus = "pending"

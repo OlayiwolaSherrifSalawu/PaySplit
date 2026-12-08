@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -446,5 +447,46 @@ func TestRunNowSameRequestRunsOnce(t *testing.T) {
 	}
 	if got := e.balance(t, ledger.KindWallet, rent); got != 3000000 {
 		t.Fatalf("rent = %d; want one 30%% allocation", got)
+	}
+}
+
+// FR-20: history shows each line's priority as it was when the split ran,
+// the totals by destination kind, why a line was skipped, and the ledger
+// entry behind each allocated line.
+func TestHistoryBreakdown(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	ctx := context.Background()
+	first := e.rule(t, u, app.RuleInput{Name: "Rent", DestinationType: "wallet", DestinationID: e.wallet(t, u, "Rent"), AmountKind: "fixed", Amount: "30000", Priority: 1}, true)
+	e.rule(t, u, app.RuleInput{Name: "Mum", DestinationType: "beneficiary", DestinationID: e.beneficiary(t, u), AmountKind: "fixed", Amount: "10000", Priority: 2}, true)
+	e.rule(t, u, app.RuleInput{Name: "Car", DestinationType: "wallet", DestinationID: e.wallet(t, u, "Car"), AmountKind: "fixed", Amount: "999999", Priority: 3}, true)
+	e.salary(t, u, 10000000)
+	if _, err := e.svc.RunNow(ctx, u, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.UpdateRule(ctx, u, first.ID, app.RuleInput{Name: "Rent", AmountKind: "fixed", Amount: "30000", Priority: 5}); err != nil {
+		t.Fatal(err)
+	}
+	hist, err := e.svc.History(ctx, u)
+	if err != nil || len(hist) != 1 || len(hist[0].Lines) != 3 {
+		t.Fatalf("history = %+v, %v", hist, err)
+	}
+	h := hist[0]
+	var priorities []int
+	for _, l := range h.Lines {
+		priorities = append(priorities, l.Priority)
+	}
+	if !slices.Equal(priorities, []int{1, 2, 3}) {
+		t.Fatalf("priorities = %v; want the ones in force when it ran", priorities)
+	}
+	if h.WalletsKobo != 3000000 || h.BeneficiariesKobo != 1000000 || h.RemainingKobo != 6000000 ||
+		h.Remaining != "60,000.00" || h.Base != "100,000.00" {
+		t.Fatalf("totals = %+v", h)
+	}
+	if h.Lines[2].Reason != "Not enough left in salary" || h.Lines[2].EntryID != nil {
+		t.Fatalf("skipped line = %+v", h.Lines[2])
+	}
+	if h.Lines[0].EntryID == nil || h.Lines[0].Reason != "" {
+		t.Fatalf("allocated line = %+v", h.Lines[0])
 	}
 }

@@ -176,7 +176,44 @@ describe('Split history', () => {
     renderAt('/splits')
     const history = await screen.findByRole('region', { name: 'Split history' })
     expect(await within(history).findByText('Automatic · Pending')).toBeInTheDocument()
-    expect(within(history).getByText('₦50,000.00 sending')).toBeInTheDocument()
+    expect(within(history).getByText('₦50,000.00 requested → ₦50,000.00 moved · Sending')).toBeInTheDocument()
+  })
+})
+
+describe('Split history breakdown', () => {
+  it('history shows totals, requested vs moved, and links lines to transactions', async () => {
+    const line = { destinationType: 'wallet', destinationLabel: 'Rent', requestedKobo: 3000000, requested: '30,000.00', allocatedKobo: 3000000,
+      allocated: '30,000.00', outcome: 'allocated', reason: '', priority: 1, entryId: 'en1' }
+    mockApi({
+      ...signedIn, ...destinations,
+      'GET /api/split-rules': { status: 200, body: { rules: [] } },
+      'GET /api/splits': { status: 200, body: { executions: [{
+        id: 'e1', trigger: 'manual', status: 'partial', createdAt: '2026-12-08T10:00:00Z', baseKobo: 10000000, base: '100,000.00',
+        availableKobo: 10000000, available: '100,000.00', allocatedKobo: 4000000, allocated: '40,000.00',
+        walletsKobo: 3000000, wallets: '30,000.00', beneficiariesKobo: 1000000, beneficiaries: '10,000.00', remainingKobo: 6000000, remaining: '60,000.00',
+        lines: [
+          line,
+          { ...line, destinationType: 'beneficiary', destinationLabel: 'Mum · Access Bank', requestedKobo: 1000000, requested: '10,000.00', allocatedKobo: 1000000,
+            allocated: '10,000.00', priority: 2, entryId: 'en2', transferStatus: 'success' },
+          { ...line, destinationLabel: 'Car', requestedKobo: 99999900, requested: '999,999.00', allocatedKobo: 0, allocated: '0.00',
+            outcome: 'skipped_insufficient_funds', reason: 'Not enough left in salary', priority: 3, entryId: null },
+        ],
+      }] } },
+    })
+    renderAt('/splits')
+    const history = await screen.findByRole('region', { name: 'Split history' })
+    const totals = await within(history).findByRole('list', { name: 'Totals' })
+    expect(within(totals).getByText('Available to split').nextSibling).toHaveTextContent('₦100,000.00')
+    expect(within(totals).getByText('To wallets').nextSibling).toHaveTextContent('₦30,000.00')
+    expect(within(totals).getByText('To beneficiaries').nextSibling).toHaveTextContent('₦10,000.00')
+    expect(within(totals).getByText('Left in salary').nextSibling).toHaveTextContent('₦60,000.00')
+    const rent = within(history).getByRole('link', { name: /#1 Rent/ })
+    expect(rent).toHaveAttribute('href', '/transactions/en1')
+    expect(rent).toHaveTextContent('₦30,000.00 requested → ₦30,000.00 moved')
+    expect(within(history).getByRole('link', { name: /#2 Mum/ })).toHaveTextContent('Sent')
+    const car = within(history).getByText(/#3 Car/).closest('li')!
+    expect(car).toHaveTextContent('₦999,999.00 requested → ₦0.00 moved · Not enough left in salary')
+    expect(within(car).queryByRole('link')).toBeNull()
   })
 })
 

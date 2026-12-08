@@ -53,8 +53,8 @@ SELECT id, trigger, base_kobo, available_kobo, allocated_kobo, created_at FROM s
 WHERE user_id = $1 AND request_id = $2;
 
 -- name: InsertLine :one
-INSERT INTO split_lines (execution_id, position, rule_id, destination_kind, destination_label, requested_kobo, allocated_kobo, outcome, entry_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id;
+INSERT INTO split_lines (execution_id, position, rule_id, destination_kind, destination_label, requested_kobo, allocated_kobo, outcome, entry_id, priority)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id;
 
 -- name: InsertTransfer :exec
 INSERT INTO transfers (id, user_id, split_line_id, reference, amount_kobo, bank_code, bank_name, account_number, account_name, narration)
@@ -65,9 +65,13 @@ SELECT id, trigger, base_kobo, available_kobo, allocated_kobo, created_at FROM s
 WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT $2;
 
 -- name: LinesOf :many
+-- priority is the snapshot taken when the split ran (FR-20); lines from
+-- before the snapshot existed use the rule's current priority.
 SELECT l.execution_id, l.position, l.destination_kind, l.destination_label, l.requested_kobo, l.allocated_kobo, l.outcome,
-       COALESCE(t.status, '')::text AS transfer_status
-FROM split_lines l LEFT JOIN transfers t ON t.split_line_id = l.id
+       l.entry_id, COALESCE(l.priority, r.priority)::int AS priority, COALESCE(t.status, '')::text AS transfer_status
+FROM split_lines l
+JOIN split_rules r ON r.id = l.rule_id
+LEFT JOIN transfers t ON t.split_line_id = l.id
 WHERE l.execution_id = ANY(sqlc.arg(ids)::uuid[])
 ORDER BY l.execution_id, l.position;
 

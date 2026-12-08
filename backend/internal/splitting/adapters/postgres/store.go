@@ -155,9 +155,9 @@ func (t *tx) withLines(ctx context.Context, execs []app.Execution) error {
 	}
 	for _, l := range lines {
 		e := byID[l.ExecutionID]
-		e.Lines = append(e.Lines, app.LineRecord{Position: int(l.Position), DestinationType: l.DestinationKind,
+		e.Lines = append(e.Lines, app.LineRecord{Position: int(l.Position), Priority: int(l.Priority), DestinationType: l.DestinationKind,
 			Label: l.DestinationLabel, Requested: l.RequestedKobo, Allocated: l.AllocatedKobo,
-			Outcome: domain.Outcome(l.Outcome), TransferStatus: l.TransferStatus})
+			Outcome: domain.Outcome(l.Outcome), EntryID: l.EntryID, TransferStatus: l.TransferStatus})
 	}
 	return nil
 }
@@ -265,9 +265,10 @@ func (t *tx) HoldForTransfer(ctx context.Context, userID, transferID uuid.UUID, 
 }
 
 func (t *tx) InsertLine(ctx context.Context, execID uuid.UUID, l app.LineRecord) (uuid.UUID, error) {
+	priority := int32(l.Priority)
 	return t.q.InsertLine(ctx, splittingdb.InsertLineParams{ExecutionID: execID, Position: int32(l.Position), RuleID: l.RuleID,
 		DestinationKind: l.DestinationType, DestinationLabel: l.Label, RequestedKobo: l.Requested,
-		AllocatedKobo: l.Allocated, Outcome: string(l.Outcome), EntryID: l.EntryID})
+		AllocatedKobo: l.Allocated, Outcome: string(l.Outcome), EntryID: l.EntryID, Priority: &priority})
 }
 
 func (t *tx) InsertTransfer(ctx context.Context, tr app.Transfer) error {

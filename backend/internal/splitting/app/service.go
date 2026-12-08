@@ -94,6 +94,7 @@ type Execution struct {
 // LineRecord is one rule's result inside an execution.
 type LineRecord struct {
 	Position        int
+	Priority        int // the rule's priority when the split ran
 	RuleID          uuid.UUID
 	DestinationType string
 	Label           string

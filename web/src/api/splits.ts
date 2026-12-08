@@ -33,6 +33,7 @@ export type RuleInput = {
 
 // Mirrors splittingapp.LineView.
 export type Line = {
+  priority: number // the rule's priority when the split ran
   destinationType: 'wallet' | 'beneficiary'
   destinationLabel: string
   requestedKobo: number
@@ -40,7 +41,9 @@ export type Line = {
   allocatedKobo: number
   allocated: string
   outcome: 'allocated' | 'skipped_insufficient_funds' | 'skipped_nothing_to_allocate' | 'skipped_destination_unavailable'
+  reason: string // why it was skipped; '' when allocated
   transferStatus?: 'pending' | 'success' | 'failed' | 'reversed'
+  entryId: string | null // the transaction behind an allocated line
 }
 
 export type Preview = { availableKobo: number; available: string; allocatedKobo: number; allocated: string; lines: Line[] }
@@ -51,9 +54,18 @@ export type Execution = {
   trigger: 'auto' | 'manual'
   status: 'successful' | 'partial' | 'pending' | 'failed'
   createdAt: string
+  baseKobo: number
+  base: string
   availableKobo: number
+  available: string
   allocatedKobo: number
   allocated: string
+  walletsKobo: number
+  wallets: string
+  beneficiariesKobo: number
+  beneficiaries: string
+  remainingKobo: number // available − allocated: what stayed in salary
+  remaining: string
   lines: Line[]
 }
 
@@ -130,6 +142,23 @@ export function lineText(l: Line): string {
       return `₦${l.allocated} reversed, returned to salary`
   }
   return `₦${l.allocated}`
+}
+
+// lineOutcome is a history line's result in a word or two: the skip
+// reason, the transfer's progress, or Allocated for a wallet.
+export function lineOutcome(l: Line): string {
+  if (l.outcome !== 'allocated') return l.reason
+  switch (l.transferStatus) {
+    case 'pending':
+      return 'Sending'
+    case 'success':
+      return 'Sent'
+    case 'failed':
+      return 'Failed, returned to salary'
+    case 'reversed':
+      return 'Reversed, returned to salary'
+  }
+  return 'Allocated'
 }
 
 // categoryLabel and amountText describe a rule in the customer's words.
