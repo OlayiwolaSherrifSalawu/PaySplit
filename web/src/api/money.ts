@@ -1,0 +1,27 @@
+import { useQuery } from '@tanstack/react-query'
+import { api } from './client'
+
+// Money arrives from the server as integer kobo (for logic) plus a
+// formatted naira string (for display). The browser never does money
+// arithmetic with floats; it only shows the server's strings.
+
+// Mirrors paymentsapp.AccountView.
+export type SalaryAccount = {
+  status: 'pending' | 'ready'
+  bankName: string
+  accountNumber: string
+  accountName: string
+  balanceKobo: number
+  balance: string
+  recentPayments: { reference: string; amountKobo: number; amount: string; paidAt: string }[]
+}
+
+export const useSalaryAccount = (enabled = true) =>
+  useQuery({ queryKey: ['salary-account'], queryFn: () => api<SalaryAccount>('GET', '/salary-account'), enabled })
+
+// Same rule as the server's money.ParseNaira: digits, at most 2 decimals.
+// Only used to catch typos early; the server re-checks.
+export const nairaPattern = /^[0-9]{1,13}(\.[0-9]{1,2})?$/
+
+const dateFmt = new Intl.DateTimeFormat('en-NG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' })
+export const formatPaidAt = (iso: string) => dateFmt.format(new Date(iso))
