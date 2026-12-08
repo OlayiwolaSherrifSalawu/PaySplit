@@ -45,6 +45,14 @@ type Job struct {
 	CreatedAt   time.Time
 }
 
+type JournalEntry struct {
+	ID        uuid.UUID
+	Reference string
+	Kind      string
+	Memo      string
+	CreatedAt time.Time
+}
+
 type KycCase struct {
 	UserID           uuid.UUID
 	Country          *string
@@ -71,6 +79,21 @@ type KycCheck struct {
 	Outcome   string
 	Reason    string
 	Scores    []byte
+	CreatedAt time.Time
+}
+
+type LedgerAccount struct {
+	ID        uuid.UUID
+	Kind      string
+	OwnerID   *uuid.UUID
+	CreatedAt time.Time
+}
+
+type Posting struct {
+	ID        int64
+	EntryID   uuid.UUID
+	AccountID uuid.UUID
+	Amount    int64
 	CreatedAt time.Time
 }
 
