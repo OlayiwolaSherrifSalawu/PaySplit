@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
+import type { InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes } from 'react'
 import { Link } from 'react-router'
 
 export function AuthLayout({ title, children }: { title: string; children: ReactNode }) {
@@ -93,4 +93,44 @@ export function TextLink({ to, children }: { to: string; children: ReactNode }) 
       {children}
     </Link>
   )
+}
+
+type SelectFieldProps = SelectHTMLAttributes<HTMLSelectElement> & {
+  label: string
+  name: string
+  error?: string
+  children: ReactNode
+  ref?: Ref<HTMLSelectElement>
+}
+
+// SelectField is Field for a <select>: same label, error and ARIA wiring.
+export function SelectField({ label, name, error, children, ref, ...select }: SelectFieldProps) {
+  const errorId = `${name}-error`
+  return (
+    <div className="mb-4">
+      <label htmlFor={name} className="mb-1 block text-sm font-medium text-slate-800">
+        {label}
+      </label>
+      <select
+        id={name}
+        name={name}
+        ref={ref}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 aria-invalid:border-red-600"
+        {...select}
+      >
+        {children}
+      </select>
+      {error && (
+        <p id={errorId} className="mt-1 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function StepLabel({ step, of }: { step: number; of: number }) {
+  return <p className="mb-4 text-sm font-medium text-slate-500">Step {step} of {of}</p>
 }

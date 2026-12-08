@@ -531,6 +531,19 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 - **Config:** `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`, `DOJAH_BASE_URL` (default sandbox). Production refuses to start without the keys, so it can never quietly use the fake provider. Development without keys logs `kyc provider dojah=false` and uses the fake.
 - **Checked by hand** on a local server with the fake provider: wrong step 409, wrong DOB (2 attempts left), right DOB, selfie, approved. The DB showed the checks, the audit events and one pending `payments.provision_account` job.
 
+### M2 Task 9: web onboarding, camera selfie, dashboard cards
+- **`/onboarding`** (customer only) shows whichever step the **server** says is next (`nextStep`), so closing the tab and coming back resumes in the right place. `done` goes to the dashboard; `support` shows "We couldn't verify you".
+- **One cache, `['kyc']`:** every KYC call returns the new status, and we put it straight into the cache instead of refetching. A `wrong_step`/`kyc_closed` (409) means the page is stale (e.g. another tab), so we refetch.
+- **Steps:**
+  - Profile: country (Nigeria; Ghana, Kenya and the UK shown as "coming soon" but disabled) and phone.
+  - Identity: NIN or BVN, number, date of birth. A failure shows the reason and attempts left, e.g. "Your name doesn't match the record for this ID. 2 attempts left."
+  - Selfie: **camera only, no file upload.** The camera turns on only after a click, so the permission prompt isn't a surprise. The photo is 640 px wide, JPEG quality 0.85 (~50 KB), sent as base64. The camera light goes off on capture or when leaving the page.
+- **The full ID number is never sent back by the server** (only the last 4), so the selfie step reuses what was typed. After a reload it asks again.
+- **Camera errors are explained:** blocked → how to allow it; no camera → use a phone; camera busy → close the other app.
+- **Dashboard:** a KYC card (status badge, masked ID, "Continue verification" link; after approval "Salary account: being set up") and a salary-day card ("Next expected salary: Thu 31 Dec 2026 (estimate)"). Salary day is configuration, so it works before verification.
+- **Dates:** "2026-12-31" is formatted as a calendar date in UTC, so a viewer's time zone can't shift it to the 30th.
+- **CSP stays strict:** no `style={...}` anywhere (inline style attributes would be blocked by `style-src 'self'`). The built `index.html` has one external script and no inline script or style.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
