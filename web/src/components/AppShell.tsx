@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { SignOutButton } from '../pages/SignOutButton'
+import { NotificationBell } from './NotificationBell'
 
 const links = [
   { to: '/dashboard', label: 'Dashboard' },
@@ -11,7 +12,8 @@ const links = [
   { to: '/settings', label: 'Settings' },
 ]
 
-// AppShell is the signed-in customer layout: brand, navigation, sign out.
+// AppShell is the signed-in customer layout: brand, navigation, the
+// notification bell, sign out.
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <main className="min-h-screen bg-slate-50">
@@ -27,7 +29,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               </NavLink>
             ))}
           </nav>
-          <SignOutButton to="/login" />
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            <SignOutButton to="/login" />
+          </div>
         </div>
       </header>
       <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-8">{children}</div>

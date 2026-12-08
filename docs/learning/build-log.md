@@ -1255,3 +1255,13 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Optimistic toggle:** the box changes at once by writing the new value into the TanStack Query cache. The PUT's answer then replaces the cache; if the PUT fails, the saved "before" copy goes back and the error shows.
 - **Accessible names:** each checkbox is labelled "{notice} by {channel}", e.g. "Salary received by email". The row header is a `<th scope="row">`.
 - **Tests:** `toggles salary received email off with a PUT`, `failed transfers row is locked on`, `a failed toggle puts the old value back`. All failed first.
+
+### M5 Task 12: in-app notification centre (FR-24)
+- **Backend:** `GET /api/notifications` returns `{unread, items}`, the newest 30 notices plus the count of **all** unread ones (a separate count query, so it stays right past 30). `POST /api/notifications/read` marks every unread notice read; the notices stay in the list. Both are scoped to the signed-in customer.
+- **The bell** (in the customer header, next to Sign out):
+  - a button whose accessible name carries the count ("Notifications, 2 unread"), with a red badge (9+ past nine) that is hidden from screen readers because the name already says it;
+  - it polls every 60 s (TanStack Query `refetchInterval`), so a salary that lands shows without a reload;
+  - clicking toggles a panel (`aria-expanded`, `aria-controls`) listing title, body and date. Opening it marks all read, then refetches the count;
+  - **Escape** closes the panel and puts focus back on the bell, so keyboard users aren't stranded;
+  - an empty inbox says what will appear there.
+- **Tests:** `TestInboxAndMarkRead` (2 unread → 0 after reading, items kept, another customer sees nothing), the routes inside `TestPreferenceRoutes`, and web `bell shows unread count and marks read when opened` (count, panel, read call, count drops, Escape returns focus). All failed first.

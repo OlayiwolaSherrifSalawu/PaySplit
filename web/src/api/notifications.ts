@@ -19,3 +19,13 @@ export const useNotificationPrefs = () =>
 
 export const setPreference = (event: string, channel: string, enabled: boolean) =>
   api<Preferences>('PUT', '/notification-preferences', { event, channel, enabled })
+
+// Mirrors notificationsapp.InboxView: the newest 30 notices.
+export type Notice = { id: string; event: string; title: string; body: string; readAt: string | null; createdAt: string }
+export type Inbox = { unread: number; items: Notice[] }
+
+// The bell polls once a minute, so a salary that lands shows without a reload.
+export const useInbox = () =>
+  useQuery({ queryKey: ['notifications'], queryFn: () => api<Inbox>('GET', '/notifications'), refetchInterval: 60_000 })
+
+export const markAllRead = () => api<void>('POST', '/notifications/read')

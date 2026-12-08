@@ -84,3 +84,23 @@ func EnsureMonthlyJob(ctx context.Context, db jobs.DBTX, now time.Time) error {
 		app.KindMonthlySummaries, app.NextMonthlyRun(now), now)
 	return err
 }
+
+func (s *Store) Inbox(ctx context.Context, userID uuid.UUID) ([]app.NotificationView, int, error) {
+	rows, err := s.q.Inbox(ctx, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	unread, err := s.q.UnreadCount(ctx, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]app.NotificationView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, app.NotificationView{ID: r.ID, Event: r.Event, Title: r.Title, Body: r.Body, ReadAt: r.ReadAt, CreatedAt: r.CreatedAt})
+	}
+	return out, int(unread), nil
+}
+
+func (s *Store) MarkAllRead(ctx context.Context, userID uuid.UUID, at time.Time) error {
+	return s.q.MarkAllRead(ctx, notificationsdb.MarkAllReadParams{UserID: userID, ReadAt: &at})
+}

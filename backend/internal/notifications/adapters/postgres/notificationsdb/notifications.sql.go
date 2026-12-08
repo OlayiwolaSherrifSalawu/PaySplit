@@ -12,6 +12,50 @@ import (
 	"github.com/google/uuid"
 )
 
+const inbox = `-- name: Inbox :many
+SELECT id, event, title, body, read_at, created_at FROM notifications
+WHERE user_id = $1
+ORDER BY created_at DESC, id
+LIMIT 30
+`
+
+type InboxRow struct {
+	ID        uuid.UUID
+	Event     string
+	Title     string
+	Body      string
+	ReadAt    *time.Time
+	CreatedAt time.Time
+}
+
+// The newest 30 in-app notices.
+func (q *Queries) Inbox(ctx context.Context, userID uuid.UUID) ([]InboxRow, error) {
+	rows, err := q.db.Query(ctx, inbox, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InboxRow
+	for rows.Next() {
+		var i InboxRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Event,
+			&i.Title,
+			&i.Body,
+			&i.ReadAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertNotification = `-- name: InsertNotification :one
 INSERT INTO notifications (user_id, event, key, title, body, created_at)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -41,6 +85,20 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const markAllRead = `-- name: MarkAllRead :exec
+UPDATE notifications SET read_at = $2 WHERE user_id = $1 AND read_at IS NULL
+`
+
+type MarkAllReadParams struct {
+	UserID uuid.UUID
+	ReadAt *time.Time
+}
+
+func (q *Queries) MarkAllRead(ctx context.Context, arg MarkAllReadParams) error {
+	_, err := q.db.Exec(ctx, markAllRead, arg.UserID, arg.ReadAt)
+	return err
 }
 
 const preferences = `-- name: Preferences :many
@@ -96,4 +154,15 @@ func (q *Queries) SetPreference(ctx context.Context, arg SetPreferenceParams) er
 		arg.UpdatedAt,
 	)
 	return err
+}
+
+const unreadCount = `-- name: UnreadCount :one
+SELECT count(*)::int FROM notifications WHERE user_id = $1 AND read_at IS NULL
+`
+
+func (q *Queries) UnreadCount(ctx context.Context, userID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, unreadCount, userID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }

@@ -75,6 +75,9 @@ type Store interface {
 	// EnsureMonthlyJob books the monthly summaries run for NextMonthlyRun(now)
 	// unless one is already booked for later.
 	EnsureMonthlyJob(ctx context.Context, now time.Time) error
+	// Inbox is the newest 30 notices and the unread count.
+	Inbox(ctx context.Context, userID uuid.UUID) ([]NotificationView, int, error)
+	MarkAllRead(ctx context.Context, userID uuid.UUID, at time.Time) error
 }
 
 type Tx interface {

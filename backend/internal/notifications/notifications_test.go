@@ -266,6 +266,12 @@ func TestPreferenceRoutes(t *testing.T) {
 	if rec.Code != 409 || !bytes.Contains(rec.Body.Bytes(), []byte(`"required"`)) {
 		t.Fatalf("required = %d %s", rec.Code, rec.Body)
 	}
+	if rec := do("GET", "/api/notifications", nil, c); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"unread":0`)) {
+		t.Fatalf("inbox = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/api/notifications/read", nil, c); rec.Code != 204 {
+		t.Fatalf("read = %d %s", rec.Code, rec.Body)
+	}
 }
 
 // The kind payments and splitting queue must be the kind we handle.
@@ -352,5 +358,33 @@ func TestEnsureMonthlyJobIdempotent(t *testing.T) {
 	}
 	if queued != 1 || !next.Equal(time.Date(2027, 1, 1, 8, 0, 0, 0, lagos)) {
 		t.Fatalf("queued %d, next %v", queued, next.In(lagos))
+	}
+}
+
+// The in-app notification centre: newest first, unread count, mark read.
+func TestInboxAndMarkRead(t *testing.T) {
+	e := newEnv(t, app.Channels{})
+	ctx := context.Background()
+	user, email := e.user(t)
+	other, _ := e.user(t)
+	for _, ev := range []string{app.EventSalaryReceived, app.EventSplitSummary} {
+		if err := e.svc.HandleNotify(ctx, job(user, email, ev)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inbox, err := e.svc.Inbox(ctx, user)
+	if err != nil || inbox.Unread != 2 || len(inbox.Items) != 2 || inbox.Items[0].Event != app.EventSplitSummary || inbox.Items[0].ReadAt != nil {
+		t.Fatalf("inbox = %+v, %v", inbox, err)
+	}
+	if err := e.svc.MarkAllRead(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	inbox, err = e.svc.Inbox(ctx, user)
+	if err != nil || inbox.Unread != 0 || len(inbox.Items) != 2 || inbox.Items[0].ReadAt == nil {
+		t.Fatalf("after read = %+v, %v", inbox, err)
+	}
+	theirs, err := e.svc.Inbox(ctx, other)
+	if err != nil || theirs.Unread != 0 || len(theirs.Items) != 0 {
+		t.Fatalf("another customer sees %+v, %v", theirs, err)
 	}
 }
