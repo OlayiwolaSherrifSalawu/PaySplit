@@ -873,3 +873,20 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - PDFs are generated in Go with `go-pdf/fpdf` from the same rows and totals as the CSV.
   - Notifications go through one `notify` job queued in the event's own transaction, with a unique key per event, so they're never duplicated.
 - Design: `docs/superpowers/specs/2026-12-08-m5-visibility-admin-design.md`.
+
+### Plan (2026-12-08)
+- `docs/superpowers/plans/2026-12-08-m5-visibility-admin.md` has 15 tasks:
+  - **Tier 1 (Tasks 1–8):**
+    1. Transaction read model.
+    2. Statements and receipts.
+    3. Reporting HTTP and dashboard figures.
+    4. Web transactions and dashboard.
+    5. Split history detail.
+    6. Admin read side.
+    7. Admin pay-in runs.
+    8. Admin web.
+  - **Tier 2 (Tasks 9–11):** profile and password, the notify job and preferences, the preferences UI.
+  - **Tier 3 (Tasks 12–15):** the in-app bell, web push, SMS logged only, and the notes and smoke test.
+- **New read-only context `internal/reporting`:** it may read any table and never writes. That's how the transaction list, statements and admin views come from the ledger with no second copy.
+- **Tests share one Postgres and packages run in parallel,** so admin stats are tested with relative checks (deltas and invariants), not exact counts.
+- **Statement test:** the period is cut by an instant taken between operations, so no append-only row is edited.
