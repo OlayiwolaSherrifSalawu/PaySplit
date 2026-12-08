@@ -464,6 +464,16 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 - **Query design:** a single `UpsertCase` writes the whole case, because the domain object owns the state and the store just persists it. `GetCaseForUpdate` locks the row, so two simultaneous submissions take turns.
 - **Tests:** status CHECK, append-only, salary-day range, FK to users.
 
+### M2 Task 2: KYC domain rules
+- **`Case` state machine** with the events SaveProfile, IdentityPassed/Failed and SelfiePassed/Failed:
+  - Out-of-order events return `ErrWrongStep`; events on an approved or rejected case return `ErrCaseClosed`.
+  - 3 failures in a step means `rejected`. A selfie pass **approves**, because it's the last mandatory check.
+- **`NextStep()`** is derived from which steps have passed, not stored, so a returning user never repeats a step.
+- **`NamesMatch`:** ignores case and spaces, compares first and last only (not middle), and accepts a first/last swap.
+- **`NormalizePhone`:** Nigerian mobiles `[789][01]` + 8 digits, stored as E.164 `+234…`; spaces and dashes are ignored.
+- **Masking:** `*******6789` and `+234******4567`.
+- **Tests:** pure unit tests, including every step-order and closed-case rule.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
