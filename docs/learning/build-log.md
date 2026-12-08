@@ -655,6 +655,34 @@ A standards audit (OWASP ASVS L2, API Top 10, NIST 800-63B, NDPA) found the M1 l
   - **User:** add these three in Render before deploying M3.
 - **Known effect:** the John Musa account approved during the M2 demo has a provision job without a sealed ID. It will go dead, so demo M3 with a newly registered customer.
 
+### Task 6: wallets and beneficiaries (`internal/destinations`, migration 00008)
+- **Wallets:**
+  - Name 1–40 characters, unique per customer ignoring case. Optional naira target. At most 10.
+  - Each wallet gets a ledger account in the same transaction. The balance is derived.
+  - **Archived, not deleted**, and only when empty (409 `wallet_not_empty`, with the row locked during the check).
+- **Beneficiaries:**
+  - 10-digit NUBAN plus a bank from the provider list. "Check account" resolves the holder's name.
+  - **Save re-resolves on the server.** A client-sent `accountName` gets 400 (unknown JSON field).
+  - At most 20, unique per customer. Archived on delete.
+- A per-customer advisory lock makes count-then-insert safe under concurrency.
+- `bankdir` adapts the payments provider (Monnify or fake) to the destinations port, so `destinations/app` never imports payments.
+
+### Task 7: web
+- **Shared layout:** `AppShell` with nav (Dashboard, Wallets, Beneficiaries).
+- **Dashboard** has a **salary account card**: "being set up" until ready, then the balance, bank, account number, name and the last 5 salary payments.
+- **Wallets page:** create with a target, a native `<progress>` bar (the CSP forbids inline styles), and archive with the server's 409 message.
+- **Beneficiaries page:** pick a bank, enter the number, Check account, see the name, Save. The save request carries no name.
+- **Admin dashboard:** "Simulate a salary payment" (email plus amount). Shows the reference, or the server's reason (`kyc_required` and so on).
+- **Tests:** 9 new web tests (37 in total).
+
+### Task 8: notes and a real-sandbox check
+- `docs/learning/M3-notes.md`: what was built, why, interview questions, known limits.
+- **Opt-in contract test** `payments/adapters/monnify/sandbox_test.go` (build tag `sandbox`) **passed against the real Monnify sandbox**: 374 banks, name lookup, unknown-account error, reserve, and reserve again → same account (the 422 → GET path).
+
+### Before deploying M3 (user)
+- Add `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY` and `MONNIFY_CONTRACT_CODE` (sandbox) in Render. **Production refuses to start without them.**
+- Demo: register a **new** customer → verify → selfie → the salary account appears (a few seconds) → admin pays in → balance, payment list and email.
+
 ### Next
-- M3 tasks 6–8: wallets and beneficiaries, web screens, notes.
+- M4: split rules, the split engine, payouts.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
