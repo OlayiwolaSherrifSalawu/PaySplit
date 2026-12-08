@@ -95,6 +95,7 @@ type Store interface {
 	// customer's accounts in [from, to), oldest first.
 	StatementData(ctx context.Context, userID uuid.UUID, from, to time.Time) (opening int64, lines []StatementLine, err error)
 	CustomerName(ctx context.Context, userID uuid.UUID) (string, error) // ErrNotFound
+	Dashboard(ctx context.Context, userID uuid.UUID, monthStart, monthEnd time.Time) (Figures, error)
 }
 
 type Service struct {

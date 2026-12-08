@@ -39,6 +39,9 @@ import (
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/httpserver"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/jobs"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/webui"
+	reportinghttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/reporting/adapters/http"
+	reportingpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/reporting/adapters/postgres"
+	reportingapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/reporting/app"
 	splittinghttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/adapters/http"
 	splittingpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/adapters/postgres"
 	splittingapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/app"
@@ -145,6 +148,8 @@ func run(logger *slog.Logger) error {
 		kycHTTP.RequireEligible(kycapp.ActionWalletToSalary))
 
 	// Splitting: rules, Run Now and the automatic split on salary arrival.
+	// Reporting only reads: history, receipts, statements, the dashboard.
+	reportingHTTP := reportinghttp.NewHandler(reportingapp.NewService(reportingpg.NewStore(pool), time.Now), logger)
 	splitting := splittingapp.NewService(splittingpg.NewStore(pool), time.Now)
 	splittingHTTP := splittinghttp.NewHandler(splitting, logger, splittinghttp.Guards{
 		Activate: kycHTTP.RequireEligible(kycapp.ActionActivateRule),
@@ -189,6 +194,7 @@ func run(logger *slog.Logger) error {
 				paymentsHTTP.Mount(api)
 				destinationsHTTP.Mount(api)
 				splittingHTTP.Mount(api)
+				reportingHTTP.Mount(api)
 			},
 			Production: cfg.IsProduction(),
 		}),

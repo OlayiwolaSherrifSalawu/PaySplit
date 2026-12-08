@@ -543,3 +543,33 @@ func TestReceiptOnlyWhenSuccessful(t *testing.T) {
 		t.Fatalf("receipt pdf: %v", err)
 	}
 }
+
+// FR-21: the dashboard's month figures. A withdrawal isn't salary, and a
+// transfer counts as allocated only once the bank has paid it.
+func TestDashboardFigures(t *testing.T) {
+	e := newEnv(t)
+	s := e.scenario(t)
+	ctx := context.Background()
+	if _, err := e.dest.Withdraw(ctx, s.user, s.rent, uuid.New(), "5000"); err != nil {
+		t.Fatal(err)
+	}
+	d, err := e.svc.Dashboard(ctx, s.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.SalaryReceivedKobo != 10000000 || d.AllocatedKobo != 3000000 || d.WalletTotalKobo != 2500000 ||
+		d.UnallocatedKobo != 6500000 || d.ActiveRules != 2 || !d.CanRunSplit || d.Allocated != "30,000.00" {
+		t.Fatalf("dashboard = %+v", d)
+	}
+	if want := time.Now().In(app.Lagos).Format("January 2006"); d.Month != want {
+		t.Fatalf("month = %q; want %q", d.Month, want)
+	}
+	e.event(t, s, payapp.PayoutSuccess)
+	if d, _ = e.svc.Dashboard(ctx, s.user); d.AllocatedKobo != 4000000 {
+		t.Fatalf("after the transfer is paid: allocated = %d", d.AllocatedKobo)
+	}
+	empty, err := e.svc.Dashboard(ctx, e.user(t))
+	if err != nil || empty.CanRunSplit || empty.UnallocatedKobo != 0 {
+		t.Fatalf("new customer = %+v, %v", empty, err)
+	}
+}

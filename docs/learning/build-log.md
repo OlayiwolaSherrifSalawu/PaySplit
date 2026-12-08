@@ -985,3 +985,23 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - It's an A4 table with a header row repeated on each new page, and "page X of Y".
 - **Receipts only for successful transactions:** a receipt for a pending transfer would promise something that might still fail (`ErrReceiptUnavailable`).
 - **Tests:** `TestStatementReconciles`, `TestStatementCSVEscapesFormulas`, `TestStatementValidation`, `TestReceiptOnlyWhenSuccessful`, and in the pdf package, `TestStatementPDF` and `TestReceiptPDF`, which turn compression off through an unexported var to read the text. All failed first, then passed. I also rendered samples and looked at them.
+
+### M5 Task 3: reporting over HTTP and the dashboard figures (FR-21 to FR-23)
+- **Routes (customer only):**
+  - `GET /api/transactions` (filters: type, status, walletId, beneficiaryId, from/to as Lagos dates, q, cursor, limit);
+  - `GET /api/transactions/{id}`;
+  - `GET /api/transactions/{id}/receipt.pdf`;
+  - `GET /api/statements?from&to&format=csv|pdf` (defaults to this Lagos month, CSV);
+  - `GET /api/dashboard`.
+- **Downloads** carry `Content-Disposition: attachment` with a safe file name (only `A-Z a-z 0-9 . _ -`, because a reference like `salary:monnify:MNFY|…` has characters a file name shouldn't), and `Cache-Control: no-store`, because a statement is private and no shared cache should keep it.
+- **404 for someone else's transaction, and for a bad UUID**, not 403: a 403 would confirm the ID exists.
+- **Dashboard figures, all from the ledger:**
+  - salary received this month = `salary_in` postings (a withdrawal back to salary isn't salary);
+  - allocated = wallet lines + transfers **the bank has paid** (pending doesn't count; reversed doesn't count);
+  - wallet total and unallocated = live balances;
+  - `canRunSplit` = money left and at least one active rule.
+  - "This month" is the Lagos month (`MonthOf`).
+- **Tests:**
+  - `TestDashboardFigures`: a pending transfer isn't allocated, and becomes allocated after the SUCCESS webhook.
+  - HTTP: another customer's entry, receipt and a bad UUID → 404; statement headers; bad filters → 400 on the right field.
+- **Checked live:** ran the server locally, registered a throwaway user (verified in the dev DB), and curled `/api/dashboard`, `/api/transactions`, `/api/statements` and a bad filter. All answered as expected.

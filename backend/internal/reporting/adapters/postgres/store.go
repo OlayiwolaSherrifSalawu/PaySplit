@@ -102,3 +102,9 @@ func (s *Store) CustomerName(ctx context.Context, userID uuid.UUID) (string, err
 	}
 	return name, err
 }
+
+func (s *Store) Dashboard(ctx context.Context, userID uuid.UUID, start, end time.Time) (app.Figures, error) {
+	r, err := s.q.DashboardFigures(ctx, reportingdb.DashboardFiguresParams{UserID: userID, MonthStart: start, MonthEnd: end})
+	return app.Figures{SalaryReceived: r.SalaryReceived, Allocated: r.Allocated, WalletTotal: r.WalletTotal,
+		Unallocated: r.Unallocated, ActiveRules: int(r.ActiveRules)}, err
+}
