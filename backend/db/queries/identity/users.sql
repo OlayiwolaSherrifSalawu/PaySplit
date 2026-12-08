@@ -33,3 +33,7 @@ SET first_name = sqlc.arg(first_name), last_name = sqlc.arg(last_name),
     updated_at = sqlc.arg(at)
 WHERE id = sqlc.arg(id)
 RETURNING *;
+
+-- name: CloseUser :exec
+UPDATE users SET closed_at = sqlc.arg(at), updated_at = sqlc.arg(at)
+WHERE id = sqlc.arg(id) AND closed_at IS NULL;

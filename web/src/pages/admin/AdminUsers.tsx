@@ -41,6 +41,7 @@ export default function AdminUsers() {
               </div>
               <div className="text-right text-sm">
                 <Badge tone={kycTone(u.kycStatus)}>{kycLabel[u.kycStatus] ?? u.kycStatus}</Badge>
+                {u.closed && <> <Badge tone="red">Closed</Badge></>}
                 <p className={`mt-1 ${u.eligible ? 'text-emerald-800' : 'text-slate-600'}`}>
                   {u.eligible ? 'Eligible for pay-in' : `Not eligible: ${u.ineligibleReason}`}
                 </p>

@@ -18,7 +18,7 @@ function renderAt(path: string) {
 const admin = { ...customer, id: 'a1', role: 'admin', email: 'ops@paysplit.dev' }
 const signedIn = { 'GET /api/auth/me': { status: 200, body: { user: admin } } }
 const ada = {
-  id: 'u1', name: 'Ada Obi', email: 'ada@x.com', kycStatus: 'approved', eligible: true, ineligibleReason: '', createdAt: '2026-12-01T09:00:00Z',
+  id: 'u1', name: 'Ada Obi', email: 'ada@x.com', kycStatus: 'approved', closed: false, eligible: true, ineligibleReason: '', createdAt: '2026-12-01T09:00:00Z',
 }
 const bayo = {
   ...ada, id: 'u2', name: 'Bayo Ade', email: 'bayo@x.com', kycStatus: 'in_progress', eligible: false,
@@ -62,6 +62,16 @@ describe('Admin', () => {
     await user.type(screen.getByLabelText('Search by name or email'), 'bayo')
     await user.click(screen.getByRole('button', { name: 'Search' }))
     await vi.waitFor(() => expect(calls.some((c) => c.url.includes('q=bayo'))).toBe(true))
+  })
+
+  it('a closed account is marked Closed and gets no pay-in', async () => {
+    const cleo = { ...ada, id: 'u3', name: 'Cleo Eze', closed: true, eligible: false, ineligibleReason: 'Account closed' }
+    mockApi({ ...signedIn, 'GET /api/admin/users': { status: 200, body: { items: [cleo], page: 1, pages: 1, total: 1 } } })
+    renderAt('/admin/users')
+    const list = await screen.findByRole('list', { name: 'Customers' })
+    const row = (await within(list).findByText('Cleo Eze')).closest('li')!
+    expect(within(row).getByText('Closed')).toBeInTheDocument()
+    expect(row).toHaveTextContent('Not eligible: Account closed')
   })
 
   it('pay-in panel is absent for an ineligible user', async () => {

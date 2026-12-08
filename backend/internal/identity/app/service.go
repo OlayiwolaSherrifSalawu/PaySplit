@@ -12,6 +12,10 @@ type Service struct {
 	Now     func() time.Time
 	BaseURL string // e.g. https://paysplit-5kze.onrender.com; used in email links
 
+	// Closure says whether a customer may close their account (FR-25):
+	// "" when they may, otherwise what to do first. Reporting provides it.
+	Closure ClosureCheck
+
 	// dummyPHC is verified against when a login email doesn't exist, so an
 	// unknown email takes as long as a wrong password (no timing leak).
 	dummyPHC string

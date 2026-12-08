@@ -12,10 +12,25 @@ import (
 	"github.com/google/uuid"
 )
 
+const closeUser = `-- name: CloseUser :exec
+UPDATE users SET closed_at = $1, updated_at = $1
+WHERE id = $2 AND closed_at IS NULL
+`
+
+type CloseUserParams struct {
+	At *time.Time
+	ID uuid.UUID
+}
+
+func (q *Queries) CloseUser(ctx context.Context, arg CloseUserParams) error {
+	_, err := q.db.Exec(ctx, closeUser, arg.At, arg.ID)
+	return err
+}
+
 const createAdmin = `-- name: CreateAdmin :one
 INSERT INTO users (first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at)
 VALUES ($1, $2, $3, $4, 'admin', $5, $5, $5)
-RETURNING id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone
+RETURNING id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone, closed_at
 `
 
 type CreateAdminParams struct {
@@ -46,6 +61,7 @@ func (q *Queries) CreateAdmin(ctx context.Context, arg CreateAdminParams) (User,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Phone,
+		&i.ClosedAt,
 	)
 	return i, err
 }
@@ -54,7 +70,7 @@ const createUser = `-- name: CreateUser :one
 INSERT INTO users (first_name, last_name, email, password_hash, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $5)
 ON CONFLICT (email) DO NOTHING
-RETURNING id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone
+RETURNING id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone, closed_at
 `
 
 type CreateUserParams struct {
@@ -87,12 +103,13 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Phone,
+		&i.ClosedAt,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone FROM users WHERE email = $1
+SELECT id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone, closed_at FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -109,12 +126,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Phone,
+		&i.ClosedAt,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone FROM users WHERE id = $1
+SELECT id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone, closed_at FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -131,6 +149,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Phone,
+		&i.ClosedAt,
 	)
 	return i, err
 }
@@ -172,7 +191,7 @@ SET first_name = $1, last_name = $2,
     phone = CASE WHEN $3::bool THEN $4 ELSE phone END,
     updated_at = $5
 WHERE id = $6
-RETURNING id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone
+RETURNING id, first_name, last_name, email, password_hash, role, email_verified_at, created_at, updated_at, phone, closed_at
 `
 
 type UpdateProfileParams struct {
@@ -206,6 +225,7 @@ func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (U
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Phone,
+		&i.ClosedAt,
 	)
 	return i, err
 }

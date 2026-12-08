@@ -37,6 +37,7 @@ export type AdminUserRow = {
   name: string
   email: string
   kycStatus: KycStatus
+  closed: boolean // the customer closed the account (FR-25); never eligible
   eligible: boolean // a pay-in can be sent: verified and with a salary account
   ineligibleReason: string
   createdAt: string

@@ -34,6 +34,7 @@ func TestRenderAllTemplates(t *testing.T) {
 		"already_registered": "You already have a PaySplit account",
 		"reset_password":     "Reset your PaySplit password",
 		"password_changed":   "Your PaySplit password was changed",
+		"account_closed":     "Your PaySplit account is closed",
 	}
 	for tmpl, subject := range subjects {
 		msg, err := Render(EmailJob{To: "a@x.com", Template: tmpl, Data: data})

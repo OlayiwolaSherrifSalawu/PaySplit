@@ -28,7 +28,12 @@ type User struct {
 	Phone           string // admins only; a customer's phone is in verification
 	Role            Role
 	EmailVerifiedAt *time.Time
+	ClosedAt        *time.Time // set when the customer closed the account (FR-25)
 	CreatedAt       time.Time
 }
 
 func (u User) EmailVerified() bool { return u.EmailVerifiedAt != nil }
+
+// Closed reports whether the account was closed. A closed account can't
+// sign in; its records stay.
+func (u User) Closed() bool { return u.ClosedAt != nil }

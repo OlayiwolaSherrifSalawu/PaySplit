@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/argon2"
@@ -334,5 +335,35 @@ func TestProfileAndPasswordRoutes(t *testing.T) {
 	}
 	if rec := a.do(t, "PATCH", "/api/auth/me", map[string]string{"firstName": "A", "lastName": "B"}, nil); rec.Code != 401 {
 		t.Fatalf("signed out = %d", rec.Code)
+	}
+}
+
+// FR-25: close needs the password, signs this browser out, and a closed
+// account's sign-in gets its own message.
+func TestCloseAccountRoute(t *testing.T) {
+	a := newAPI(t, false)
+	blocker := "Move the money out of your wallets and salary account first"
+	a.svc.Closure = func(context.Context, uuid.UUID) (string, error) { return blocker, nil }
+	email, c := loginCustomer(t, a)
+	cookies := []*http.Cookie{c}
+	rec := a.do(t, "POST", "/api/auth/me/close", map[string]string{"password": "Wrong2026x"}, cookies)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), `"password":"That isn't your password"`) {
+		t.Fatalf("wrong password = %d %s", rec.Code, rec.Body)
+	}
+	rec = a.do(t, "POST", "/api/auth/me/close", map[string]string{"password": "Salary2026"}, cookies)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), blocker) {
+		t.Fatalf("blocked = %d %s", rec.Code, rec.Body)
+	}
+	blocker = ""
+	rec = a.do(t, "POST", "/api/auth/me/close", map[string]string{"password": "Salary2026"}, cookies)
+	if rec.Code != 204 {
+		t.Fatalf("close = %d %s", rec.Code, rec.Body)
+	}
+	if rec := a.do(t, "GET", "/api/auth/me", nil, cookies); rec.Code != 401 {
+		t.Fatalf("after closing, me = %d", rec.Code)
+	}
+	rec = a.do(t, "POST", "/api/auth/login", map[string]string{"email": email, "password": "Salary2026"}, nil)
+	if rec.Code != 403 || !strings.Contains(rec.Body.String(), "account_closed") {
+		t.Fatalf("closed login = %d %s", rec.Code, rec.Body)
 	}
 }

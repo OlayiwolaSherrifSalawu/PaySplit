@@ -1,8 +1,8 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
-import { customer, mockApi } from '../test/mockApi'
+import { customer, loggedOut, mockApi } from '../test/mockApi'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -73,5 +73,27 @@ describe('Settings', () => {
     const profile = await screen.findByRole('region', { name: 'Profile' })
     expect(within(profile).getByLabelText('Phone (optional)')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Password' })).toBeInTheDocument()
+  })
+
+  it('close account asks for password and explains', async () => {
+    const blocked = { status: 400, body: { error: 'validation_failed', message: 'Please fix the highlighted fields.', fields: { account: 'Move the money out of your wallets and salary account first' } } }
+    const calls = mockApi({ ...signedIn, ...kyc('approved'), ...unsetSalary, 'GET /api/salary-account': { status: 200, body: { status: 'pending' } }, 'POST /api/auth/me/close': blocked })
+    const user = renderAt('/settings')
+    const zone = await screen.findByRole('region', { name: 'Close account' })
+    expect(within(zone).getByText(/We keep your payment and transaction records/)).toBeInTheDocument()
+    expect(within(zone).queryByLabelText('Password')).not.toBeInTheDocument()
+    await user.click(within(zone).getByRole('button', { name: 'Close my account' }))
+
+    const submit = within(zone).getByRole('button', { name: 'Close account' })
+    await user.type(within(zone).getByLabelText('Password'), 'Salary2026')
+    expect(submit).toBeDisabled() // until they confirm
+    await user.click(within(zone).getByLabelText(/I understand/))
+    await user.click(submit)
+    expect(await within(zone).findByText('Move the money out of your wallets and salary account first')).toBeInTheDocument()
+    expect(calls.find((c) => c.path === '/api/auth/me/close')?.body).toEqual({ password: 'Salary2026' })
+
+    mockApi({ ...loggedOut, 'POST /api/auth/me/close': { status: 204 } }) // the session is gone once it closes
+    await user.click(submit)
+    await waitFor(() => expect(window.location.pathname).toBe('/login'))
   })
 })

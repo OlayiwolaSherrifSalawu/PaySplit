@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { changePassword, updateProfile, type User } from '../api/auth'
+import { useNavigate } from 'react-router'
+import { changePassword, closeAccount, updateProfile, type User } from '../api/auth'
 import { ApiError, errorText } from '../api/client'
-import { card, primaryButton } from './AppShell'
+import { card, primaryButton, quietButton } from './AppShell'
 import { Alert, Field } from './ui'
 
 // Profile and password forms shared by customer and admin settings
@@ -105,6 +106,70 @@ export function PasswordForm() {
         <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Changing…' : 'Change password'}</button>
         {done && <p role="status" className="mt-3 text-sm text-emerald-800">{done}</p>}
       </form>
+    </section>
+  )
+}
+
+// CloseAccount is the danger zone (FR-25): it says what closing does
+// before asking for anything, then wants the password and a confirmation.
+export function CloseAccount() {
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [password, setPassword] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
+  const [fields, setFields] = useState<Record<string, string>>({})
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setFields({})
+    setError(null)
+    try {
+      await closeAccount(password)
+      queryClient.setQueryData(['me'], null)
+      navigate('/login', { replace: true })
+    } catch (err) {
+      if (err instanceof ApiError && err.fields) setFields(err.fields)
+      else setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section aria-labelledby="close-account" className={`${card} ring-red-200`}>
+      <h2 id="close-account" className="text-lg font-semibold text-slate-900">Close account</h2>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+        <li>You'll be signed out on every device and won't be able to sign in again.</li>
+        <li>Only an empty account can close: move the money out of your wallets and salary account, and wait for transfers in progress to finish.</li>
+        <li>We keep your payment and transaction records, as the law requires. Contact support if you want the account reopened.</li>
+      </ul>
+      {!open ? (
+        <button type="button" onClick={() => setOpen(true)}
+          className="mt-4 rounded-md px-3 py-1.5 text-sm font-medium text-red-700 ring-1 ring-red-300 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600">
+          Close my account
+        </button>
+      ) : (
+        <form noValidate onSubmit={submit} className="mt-4 max-w-md">
+          {(error || fields.account) && <Alert>{fields.account ?? error}</Alert>}
+          <Field label="Password" name="closePassword" type="password" autoComplete="current-password" value={password}
+            error={fields.password} onChange={(e) => setPassword(e.target.value)} />
+          <label className="mb-4 flex items-start gap-2 text-sm text-slate-800">
+            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
+            I understand I won't be able to sign in, and support must reopen the account.
+          </label>
+          <div className="flex gap-3">
+            <button type="submit" disabled={busy || !confirmed}
+              className="rounded-md bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 disabled:opacity-60">
+              {busy ? 'Closing…' : 'Close account'}
+            </button>
+            <button type="button" onClick={() => setOpen(false)} className={quietButton}>Keep my account</button>
+          </div>
+        </form>
+      )}
     </section>
   )
 }

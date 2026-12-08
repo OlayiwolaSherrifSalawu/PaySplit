@@ -38,6 +38,7 @@ var subjects = map[string]string{
 	"already_registered": "You already have a PaySplit account",
 	"reset_password":     "Reset your PaySplit password",
 	"password_changed":   "Your PaySplit password was changed",
+	"account_closed":     "Your PaySplit account is closed",
 	"salary_received":    "Your salary has arrived",
 	"split_summary":      "Your salary was split",
 	"transfer_failed":    "A transfer did not go through",

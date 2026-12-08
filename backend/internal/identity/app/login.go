@@ -84,6 +84,9 @@ func (s *Service) Login(ctx context.Context, rawEmail, password string, want dom
 	if err := s.Store.DeleteRateEvents(ctx, reserved); err != nil {
 		return "", Session{}, domain.User{}, err
 	}
+	if user.Closed() {
+		return "", Session{}, domain.User{}, ErrAccountClosed
+	}
 	if want == domain.RoleCustomer && !user.EmailVerified() {
 		return "", Session{}, domain.User{}, ErrEmailNotVerified
 	}
@@ -142,7 +145,7 @@ func (s *Service) Authenticate(ctx context.Context, rawToken string) (Session, d
 		return Session{}, domain.User{}, err
 	}
 	now := s.Now()
-	if domain.PolicyFor(sess.Role).Expired(sess.CreatedAt, sess.LastSeenAt, now) {
+	if user.Closed() || domain.PolicyFor(sess.Role).Expired(sess.CreatedAt, sess.LastSeenAt, now) {
 		if err := s.Store.DeleteSession(ctx, sess.ID); err != nil {
 			return Session{}, domain.User{}, err
 		}

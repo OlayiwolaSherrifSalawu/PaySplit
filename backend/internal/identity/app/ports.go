@@ -52,6 +52,8 @@ type Tx interface {
 	TouchSession(ctx context.Context, id uuid.UUID, at time.Time) error
 	DeleteSession(ctx context.Context, id uuid.UUID) error
 	DeleteUserSessions(ctx context.Context, userID uuid.UUID) error
+	// CloseUser marks the account closed (FR-25); nothing is deleted.
+	CloseUser(ctx context.Context, id uuid.UUID, at time.Time) error
 	// DeleteOtherSessions signs the user out everywhere except keep.
 	DeleteOtherSessions(ctx context.Context, userID, keep uuid.UUID) error
 	// UpdateProfile saves names, and the phone when setPhone ("" clears it).

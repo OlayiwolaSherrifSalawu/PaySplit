@@ -32,3 +32,6 @@ export const updateProfile = (firstName: string, lastName: string, phone: string
 // Keeps this session and signs out every other one.
 export const changePassword = (currentPassword: string, newPassword: string, confirmPassword: string) =>
   api<Message>('POST', '/auth/me/password', { currentPassword, newPassword, confirmPassword })
+// FR-25: closes a customer's own account and ends every session. The
+// server refuses while money or a transfer in progress remains.
+export const closeAccount = (password: string) => api<void>('POST', '/auth/me/close', { password })

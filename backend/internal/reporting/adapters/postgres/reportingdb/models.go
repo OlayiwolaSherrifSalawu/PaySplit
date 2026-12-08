@@ -231,6 +231,7 @@ type User struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	Phone           *string
+	ClosedAt        *time.Time
 }
 
 type VirtualAccount struct {

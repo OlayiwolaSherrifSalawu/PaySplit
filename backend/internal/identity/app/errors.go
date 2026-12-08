@@ -13,6 +13,7 @@ var (
 	ErrEmailNotVerified      = errors.New("email not verified")
 	ErrUnauthenticated       = errors.New("not signed in")
 	ErrForbidden             = errors.New("forbidden")
+	ErrAccountClosed         = errors.New("account closed")
 )
 
 // ValidationError carries one message per invalid field, so the form can

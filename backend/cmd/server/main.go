@@ -87,6 +87,10 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Reporting reads the ledger; identity asks it whether an account is
+	// empty enough to close (FR-25).
+	reporting := reportingapp.NewService(reportingpg.NewStore(pool), time.Now)
+	identity.Closure = reporting.ClosureBlocker
 	identityHTTP := identityhttp.NewHandler(identity, identityhttp.CookieConfigFor(cfg.IsProduction()), logger, cfg.TrustedProxyHops)
 
 	// KYC: Dojah when configured (config.Load guarantees it in production),
@@ -127,7 +131,11 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("payouts", "simulated", payments.SimulatePayouts)
 	paymentsHTTP := paymentshttp.NewHandler(payments, logger, paymentshttp.AdminDeps{
+		// Verified, and not closed: a closed account takes no new pay-ins.
 		Eligible: func(ctx context.Context, id uuid.UUID) (bool, error) {
+			if closed, err := identity.IsClosed(ctx, id); err != nil || closed {
+				return false, ignoreNotFound(err)
+			}
 			d, err := kyc.CheckEligibility(ctx, id, kycapp.ActionReceiveSalary)
 			return d.Allowed, err
 		},
@@ -150,7 +158,7 @@ func run(logger *slog.Logger) error {
 		ip, ua := identityhttp.RequestMeta(r, cfg.TrustedProxyHops)
 		return identity.AuditAdminView(r.Context(), adminID, userID, identityapp.RequestMeta{IP: ip, UserAgent: ua})
 	}
-	reportingHTTP := reportinghttp.NewHandler(reportingapp.NewService(reportingpg.NewStore(pool), time.Now), logger, auditAdminView)
+	reportingHTTP := reportinghttp.NewHandler(reporting, logger, auditAdminView)
 	splitting := splittingapp.NewService(splittingpg.NewStore(pool), time.Now)
 	splittingHTTP := splittinghttp.NewHandler(splitting, logger, splittinghttp.Guards{
 		Activate: kycHTTP.RequireEligible(kycapp.ActionActivateRule),
@@ -229,4 +237,12 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	return nil
+}
+
+// ignoreNotFound treats an unknown user as simply not eligible.
+func ignoreNotFound(err error) error {
+	if errors.Is(err, identityapp.ErrNotFound) {
+		return nil
+	}
+	return err
 }

@@ -11,7 +11,8 @@ SELECT
 -- name: AdminUsers :many
 -- Newest first, 25 a page. pattern matches email or full name, ignoring case.
 SELECT u.id, (u.first_name || ' ' || u.last_name)::text AS name, u.email::text AS email,
-       COALESCE(k.status, 'not_started')::text AS kyc_status, (va.user_id IS NOT NULL)::bool AS has_account, u.created_at
+       COALESCE(k.status, 'not_started')::text AS kyc_status, (va.user_id IS NOT NULL)::bool AS has_account,
+       (u.closed_at IS NOT NULL)::bool AS closed, u.created_at
 FROM users u
 LEFT JOIN kyc_cases k ON k.user_id = u.id
 LEFT JOIN virtual_accounts va ON va.user_id = u.id
@@ -30,7 +31,8 @@ WHERE u.role = 'customer'
 -- provisioned; the balance is the salary ledger account's postings.
 SELECT u.id, (u.first_name || ' ' || u.last_name)::text AS name, u.email::text AS email,
        COALESCE(k.status, 'not_started')::text AS kyc_status, COALESCE(k.phone, '')::text AS phone, u.created_at,
-       (va.user_id IS NOT NULL)::bool AS has_account, COALESCE(va.bank_name, '')::text AS bank_name,
+       (va.user_id IS NOT NULL)::bool AS has_account, (u.closed_at IS NOT NULL)::bool AS closed,
+       COALESCE(va.bank_name, '')::text AS bank_name,
        COALESCE(va.account_number, '')::text AS account_number, COALESCE(va.account_name, '')::text AS account_name,
        (SELECT COALESCE(SUM(p.amount), 0) FROM postings p JOIN ledger_accounts la ON la.id = p.account_id
         WHERE la.kind = 'salary' AND la.owner_id = u.id)::bigint AS balance

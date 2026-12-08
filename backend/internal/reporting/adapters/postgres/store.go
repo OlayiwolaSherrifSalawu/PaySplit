@@ -162,7 +162,7 @@ func (s *Store) AdminUsers(ctx context.Context, query string, offset int) ([]app
 	}
 	out := make([]app.UserRecord, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, app.UserRecord{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, HasAccount: r.HasAccount, CreatedAt: r.CreatedAt})
+		out = append(out, app.UserRecord{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, HasAccount: r.HasAccount, Closed: r.Closed, CreatedAt: r.CreatedAt})
 	}
 	return out, int(total), nil
 }
@@ -176,7 +176,7 @@ func (s *Store) AdminUser(ctx context.Context, id uuid.UUID) (app.UserDetailReco
 		return app.UserDetailRecord{}, err
 	}
 	return app.UserDetailRecord{
-		UserRecord: app.UserRecord{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, HasAccount: r.HasAccount, CreatedAt: r.CreatedAt},
+		UserRecord: app.UserRecord{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, HasAccount: r.HasAccount, Closed: r.Closed, CreatedAt: r.CreatedAt},
 		Phone:      r.Phone, BankName: r.BankName, AccountNumber: r.AccountNumber, AccountName: r.AccountName, Balance: r.Balance,
 	}, nil
 }
@@ -239,4 +239,12 @@ func (s *Store) RunLines(ctx context.Context, executionID uuid.UUID) ([]app.RunL
 			Requested: r.RequestedKobo, Allocated: r.AllocatedKobo, TransferStatus: r.TransferStatus})
 	}
 	return out, nil
+}
+
+func (s *Store) ClosureState(ctx context.Context, userID uuid.UUID) (int64, int, error) {
+	r, err := s.q.ClosureState(ctx, userID)
+	if err != nil {
+		return 0, 0, err
+	}
+	return r.Balance, int(r.PendingTransfers), nil
 }

@@ -83,7 +83,7 @@ func (h *Handler) payIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		httpserver.WriteError(w, http.StatusForbidden, "kyc_required", "This customer hasn't finished identity verification.", nil)
+		httpserver.WriteError(w, http.StatusForbidden, "kyc_required", "This customer can't receive a pay-in: their verification isn't finished or their account is closed.", nil)
 		return
 	}
 	admin, _ := identityhttp.PrincipalFrom(r.Context())

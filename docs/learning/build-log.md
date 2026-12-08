@@ -1199,3 +1199,24 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - `TestChangePassword`: a wrong current password → no change and sessions untouched; a weak new password → field errors; success → old password fails, new one works, the other session is gone and this one stays, email queued, audited; the 6th attempt in 15 minutes is limited, and it works again after the window.
   - `TestProfileAndPasswordRoutes` (HTTP).
   - Web: the password change shows its confirmation, a wrong current password shows on its field, profile save and the verification link, the admin phone field. The salary-day test now runs on `/settings`.
+
+### M5 Task 23: account closure (FR-25)
+- **Migration `00018_user_closed.sql`:** `users.closed_at`. **Nothing is ever deleted.** The ledger, salary payments and audit log are financial records we must keep; `closed_at` only stops sign-in and new pay-ins.
+- **Who decides if an account is empty?** Identity owns users but can't see money, and contexts don't import each other. So identity declares a port, `ClosureCheck func(ctx, userID) (blocker string, err error)`, and `main.go` plugs in reporting's `ClosureBlocker`, which runs one read-only query (`ClosureState`):
+  - salary + wallet balance ≠ 0 → "Move the money out of your wallets and salary account first";
+  - a transfer still `pending` → "Wait for your transfers in progress to finish" (it might fail and come back as money);
+  - otherwise "", so the account may close.
+- **`CloseAccount(actor, password)`**, `POST /api/auth/me/close {password}`:
+  - customers only (admins → 403);
+  - rate limited, 5 attempts per user per 15 minutes, every attempt counted (same reasoning as a password change);
+  - wrong password → field error on `password`; a blocker → field error on `account`;
+  - on success, in one transaction: set `closed_at`, delete **every** session, queue the `account_closed` email, audit `account_closed`. The handler also clears this browser's cookie.
+- **Sign-in after closing:** `Login` checks closed *after* a correct password (so it leaks nothing to a guesser) and returns 403 `account_closed` "This account is closed. Contact support to reopen it." `Authenticate` refuses (and deletes) any session whose user is closed, so a closure always wins, even over a session that somehow survived.
+- **Admin:** the user list and detail carry `closed`; a closed user is "Not eligible: Account closed" with a red **Closed** badge. The pay-in endpoint's eligibility (wired in `main.go`) asks identity's `IsClosed` before KYC, so even a direct API call can't pay into a closed account.
+- **Known limit:** the Monnify reserved account isn't deactivated. Money that still arrives is recorded against the closed account as usual (the webhook path is unchanged), and the email says so.
+- **Settings danger zone:** explains first (signed out everywhere, only an empty account closes, records kept, support reopens); only then "Close my account" reveals a password field and an "I understand" checkbox that enables the red "Close account" button. On success it forgets the user and goes to `/login`.
+- **Tests:**
+  - reporting integration: `TestCloseAccountBlockedByBalance` (money in salary and the Rent wallet), `TestCloseAccountBlockedByPendingTransfer`, `TestCloseAccount` (wrong password refused; closed; sessions gone; login → `ErrAccountClosed`; ledger rows unchanged and non-zero; one audit row; one email; admin row shows Closed and not eligible);
+  - identity: `TestClosedAccountSessionRefused` (an old session is refused, `IsClosed`, admins can't close here); HTTP `TestCloseAccountRoute`; email subject in `TestRenderAllTemplates`;
+  - web: "close account asks for password and explains", "a closed account is marked Closed and gets no pay-in".
+  - The Go tests first failed to compile (no `Closure`). A mutation check (removing the Login and Authenticate closed checks) made `TestCloseAccount` and `TestClosedAccountSessionRefused` fail, so they test the right thing.

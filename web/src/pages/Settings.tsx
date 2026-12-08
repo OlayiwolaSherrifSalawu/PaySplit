@@ -4,11 +4,11 @@ import { statusLabel, useKyc } from '../api/kyc'
 import { useSalaryAccount } from '../api/money'
 import { AppShell, card } from '../components/AppShell'
 import { CopyButton } from '../components/CopyButton'
-import { PasswordForm, ProfileForm } from '../components/ProfileForms'
+import { CloseAccount, PasswordForm, ProfileForm } from '../components/ProfileForms'
 import { SalaryDayCard } from '../components/SalaryDayCard'
 
 // Settings (FR-25): profile, password, verification status, the salary
-// account and the expected salary day.
+// account, the expected salary day, and closing the account.
 export default function Settings() {
   const { data: user } = useMe()
   const { data: kyc } = useKyc()
@@ -31,6 +31,7 @@ export default function Settings() {
       </section>
       {kyc?.status === 'approved' && <SalaryAccount />}
       <SalaryDayCard />
+      <CloseAccount />
     </AppShell>
   )
 }

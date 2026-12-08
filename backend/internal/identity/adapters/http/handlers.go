@@ -40,6 +40,7 @@ func (h *Handler) Mount(api chi.Router) {
 		r.With(RequireAuth).Get("/me", h.me)
 		r.With(RequireAuth).Patch("/me", h.updateProfile)
 		r.With(RequireAuth).Post("/me/password", h.changePassword)
+		r.With(RequireAuth).Post("/me/close", h.closeAccount)
 	})
 	api.Route("/admin", func(r chi.Router) {
 		r.Post("/auth/login", h.login(domain.RoleAdmin))
@@ -176,6 +177,30 @@ func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
 	httpserver.WriteJSON(w, http.StatusOK, map[string]userJSON{"user": toJSON(u)})
 }
 
+// closeAccount closes a customer's account (FR-25) and signs this browser
+// out with it.
+func (h *Handler) closeAccount(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Password string `json:"password"`
+	}
+	if !httpserver.DecodeJSON(w, r, &in) {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	err := h.svc.CloseAccount(r.Context(), p.User, in.Password, h.requestMeta(r))
+	if errors.Is(err, app.ErrWrongPassword) {
+		httpserver.WriteError(w, http.StatusBadRequest, "validation_failed", "Please fix the highlighted fields.",
+			map[string]string{"password": "That isn't your password"})
+		return
+	}
+	if err != nil {
+		h.writeErr(w, r, err)
+		return
+	}
+	h.cookie.clear(w)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // changePassword keeps this session and signs out every other one.
 func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -253,6 +278,8 @@ func (h *Handler) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 		httpserver.WriteError(w, http.StatusBadRequest, "invalid_or_expired_token", "This link is invalid or has expired. Request a new one.", nil)
 	case errors.Is(err, app.ErrInvalidCredentials):
 		httpserver.WriteError(w, http.StatusUnauthorized, "invalid_credentials", "Incorrect email or password.", nil)
+	case errors.Is(err, app.ErrAccountClosed):
+		httpserver.WriteError(w, http.StatusForbidden, "account_closed", "This account is closed. Contact support to reopen it.", nil)
 	case errors.Is(err, app.ErrEmailNotVerified):
 		httpserver.WriteError(w, http.StatusForbidden, "email_not_verified", "Verify your email before signing in.", nil)
 	case errors.Is(err, app.ErrUnauthenticated):

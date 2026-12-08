@@ -77,7 +77,7 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID uuid.UUID) erro
 }
 
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
-SELECT sessions.id, sessions.user_id, sessions.token_hash, sessions.role, sessions.created_at, sessions.last_seen_at, sessions.expires_at, sessions.ip, sessions.user_agent, users.id, users.first_name, users.last_name, users.email, users.password_hash, users.role, users.email_verified_at, users.created_at, users.updated_at, users.phone
+SELECT sessions.id, sessions.user_id, sessions.token_hash, sessions.role, sessions.created_at, sessions.last_seen_at, sessions.expires_at, sessions.ip, sessions.user_agent, users.id, users.first_name, users.last_name, users.email, users.password_hash, users.role, users.email_verified_at, users.created_at, users.updated_at, users.phone, users.closed_at
 FROM sessions
 JOIN users ON users.id = sessions.user_id
 WHERE sessions.token_hash = $1
@@ -111,6 +111,7 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (
 		&i.User.CreatedAt,
 		&i.User.UpdatedAt,
 		&i.User.Phone,
+		&i.User.ClosedAt,
 	)
 	return i, err
 }

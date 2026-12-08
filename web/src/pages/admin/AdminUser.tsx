@@ -62,6 +62,7 @@ function Profile({ u }: { u: User }) {
     <section aria-label="Profile" className={card}>
       <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
         <Item label="Identity verification"><Badge tone={kycTone(u.kycStatus)}>{kycLabel[u.kycStatus] ?? u.kycStatus}</Badge></Item>
+        {u.closed && <Item label="Account"><Badge tone="red">Closed</Badge></Item>}
         <Item label="Test salary">{u.eligible ? 'Eligible for pay-in' : `Not eligible: ${u.ineligibleReason}`}</Item>
         <Item label="Salary account">
           {u.salaryAccount ? `${u.salaryAccount.bankName} · ${u.salaryAccount.accountNumber} · ${u.salaryAccount.accountName}` : 'Not set up yet'}

@@ -110,6 +110,10 @@ type Store interface {
 	AdminPayIns(ctx context.Context, limit int) ([]PayInRecord, error)
 	AdminPayIn(ctx context.Context, id uuid.UUID) (PayInRecord, error) // ErrNotFound
 	RunLines(ctx context.Context, executionID uuid.UUID) ([]RunLineRecord, error)
+
+	// ClosureState is the money still held for a customer (salary plus
+	// wallets) and how many of their transfers are in flight (FR-25).
+	ClosureState(ctx context.Context, userID uuid.UUID) (balance int64, pendingTransfers int, err error)
 }
 
 type Service struct {

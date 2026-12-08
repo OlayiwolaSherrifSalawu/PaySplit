@@ -19,6 +19,10 @@ import (
 	destbankdir "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/bankdir"
 	destpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/postgres"
 	destapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/argon2"
+	identitypg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/postgres"
+	identityapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/app"
+	identitydomain "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/domain"
 	ledgerpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/adapters/postgres"
 	ledger "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/domain"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/fakebank"
@@ -893,4 +897,134 @@ func TestPayInRunView(t *testing.T) {
 	if _, err := e.svc.AdminPayIn(ctx, uuid.New()); !errors.Is(err, app.ErrNotFound) {
 		t.Fatalf("unknown run: %v", err)
 	}
+}
+
+// identity is the identity service as main wires it, with reporting's
+// closure check (FR-25).
+func (e *env) identity(t *testing.T) *identityapp.Service {
+	t.Helper()
+	ids, err := identityapp.NewService(identitypg.NewStore(e.pool), argon2.Hasher{Memory: 1024, Time: 1, Threads: 1}, time.Now, "https://app.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids.Closure = e.svc.ClosureBlocker
+	return ids
+}
+
+// customer returns the user with password Salary2026, ready to sign in.
+func (e *env) customerUser(t *testing.T, ids *identityapp.Service, id uuid.UUID) identitydomain.User {
+	t.Helper()
+	ctx := context.Background()
+	phc, _ := argon2.Hasher{Memory: 1024, Time: 1, Threads: 1}.Hash("Salary2026")
+	if _, err := e.pool.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, id, phc); err != nil {
+		t.Fatal(err)
+	}
+	u, err := ids.Store.UserByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+// paidOut is a customer whose ₦10,000 salary all went to a beneficiary,
+// with the transfer sent and still pending: no balance anywhere.
+func (e *env) paidOut(t *testing.T) scene {
+	t.Helper()
+	ctx := context.Background()
+	s := scene{user: e.user(t)}
+	s.ben = e.beneficiary(t, s.user)
+	e.salary(t, s.user, 1000000)
+	e.rule(t, s.user, splitapp.RuleInput{Name: "Mum", DestinationType: "beneficiary", DestinationID: s.ben, AmountKind: "fixed", Amount: "10000", Priority: 1})
+	if _, err := e.split.RunNow(ctx, s.user, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT id, reference FROM transfers WHERE user_id = $1`, s.user).Scan(&s.transfer, &s.ref); err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := json.Marshal(map[string]string{"transferId": s.transfer.String()})
+	if err := e.pay.HandleSendTransfer(ctx, payload); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestCloseAccountBlockedByBalance(t *testing.T) {
+	e := newEnv(t)
+	ids := e.identity(t)
+	s := e.scenario(t) // money in salary and in the Rent wallet
+	u := e.customerUser(t, ids, s.user)
+	var ve identityapp.ValidationError
+	if err := ids.CloseAccount(context.Background(), u, "Salary2026", identityapp.RequestMeta{}); !errors.As(err, &ve) ||
+		ve.Fields["account"] != "Move the money out of your wallets and salary account first" {
+		t.Fatalf("close with money left: %v", err)
+	}
+	if n := e.countRows(t, `SELECT count(*) FROM users WHERE id = $1 AND closed_at IS NULL`, s.user); n != 1 {
+		t.Fatal("the account was closed")
+	}
+}
+
+func TestCloseAccountBlockedByPendingTransfer(t *testing.T) {
+	e := newEnv(t)
+	ids := e.identity(t)
+	s := e.paidOut(t)
+	u := e.customerUser(t, ids, s.user)
+	var ve identityapp.ValidationError
+	if err := ids.CloseAccount(context.Background(), u, "Salary2026", identityapp.RequestMeta{}); !errors.As(err, &ve) ||
+		ve.Fields["account"] != "Wait for your transfers in progress to finish" {
+		t.Fatalf("close with a pending transfer: %v", err)
+	}
+}
+
+// FR-25: an empty account closes; its records stay; nobody can sign in.
+func TestCloseAccount(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	ids := e.identity(t)
+	s := e.paidOut(t)
+	e.event(t, s, payapp.PayoutSuccess)
+	u := e.customerUser(t, ids, s.user)
+	meta := identityapp.RequestMeta{IP: "198.18.9.9"}
+	if _, _, _, err := ids.Login(ctx, u.Email, "Salary2026", identitydomain.RoleCustomer, meta); err != nil {
+		t.Fatal(err)
+	}
+	entries := e.countRows(t, `SELECT count(*) FROM postings p JOIN ledger_accounts a ON a.id = p.account_id WHERE a.owner_id = $1`, s.user)
+
+	if err := ids.CloseAccount(ctx, u, "NotMyPass1", meta); !errors.Is(err, identityapp.ErrWrongPassword) {
+		t.Fatalf("wrong password: %v", err)
+	}
+	if err := ids.CloseAccount(ctx, u, "Salary2026", meta); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if n := e.countRows(t, `SELECT count(*) FROM users WHERE id = $1 AND closed_at IS NOT NULL`, s.user); n != 1 {
+		t.Fatal("not closed")
+	}
+	if n := e.countRows(t, `SELECT count(*) FROM sessions WHERE user_id = $1`, s.user); n != 0 {
+		t.Fatalf("sessions left: %d", n)
+	}
+	if _, _, _, err := ids.Login(ctx, u.Email, "Salary2026", identitydomain.RoleCustomer, meta); !errors.Is(err, identityapp.ErrAccountClosed) {
+		t.Fatalf("login after closing: %v", err)
+	}
+	if n := e.countRows(t, `SELECT count(*) FROM postings p JOIN ledger_accounts a ON a.id = p.account_id WHERE a.owner_id = $1`, s.user); n != entries || n == 0 {
+		t.Fatalf("ledger rows %d → %d; records must be kept", entries, n)
+	}
+	if n := e.countRows(t, `SELECT count(*) FROM audit_events WHERE action = 'account_closed' AND target_id = $1`, s.user.String()); n != 1 {
+		t.Fatalf("audit rows = %d", n)
+	}
+	if n := e.countRows(t, `SELECT count(*) FROM jobs WHERE kind = 'email.send' AND payload->>'template' = 'account_closed' AND payload->>'to' = $1`, u.Email); n != 1 {
+		t.Fatalf("emails = %d", n)
+	}
+	// Admins see the account as closed and can't pay into it.
+	page, err := e.svc.AdminUsers(ctx, u.Email, 1)
+	if err != nil || len(page.Items) != 1 || !page.Items[0].Closed || page.Items[0].Eligible || page.Items[0].IneligibleReason != "Account closed" {
+		t.Fatalf("admin row = %+v, %v", page, err)
+	}
+}
+
+func (e *env) countRows(t *testing.T, q string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := e.pool.QueryRow(context.Background(), q, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

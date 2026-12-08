@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/domain"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/database/dbtest"
@@ -133,5 +135,37 @@ func TestChangePassword(t *testing.T) {
 	e.clock.Advance(16 * time.Minute)
 	if err := e.svc.ChangePassword(ctx, u, current.ID, "Payday2027", "Payday2028", "Payday2028", meta); err != nil {
 		t.Fatalf("after the window: %v", err)
+	}
+}
+
+// FR-25: a session that outlives its account's closure is refused, and an
+// admin can't close their account here.
+func TestClosedAccountSessionRefused(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	email := dbtest.UniqueEmail(t)
+	if err := e.svc.VerifyEmail(ctx, e.registerAndGetVerifyToken(t, email), meta); err != nil {
+		t.Fatal(err)
+	}
+	token, _, u, err := e.svc.Login(ctx, email, "Salary2026", domain.RoleCustomer, meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE users SET closed_at = now() WHERE id = $1`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.svc.Authenticate(ctx, token); !errors.Is(err, app.ErrUnauthenticated) {
+		t.Fatalf("closed user's session: %v", err)
+	}
+	if closed, err := e.svc.IsClosed(ctx, u.ID); err != nil || !closed {
+		t.Fatalf("IsClosed = %v, %v", closed, err)
+	}
+	admin, err := e.svc.CreateAdmin(ctx, "Ops", "Lead", dbtest.UniqueEmail(t), "Salary2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc.Closure = func(context.Context, uuid.UUID) (string, error) { return "", nil }
+	if err := e.svc.CloseAccount(ctx, admin, "Salary2026", meta); !errors.Is(err, app.ErrForbidden) {
+		t.Fatalf("admin closing: %v", err)
 	}
 }

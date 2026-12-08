@@ -37,6 +37,7 @@ type AdminUserRow struct {
 	Name             string    `json:"name"`
 	Email            string    `json:"email"`
 	KycStatus        string    `json:"kycStatus"`
+	Closed           bool      `json:"closed"` // the customer closed the account (FR-25)
 	Eligible         bool      `json:"eligible"`
 	IneligibleReason string    `json:"ineligibleReason"`
 	CreatedAt        time.Time `json:"createdAt"`
@@ -110,7 +111,7 @@ type (
 	UserRecord struct {
 		ID                     uuid.UUID
 		Name, Email, KycStatus string
-		HasAccount             bool
+		HasAccount, Closed     bool
 		CreatedAt              time.Time
 	}
 	UserDetailRecord struct {
@@ -209,8 +210,10 @@ func (s *Service) salaryPage(ctx context.Context, q SalaryQuery, page int) (Sala
 }
 
 func userRow(r UserRecord) AdminUserRow {
-	row := AdminUserRow{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, CreatedAt: r.CreatedAt}
+	row := AdminUserRow{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, Closed: r.Closed, CreatedAt: r.CreatedAt}
 	switch {
+	case r.Closed:
+		row.IneligibleReason = "Account closed"
 	case r.KycStatus != "approved":
 		row.IneligibleReason = "Identity verification not finished"
 	case !r.HasAccount:

@@ -55,7 +55,7 @@ func notFound(err error) error {
 func toUser(u sqlcdb.User) domain.User {
 	return domain.User{
 		ID: u.ID, FirstName: u.FirstName, LastName: u.LastName, Email: u.Email, Phone: deref(u.Phone),
-		Role: domain.Role(u.Role), EmailVerifiedAt: u.EmailVerifiedAt, CreatedAt: u.CreatedAt,
+		Role: domain.Role(u.Role), EmailVerifiedAt: u.EmailVerifiedAt, ClosedAt: u.ClosedAt, CreatedAt: u.CreatedAt,
 	}
 }
 
@@ -176,6 +176,10 @@ func (t *tx) TouchSession(ctx context.Context, id uuid.UUID, at time.Time) error
 
 func (t *tx) DeleteSession(ctx context.Context, id uuid.UUID) error {
 	return t.q.DeleteSession(ctx, id)
+}
+
+func (t *tx) CloseUser(ctx context.Context, id uuid.UUID, at time.Time) error {
+	return t.q.CloseUser(ctx, sqlcdb.CloseUserParams{ID: id, At: &at})
 }
 
 func (t *tx) DeleteUserSessions(ctx context.Context, userID uuid.UUID) error {
