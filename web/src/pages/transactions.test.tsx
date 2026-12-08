@@ -1,0 +1,165 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
+import { customer, mockApi } from '../test/mockApi'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+function renderAt(path: string) {
+  window.history.pushState({}, '', path)
+  render(<App />)
+  return userEvent.setup()
+}
+
+const signedIn = { 'GET /api/auth/me': { status: 200, body: { user: customer } } }
+const destinations = {
+  'GET /api/wallets': { status: 200, body: { wallets: [{ id: 'w1', name: 'Rent', category: 'rent', description: '', targetKobo: null, target: '', balanceKobo: 2500000, balance: '25,000.00', progressPercent: 0 }] } },
+  'GET /api/beneficiaries': { status: 200, body: { beneficiaries: [] } },
+}
+const base = { reference: 'PS-1', source: 'Salary account', createdAt: '2026-12-05T09:00:00Z', attempts: 0, retrying: false }
+const salary = { ...base, id: 't0', reference: 'salary:test:1', type: 'salary', description: 'Salary received', source: 'Employer payment', destination: 'Salary account', direction: 'in', amountKobo: 10000000, amount: '100,000.00', status: 'successful' }
+const pending = { ...base, id: 't1', type: 'transfer', description: 'Transfer to Ahamad Musa', destination: 'Ahamad Musa · Access Bank · ****7890', direction: 'out', amountKobo: 1000000, amount: '10,000.00', status: 'pending', attempts: 1 }
+const retrying = { ...pending, id: 't2', attempts: 2, retrying: true }
+const detail = (tx: object, extra: object = {}) => ({
+  ...tx, providerReference: '', failureReason: '', nextStep: '', feeKobo: 0, fee: '0.00', executionId: null, ruleId: null, trigger: '',
+  receiptAvailable: false, lastAttemptAt: null, ...extra,
+})
+
+describe('Transactions', () => {
+  it('lists transactions with Processing for pending transfers', async () => {
+    mockApi({ ...signedIn, ...destinations, 'GET /api/transactions': { status: 200, body: { items: [pending, salary], nextCursor: '' } } })
+    renderAt('/transactions')
+    const list = await screen.findByRole('list', { name: 'Transactions' })
+    const row = await within(list).findByRole('link', { name: /Transfer to Ahamad Musa/ })
+    expect(row).toHaveAttribute('href', '/transactions/t1')
+    expect(within(row).getByText('Processing')).toBeInTheDocument()
+    expect(within(row).getByText('−₦10,000.00')).toBeInTheDocument()
+    expect(within(list).getByText('+₦100,000.00')).toBeInTheDocument()
+  })
+
+  it('pending transfer with attempts shows Processing (attempt 2)', async () => {
+    mockApi({ ...signedIn, ...destinations, 'GET /api/transactions': { status: 200, body: { items: [retrying], nextCursor: '' } } })
+    renderAt('/transactions')
+    expect(await screen.findByText('Processing (attempt 2)')).toBeInTheDocument()
+  })
+
+  it('filters by status and sends status=failed', async () => {
+    const calls = mockApi({ ...signedIn, ...destinations, 'GET /api/transactions': { status: 200, body: { items: [], nextCursor: '' } } })
+    const user = renderAt('/transactions')
+    await user.selectOptions(await screen.findByLabelText('Status'), 'failed')
+    await user.selectOptions(screen.getByLabelText('Wallet or beneficiary'), 'wallet:w1')
+    await user.type(screen.getByLabelText('Search'), 'rent')
+    expect(calls.filter((c) => c.path === '/api/transactions').every((c) => !c.url.includes('status='))).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Apply filters' }))
+    expect(await screen.findByText('No transactions match these filters.')).toBeInTheDocument()
+    const last = calls.filter((c) => c.path === '/api/transactions').at(-1)!
+    expect(last.url).toContain('status=failed')
+    expect(last.url).toContain('walletId=w1')
+    expect(last.url).toContain('q=rent')
+  })
+
+  it('loads more with the cursor', async () => {
+    const calls = mockApi({
+      ...signedIn, ...destinations,
+      'GET /api/transactions': () => calls.filter((c) => c.path === '/api/transactions').length === 1
+        ? { status: 200, body: { items: [pending], nextCursor: 'c2' } }
+        : { status: 200, body: { items: [salary], nextCursor: '' } },
+    })
+    const user = renderAt('/transactions')
+    await user.click(await screen.findByRole('button', { name: 'Load more' }))
+    expect(await screen.findByText('+₦100,000.00')).toBeInTheDocument()
+    expect(calls.filter((c) => c.path === '/api/transactions').at(-1)!.url).toContain('cursor=c2')
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+  })
+
+  it('offers statement downloads for the chosen period', async () => {
+    mockApi({ ...signedIn, ...destinations, 'GET /api/transactions': { status: 200, body: { items: [], nextCursor: '' } } })
+    const user = renderAt('/transactions')
+    const section = await screen.findByRole('region', { name: 'Download statement' })
+    await user.clear(within(section).getByLabelText('From'))
+    await user.type(within(section).getByLabelText('From'), '2026-11-01')
+    await user.clear(within(section).getByLabelText('To'))
+    await user.type(within(section).getByLabelText('To'), '2026-11-30')
+    expect(within(section).getByRole('link', { name: 'Download CSV' })).toHaveAttribute('href', '/api/statements?from=2026-11-01&to=2026-11-30&format=csv')
+    expect(within(section).getByRole('link', { name: 'Download PDF' })).toHaveAttribute('href', '/api/statements?from=2026-11-01&to=2026-11-30&format=pdf')
+  })
+})
+
+describe('Transaction detail', () => {
+  it('shows next step and no receipt for a failed transfer', async () => {
+    const failed = { ...pending, status: 'failed' }
+    mockApi({ ...signedIn, 'GET /api/transactions/t1': { status: 200, body: detail(failed, {
+      failureReason: 'Account closed', executionId: 'e1', trigger: 'manual',
+      nextStep: 'The money is back in your salary account. It will be included in your next split, or you can run a split now.',
+    }) } })
+    renderAt('/transactions/t1')
+    expect(await screen.findByRole('heading', { name: 'Transfer to Ahamad Musa' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('The money is back in your salary account.')
+    expect(screen.getByText('Account closed')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Download receipt' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'See the split run' })).toHaveAttribute('href', '/splits')
+  })
+
+  it('shows a receipt link for a successful transaction', async () => {
+    mockApi({ ...signedIn, 'GET /api/transactions/t1': { status: 200, body: detail({ ...pending, status: 'successful' }, {
+      receiptAvailable: true, providerReference: 'MFDS-1',
+    }) } })
+    renderAt('/transactions/t1')
+    expect(await screen.findByRole('link', { name: 'Download receipt' })).toHaveAttribute('href', '/api/transactions/t1/receipt.pdf')
+    expect(screen.getByText('MFDS-1')).toBeInTheDocument()
+    expect(screen.getByText('₦0.00')).toBeInTheDocument()
+    // Empty fields are left out.
+    expect(screen.queryByText('Failure reason')).toBeNull()
+  })
+
+  it('says when a transaction is not found', async () => {
+    mockApi({ ...signedIn })
+    renderAt('/transactions/nope')
+    expect(await screen.findByText("We couldn't find that transaction.")).toBeInTheDocument()
+  })
+})
+
+describe('Dashboard', () => {
+  it('dashboard shows this month figures and Run now when canRunSplit', async () => {
+    mockApi({
+      ...signedIn, ...destinations,
+      'GET /api/kyc': { status: 200, body: { status: 'approved', nextStep: 'done', idType: 'nin', idMasked: '*******8901' } },
+      'GET /api/salary-account': { status: 200, body: { status: 'ready', bankName: 'Wema', accountNumber: '7012345678', accountName: 'Ada Obi', balanceKobo: 6500000, balance: '65,000.00', recentPayments: [] } },
+      'GET /api/salary-schedule': { status: 200, body: { day: 25, nextExpectedDate: '2026-12-25' } },
+      'GET /api/dashboard': { status: 200, body: {
+        month: 'December 2026', salaryReceivedKobo: 10000000, salaryReceived: '100,000.00', allocatedKobo: 3000000, allocated: '30,000.00',
+        walletTotalKobo: 2500000, walletTotal: '25,000.00', unallocatedKobo: 6500000, unallocated: '65,000.00', activeRules: 2, canRunSplit: true,
+      } },
+      'GET /api/splits': { status: 200, body: { executions: [] } },
+      'GET /api/transactions': { status: 200, body: { items: [pending, salary], nextCursor: '' } },
+    })
+    renderAt('/dashboard')
+    const month = await screen.findByRole('region', { name: 'This month (December 2026)' })
+    for (const [label, value] of [['Salary received', '₦100,000.00'], ['Allocated', '₦30,000.00'], ['In wallets', '₦25,000.00'], ['Still in salary', '₦65,000.00']]) {
+      expect(within(month).getByText(label).nextElementSibling).toHaveTextContent(value)
+    }
+    expect(within(month).getByRole('link', { name: 'Run a split now' })).toHaveAttribute('href', '/splits')
+    const recent = await screen.findByRole('region', { name: 'Recent transactions' })
+    expect(await within(recent).findByRole('link', { name: /Transfer to Ahamad Musa/ })).toHaveAttribute('href', '/transactions/t1')
+    const wallets = screen.getByRole('region', { name: 'Wallets' })
+    expect(await within(wallets).findByText('₦25,000.00')).toBeInTheDocument()
+  })
+
+  it('copies the salary account number', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    mockApi({
+      ...signedIn, ...destinations,
+      'GET /api/kyc': { status: 200, body: { status: 'approved', nextStep: 'done', idType: 'nin', idMasked: '*******8901' } },
+      'GET /api/salary-account': { status: 200, body: { status: 'ready', bankName: 'Wema', accountNumber: '7012345678', accountName: 'Ada Obi', balanceKobo: 0, balance: '0.00', recentPayments: [] } },
+    })
+    const user = renderAt('/dashboard')
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await user.click(await screen.findByRole('button', { name: 'Copy account number' }))
+    expect(writeText).toHaveBeenCalledWith('7012345678')
+    expect(await screen.findByRole('button', { name: 'Copy account number' })).toHaveTextContent('Copied')
+  })
+})

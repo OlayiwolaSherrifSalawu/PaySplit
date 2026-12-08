@@ -8,7 +8,7 @@ describe('api client', () => {
   it('returns parsed JSON on success and sends JSON', async () => {
     const calls = mockApi({ 'POST /api/x': { status: 200, body: { ok: true } } })
     await expect(api('POST', '/x', { a: 1 })).resolves.toEqual({ ok: true })
-    expect(calls[0]).toEqual({ method: 'POST', path: '/api/x', body: { a: 1 } })
+    expect(calls[0]).toEqual({ method: 'POST', path: '/api/x', url: '/api/x', body: { a: 1 } })
   })
 
   it('throws ApiError with the server code, message and fields', async () => {

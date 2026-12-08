@@ -1018,3 +1018,22 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Reporting:** transfer rows carry `attempts` and `retrying` (pending and attempts > 1), and the detail adds `lastAttemptAt`. The web shows "Processing (attempt n)" (built with the Transactions page in Task 4).
 - **Tests:** `TestSendAttemptsRecorded` (timeout then success → 2 attempts, "Provider timed out"), `TestAttemptErrorSummaries`, `TestProviderFailuresAreTyped` (a real httptest server answering 503, and one that never answers), `TestTransferAttemptsInDetail`. All failed first, then passed.
 - **Gotcha found along the way:** a `go test` run without `TEST_DATABASE_URL` skips the DB tests and still prints "ok". Always run through `make test`, or export the variable in the same shell.
+
+### M5 Task 4: web transactions, detail, statements and dashboard (FR-21 to FR-23)
+- **`/transactions`:**
+  - **Filters:** type, status, wallet or beneficiary, from/to dates, and search. They're applied on **submit**, not per keystroke, so typing doesn't fire a request per letter.
+  - **The list** uses TanStack `useInfiniteQuery`: each page carries `nextCursor`, and "Load more" fetches the next one. The query key includes the filters, so changing filters starts fresh.
+  - **Rows** show a signed amount (`+₦` in, `−₦` out, none for moves between the customer's own accounts) and the status. A pending transfer that's retrying reads **"Processing (attempt 2)"** (from Task 21).
+  - **Download statement:** from/to dates (default: this Lagos month so far) and two plain `<a download>` links, CSV and PDF. The browser sends the session cookie and saves the attachment, so no JavaScript download code is needed.
+- **`/transactions/:id`:** a `<dl>` of every field, with empty ones left out.
+  - A failed transfer shows its next step in an alert.
+  - "Download receipt" appears only when the server says `receiptAvailable`.
+  - "See the split run" appears when the entry came from a split.
+- **Dashboard** (once verified):
+  - "This month (December 2026)": salary received, allocated, in wallets, still in salary, plus a "Run a split now" link when there's money and an active rule;
+  - a **Copy** button on the account number (`navigator.clipboard.writeText`, then "Copied");
+  - wallets with balances, the last 5 transactions and the last 3 splits.
+  - Before verification the dashboard is unchanged: no salary account exists yet, so money cards would only show zeros.
+- **Test helper:** `mockApi` now records the full URL (query string included), so a test can assert `status=failed` was sent. Two exact-shape assertions were updated to include it.
+- **Lint caught `new Date()` during render** (React purity). It moved into the lazy `useState` initialiser, which runs once.
+- **Tests (`transactions.test.tsx`, 10):** list and Processing, attempt 2, filters sent on apply only, load more with the cursor, statement links, failed detail with next step and no receipt, receipt link, not found, dashboard figures with Run now, copy. All failed first, then passed.

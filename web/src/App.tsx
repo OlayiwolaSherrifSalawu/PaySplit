@@ -14,6 +14,8 @@ import Wallets from './pages/Wallets'
 import Beneficiaries from './pages/Beneficiaries'
 import Splits from './pages/Splits'
 import SplitRule from './pages/SplitRule'
+import Transactions from './pages/Transactions'
+import TransactionDetail from './pages/TransactionDetail'
 import AdminHome from './pages/admin/AdminHome'
 import NotFound from './pages/NotFound'
 
@@ -37,6 +39,8 @@ export default function App() {
           <Route path="/beneficiaries" element={<RequireAuth role="customer"><Beneficiaries /></RequireAuth>} />
           <Route path="/splits" element={<RequireAuth role="customer"><Splits /></RequireAuth>} />
           <Route path="/splits/rules/:id" element={<RequireAuth role="customer"><SplitRule /></RequireAuth>} />
+          <Route path="/transactions" element={<RequireAuth role="customer"><Transactions /></RequireAuth>} />
+          <Route path="/transactions/:id" element={<RequireAuth role="customer"><TransactionDetail /></RequireAuth>} />
 
           {/* The admin area is separate: its own sign-in, reset pages and role check. */}
           <Route path="/admin/login" element={<Login admin />} />

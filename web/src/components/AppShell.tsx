@@ -7,6 +7,7 @@ const links = [
   { to: '/wallets', label: 'Wallets' },
   { to: '/beneficiaries', label: 'Beneficiaries' },
   { to: '/splits', label: 'Splits' },
+  { to: '/transactions', label: 'Transactions' },
 ]
 
 // AppShell is the signed-in customer layout: brand, navigation, sign out.

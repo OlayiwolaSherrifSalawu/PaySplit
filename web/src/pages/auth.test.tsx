@@ -125,7 +125,7 @@ describe('VerifyEmail', () => {
     renderAt('/verify-email?token=tok123')
     expect(await screen.findByText('Email verified. You can now sign in.')).toBeInTheDocument()
     const posts = calls.filter((c) => c.path === '/api/auth/verify-email')
-    expect(posts).toEqual([{ method: 'POST', path: '/api/auth/verify-email', body: { token: 'tok123' } }])
+    expect(posts).toEqual([{ method: 'POST', path: '/api/auth/verify-email', url: '/api/auth/verify-email', body: { token: 'tok123' } }])
     expect(window.location.search).not.toContain('token')
   })
 
