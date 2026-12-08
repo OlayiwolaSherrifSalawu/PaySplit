@@ -497,6 +497,22 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 - **`CheckEligibility(user, action)`:** the single gate for money actions. In M2 it allows an action iff the status is approved; otherwise it returns a reason and `nextStep`. Balance and limit checks come after it in M3/M4.
 - **Contexts stay decoupled:** `kyc/app` repeats the job kind string instead of importing payments. A test pins the two constants together.
 
+### M2 Task 6: Dojah and fake providers
+- **`kyc/adapters/dojah`:**
+  - NIN lookup: we compare the record ourselves. BVN validate: Dojah compares and returns per-field flags.
+  - Selfie is two calls: liveness, then face match against the ID photo.
+  - 15 s timeout; `AppId` plus the raw secret, no "Bearer".
+- **Fails closed:** response structs use pointer fields, so a field Dojah omits is nil, which means `ErrProviderUnavailable`, **never a pass**.
+- **Status codes:**
+  - 400/404/422 means Dojah refused the input: the ID wasn't found, or the image had no face. That counts as an attempt.
+  - 401/403/429/5xx, timeouts and unreadable JSON are **our** problem: a 503, not counted.
+- **No logging of personal data:** response bodies are never logged, and errors never include the key.
+- **`kyc/adapters/fake`:** for development without keys. It mirrors the sandbox identity (John Musa, 1982-01-01) but runs our real name and date comparison.
+- **Opt-in sandbox contract test** (`-tags sandbox`, never in CI) ran the real adapter against the real Dojah sandbox:
+  - NIN and BVN identity: full match.
+  - Selfie: liveness 98, face match 99.90 (NIN) and **99.81 (BVN)**.
+  - That confirms the BVN `selfie_verification` field, which the M2 spike had left unconfirmed.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
