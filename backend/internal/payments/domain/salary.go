@@ -44,6 +44,25 @@ func NextExpectedDate(day int, today time.Time) time.Time {
 	}
 }
 
+// CycleDate is this month's expected date (in Lagos) for the salary day:
+// the date the current cycle's salary is due.
+func CycleDate(day int, today time.Time) time.Time {
+	t := today.In(Lagos)
+	first := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, Lagos)
+	return time.Date(t.Year(), t.Month(), min(day, daysIn(first)), 0, 0, 0, 0, Lagos)
+}
+
+// Awaiting reports whether this cycle's salary is overdue: its date has
+// passed (the day after it has begun, in Lagos) and nothing has been paid
+// since that date. On the date itself the salary may still arrive.
+func Awaiting(day int, today time.Time, lastPaid *time.Time) bool {
+	due := CycleDate(day, today)
+	if today.In(Lagos).Before(due.AddDate(0, 0, 1)) {
+		return false
+	}
+	return lastPaid == nil || lastPaid.Before(due)
+}
+
 func daysIn(firstOfMonth time.Time) int {
 	return firstOfMonth.AddDate(0, 1, -1).Day()
 }

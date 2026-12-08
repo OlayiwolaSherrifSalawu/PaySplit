@@ -163,3 +163,56 @@ describe('Dashboard', () => {
     expect(await screen.findByRole('button', { name: 'Copy account number' })).toHaveTextContent('Copied')
   })
 })
+
+describe('Share and salary awaited', () => {
+  const approved = {
+    ...signedIn, ...destinations,
+    'GET /api/kyc': { status: 200, body: { status: 'approved', nextStep: 'done', idType: 'nin', idMasked: '*******8901' } },
+    'GET /api/salary-account': { status: 200, body: { status: 'ready', bankName: 'Wema', accountNumber: '7012345678', accountName: 'Ada Obi', balanceKobo: 0, balance: '0.00', recentPayments: [] } },
+  }
+
+  it('share falls back to copy', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    mockApi(approved)
+    const user = renderAt('/dashboard')
+    Object.defineProperty(navigator, 'share', { value: undefined, configurable: true })
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await user.click(await screen.findByRole('button', { name: 'Share account details' }))
+    expect(writeText).toHaveBeenCalledWith('Pay my salary into: Wema, 7012345678, Ada Obi')
+    expect(await screen.findByRole('button', { name: 'Share account details' })).toHaveTextContent('Copied')
+  })
+
+  it('shares with the system sheet when the browser can', async () => {
+    const share = vi.fn().mockResolvedValue(undefined)
+    mockApi(approved)
+    const user = renderAt('/dashboard')
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true })
+    await user.click(await screen.findByRole('button', { name: 'Share account details' }))
+    expect(share).toHaveBeenCalledWith({ title: 'My salary account', text: 'Pay my salary into: Wema, 7012345678, Ada Obi' })
+    Object.defineProperty(navigator, 'share', { value: undefined, configurable: true })
+  })
+
+  it('dashboard says salary still awaited', async () => {
+    mockApi({ ...approved, 'GET /api/salary-schedule': { status: 200, body: { day: 5, nextExpectedDate: '2027-01-05', awaiting: true, awaitingDate: '2026-12-05' } } })
+    renderAt('/dashboard')
+    expect(await screen.findByText('Salary expected Sat 5 Dec 2026 hasn’t arrived yet.')).toBeInTheDocument()
+  })
+
+  it('shares a receipt file when the browser can share files', async () => {
+    const share = vi.fn().mockResolvedValue(undefined)
+    mockApi({ ...signedIn, 'GET /api/transactions/t1': { status: 200, body: detail({ ...pending, status: 'successful' }, { receiptAvailable: true }) } })
+    const user = renderAt('/transactions/t1')
+    await screen.findByRole('link', { name: 'Download receipt' })
+    // The receipt is fetched as a file, then handed to the share sheet.
+    const pdf = new Response('%PDF-1.3', { status: 200, headers: { 'Content-Type': 'application/pdf' } })
+    vi.stubGlobal('fetch', vi.fn(async () => pdf))
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true })
+    Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true })
+    await user.click(screen.getByRole('button', { name: 'Share receipt' }))
+    expect(share).toHaveBeenCalledTimes(1)
+    const files = share.mock.calls[0][0].files as File[]
+    expect(files[0].name).toBe('paysplit-receipt-PS-1.pdf')
+    Object.defineProperty(navigator, 'share', { value: undefined, configurable: true })
+    Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true })
+  })
+})

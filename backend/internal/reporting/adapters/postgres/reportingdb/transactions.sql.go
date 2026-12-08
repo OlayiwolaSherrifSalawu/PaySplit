@@ -38,7 +38,7 @@ SELECT x.id, x.entry_reference, x.kind, x.created_at, x.amount_kobo, x.wallet_id
                ELSE COALESCE(t.status, 'pending')
            END)::text AS status,
            (CASE je.kind
-               WHEN 'salary_in' THEN 'Salary received'
+               WHEN 'salary_in' THEN (CASE WHEN sp.provider_reference LIKE 'SIM-%' THEN 'Salary received (test pay-in)' ELSE 'Salary received' END)
                WHEN 'split_wallet' THEN 'To ' || COALESCE(sl.destination_label, '')
                WHEN 'transfer_out' THEN 'Transfer to ' || COALESCE(t.account_name, '')
                WHEN 'transfer_failed' THEN 'Refund: transfer to ' || COALESCE(t.account_name, '') || ' failed'

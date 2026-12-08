@@ -2,7 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from './client'
 
 // Mirrors paymentsapp.SalaryView. day 0 = not set yet.
-export type SalarySchedule = { day: number; nextExpectedDate: string }
+// awaiting: this cycle's expected date (awaitingDate) has passed with no
+// salary since it.
+export type SalarySchedule = { day: number; nextExpectedDate: string; awaiting?: boolean; awaitingDate?: string }
 
 export const salarySchedule = () => api<SalarySchedule>('GET', '/salary-schedule')
 export const setSalaryDay = (day: number) => api<SalarySchedule>('PUT', '/salary-schedule', { day })

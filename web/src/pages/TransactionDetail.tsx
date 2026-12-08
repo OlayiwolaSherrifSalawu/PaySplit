@@ -2,8 +2,9 @@ import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { formatPaidAt } from '../api/money'
-import { receiptUrl, signedAmount, statusText, txTypeLabel, useTransaction } from '../api/transactions'
+import { receiptFile, receiptUrl, signedAmount, statusText, txTypeLabel, useTransaction } from '../api/transactions'
 import { AppShell, card, quietButton } from '../components/AppShell'
+import { ShareButton } from '../components/ShareButton'
 import { Alert } from '../components/ui'
 
 // TransactionDetail (FR-22): everything known about one movement, the
@@ -44,7 +45,12 @@ export default function TransactionDetail() {
               <Item label="Last attempt">{tx.lastAttemptAt && tx.attempts > 1 ? formatPaidAt(tx.lastAttemptAt) : ''}</Item>
             </dl>
             <div className="mt-4 flex flex-wrap gap-2">
-              {tx.receiptAvailable && <a href={receiptUrl(tx.id)} download className={quietButton}>Download receipt</a>}
+              {tx.receiptAvailable && (
+                <>
+                  <a href={receiptUrl(tx.id)} download className={quietButton}>Download receipt</a>
+                  <ShareButton label="Share receipt" title="PaySplit receipt" file={() => receiptFile(tx)} />
+                </>
+              )}
               {tx.executionId && <Link to="/splits" className={quietButton}>See the split run</Link>}
             </div>
           </section>

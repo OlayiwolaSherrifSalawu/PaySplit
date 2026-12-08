@@ -16,7 +16,7 @@ SELECT je.created_at,
        (CASE WHEN je.kind = 'transfer_out' AND t.reference IS NOT NULL THEN t.reference ELSE je.reference END)::text AS reference,
        (CASE la.kind WHEN 'salary' THEN 'Salary account' ELSE 'Wallet: ' || COALESCE(w.name, '') END)::text AS account,
        (CASE je.kind
-           WHEN 'salary_in' THEN 'Salary received'
+           WHEN 'salary_in' THEN (CASE WHEN sp.provider_reference LIKE 'SIM-%' THEN 'Salary received (test pay-in)' ELSE 'Salary received' END)
            WHEN 'split_wallet' THEN 'To ' || COALESCE(sl.destination_label, '')
            WHEN 'transfer_out' THEN 'Transfer to ' || COALESCE(t.account_name, '')
            WHEN 'transfer_failed' THEN 'Refund: transfer to ' || COALESCE(t.account_name, '') || ' failed'
@@ -32,6 +32,8 @@ LEFT JOIN wallets w ON la.kind = 'wallet' AND w.id = la.owner_id
 LEFT JOIN transfers t ON je.kind IN ('transfer_out', 'transfer_failed', 'transfer_reversed')
     AND t.id::text = split_part(je.reference, ':', 2) AND t.user_id = @user_id::uuid
 LEFT JOIN split_lines sl ON sl.entry_id = je.id
+-- an admin's simulated pay-in has a SIM- reference: label it a test (FR-32)
+LEFT JOIN salary_payments sp ON sp.entry_id = je.id
 -- the wallet on the other side of a withdrawal, for the salary line's words
 LEFT JOIN LATERAL (
     SELECT w2.name FROM postings p2

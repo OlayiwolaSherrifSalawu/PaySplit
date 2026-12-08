@@ -90,5 +90,13 @@ export const receiptUrl = (id: string) => `/api/transactions/${encodeURIComponen
 export const statementUrl = (from: string, to: string, format: 'csv' | 'pdf') =>
   `/api/statements?${new URLSearchParams({ from, to, format }).toString()}`
 
+// receiptFile fetches the receipt PDF as a File, for the share sheet.
+export async function receiptFile(tx: Pick<Tx, 'id' | 'reference'>): Promise<File> {
+  const res = await fetch(receiptUrl(tx.id), { credentials: 'same-origin' })
+  if (!res.ok) throw new Error(`receipt ${res.status}`)
+  const name = `paysplit-receipt-${tx.reference.replace(/[^A-Za-z0-9._-]+/g, '-')}.pdf`
+  return new File([await res.arrayBuffer()], name, { type: 'application/pdf' })
+}
+
 // lagosDate is a date as YYYY-MM-DD on the Lagos calendar.
 export const lagosDate = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' })

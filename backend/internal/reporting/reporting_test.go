@@ -592,3 +592,41 @@ func TestTransferAttemptsInDetail(t *testing.T) {
 		t.Fatalf("detail = %+v, %v", d, err)
 	}
 }
+
+// FR-32: an admin's simulated pay-in (provider reference SIM-…) is labelled
+// as a test, so nobody mistakes it for a real salary.
+func TestTestPayInLabelled(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := e.user(t)
+	acct, _ := ledgerpg.EnsureAccount(ctx, e.pool, ledger.KindSalary, &u)
+	clearing, _ := ledgerpg.ProviderClearing(ctx, e.pool)
+	ref := "SIM-" + uuid.NewString()
+	entry, err := ledgerpg.Post(ctx, e.pool, ledger.Entry{Reference: "salary:monnify:" + ref, Kind: "salary_in",
+		Postings: []ledger.Posting{{AccountID: clearing, Amount: -500000}, {AccountID: acct, Amount: 500000}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO salary_payments (user_id, provider, provider_reference, amount_kobo, paid_at, entry_id)
+		VALUES ($1,'monnify',$2,500000,now(),$3)`, u, ref, entry); err != nil {
+		t.Fatal(err)
+	}
+	e.salary(t, u, 100000) // a real one
+	items := e.list(t, u, app.TxFilter{})
+	var test, real int
+	for _, v := range items {
+		switch v.Description {
+		case "Salary received (test pay-in)":
+			test++
+		case "Salary received":
+			real++
+		}
+	}
+	if test != 1 || real != 1 {
+		t.Fatalf("descriptions = %+v", items)
+	}
+	st, err := e.svc.StatementBetween(ctx, u, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	if err != nil || st.Lines[0].Description != "Salary received (test pay-in)" {
+		t.Fatalf("statement = %+v, %v", st.Lines, err)
+	}
+}

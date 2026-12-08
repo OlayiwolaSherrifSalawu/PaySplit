@@ -1037,3 +1037,17 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Test helper:** `mockApi` now records the full URL (query string included), so a test can assert `status=failed` was sent. Two exact-shape assertions were updated to include it.
 - **Lint caught `new Date()` during render** (React purity). It moved into the lazy `useState` initialiser, which runs once.
 - **Tests (`transactions.test.tsx`, 10):** list and Processing, attempt 2, filters sent on apply only, load more with the cursor, statement links, failed detail with next step and no receipt, receipt link, not found, dashboard figures with Run now, copy. All failed first, then passed.
+
+### M5 Task 20: share, test pay-in labels, salary awaited (FR-07, FR-08, FR-21, FR-23, FR-32)
+- **`ShareButton`:** uses the system share sheet (`navigator.share`) when the browser has one, mostly phones. Otherwise text is **copied** ("Copied") and a file is **downloaded**, so the button always does something. Closing the share sheet (`AbortError`) isn't treated as a failure.
+  - **Account details** share as "Pay my salary into: Wema, 7012345678, Ada Obi".
+  - **A receipt** is fetched as a PDF `File`. If `navigator.canShare({files})`, it goes to the share sheet; otherwise it downloads.
+- **Test pay-ins:** an admin's simulated pay-in has a `SIM-` provider reference. The transaction list, detail and statement call it **"Salary received (test pay-in)"**, so nobody mistakes it for real salary. (The admin "Test" badge and test totals come with the admin reporting in Task 6.)
+- **Salary awaited:**
+  - `CycleDate(day, today)` is this month's expected date, with the 31st clamped to short months.
+  - `Awaiting` is true when the day **after** it has begun in Lagos and no salary was paid on or after it. On the date itself the salary may still arrive that evening, so it isn't late yet.
+  - The salary schedule API returns `awaiting` and `awaitingDate`, and the dashboard says "Salary expected Sat 5 Dec 2026 hasn't arrived yet."
+- **jsdom quirks:**
+  - a `Blob` made by jsdom can't go into undici's `Response`, so the test uses a string body;
+  - `res.arrayBuffer()` feeds `new File([...])` in every environment, where `blob()` didn't.
+- **Tests:** `TestSalaryAwaiting` (fixed clocks: the 7th with nothing since the 5th → awaited; paid on the 6th → not; the 3rd → not; the 5th at 23:00 → not yet; the 6th at 00:30 → awaited), `TestTestPayInLabelled` (list and statement). Web: share falls back to copy, the share sheet, salary still awaited, receipt file share. All failed first, then passed.

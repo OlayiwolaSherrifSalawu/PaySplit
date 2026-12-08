@@ -13,6 +13,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	ledgerpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/adapters/postgres"
+	ledger "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/domain"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/fakebank"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/monnify"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/postgres"
@@ -310,5 +312,49 @@ func (e *moneyEnv) exec(t *testing.T, q string, args ...any) {
 	t.Helper()
 	if _, err := e.pool.Exec(context.Background(), q, args...); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// FR-08, FR-21: salary is "awaited" once this cycle's expected date has
+// passed (Lagos) with no salary payment since that date.
+func TestSalaryAwaiting(t *testing.T) {
+	e := newMoneyEnv(t)
+	ctx := context.Background()
+	user, _ := e.customer(t)
+	at := func(day, hour int) time.Time { return time.Date(2026, 12, day, hour, 0, 0, 0, domain.Lagos) }
+	e.svc.Now = func() time.Time { return at(7, 9) }
+	v, err := e.svc.SetSalaryDay(ctx, user, 5)
+	if err != nil || !v.Awaiting || v.AwaitingDate != "2026-12-05" {
+		t.Fatalf("the 7th, nothing since the 5th: %+v, %v", v, err)
+	}
+	// A payment on the 6th arrived after the expected date: not awaited.
+	acct, _ := ledgerpg.EnsureAccount(ctx, e.pool, ledger.KindSalary, &user)
+	clearing, _ := ledgerpg.ProviderClearing(ctx, e.pool)
+	ref := "TEST|" + uuid.NewString()
+	entry, err := ledgerpg.Post(ctx, e.pool, ledger.Entry{Reference: "salary:test:" + ref, Kind: "salary_in",
+		Postings: []ledger.Posting{{AccountID: clearing, Amount: -100000}, {AccountID: acct, Amount: 100000}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO salary_payments (user_id, provider, provider_reference, amount_kobo, paid_at, entry_id)
+		VALUES ($1, 'test', $2, 100000, $3, $4)`, user, ref, at(6, 10), entry); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := e.svc.GetSalarySchedule(ctx, user); v.Awaiting {
+		t.Fatalf("paid on the 6th: %+v", v)
+	}
+	// On the 3rd, the 5th hasn't come yet.
+	e.svc.Now = func() time.Time { return time.Date(2027, 1, 3, 9, 0, 0, 0, domain.Lagos) }
+	if v, _ := e.svc.GetSalarySchedule(ctx, user); v.Awaiting {
+		t.Fatalf("the 3rd: %+v", v)
+	}
+	// On the 5th itself it may still arrive later today.
+	e.svc.Now = func() time.Time { return time.Date(2027, 1, 5, 23, 0, 0, 0, domain.Lagos) }
+	if v, _ := e.svc.GetSalarySchedule(ctx, user); v.Awaiting {
+		t.Fatalf("the 5th: %+v", v)
+	}
+	e.svc.Now = func() time.Time { return time.Date(2027, 1, 6, 0, 30, 0, 0, domain.Lagos) }
+	if v, _ := e.svc.GetSalarySchedule(ctx, user); !v.Awaiting || v.AwaitingDate != "2027-01-05" {
+		t.Fatalf("the 6th of January: %+v", v)
 	}
 }

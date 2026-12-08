@@ -13,6 +13,7 @@ import { statusLabel as runStatus, useSplitHistory } from '../api/splits'
 import { useTransactions } from '../api/transactions'
 import { useWallets } from '../api/wallets'
 import { CopyButton } from '../components/CopyButton'
+import { ShareButton } from '../components/ShareButton'
 import { TxRow } from '../components/TxRow'
 
 export default function Dashboard() {
@@ -22,6 +23,7 @@ export default function Dashboard() {
   return (
     <AppShell>
       <h1 className="text-2xl font-semibold text-slate-900">Welcome, {user.firstName}</h1>
+      <SalaryAwaited />
       {kyc?.status === 'approved' && <MonthCard />}
       {kyc?.status === 'approved' && <SalaryAccountCard />}
       <KycCard />
@@ -66,7 +68,11 @@ function SalaryAccountCard() {
             </div>
             <div><dt className="text-slate-500">Account name</dt><dd className="font-medium text-slate-900">{acct.accountName}</dd></div>
           </dl>
-          <p className="mt-2 text-sm text-slate-600">Give your employer these details to have your salary paid into PaySplit.</p>
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+            Give your employer these details to have your salary paid into PaySplit.
+            <ShareButton label="Share account details" title="My salary account"
+              text={`Pay my salary into: ${acct.bankName}, ${acct.accountNumber}, ${acct.accountName}`} />
+          </p>
           <h3 className="mt-5 text-sm font-semibold text-slate-900">Recent salary payments</h3>
           {acct.recentPayments.length === 0 ? (
             <p className="mt-1 text-sm text-slate-600">No salary received yet.</p>
@@ -83,6 +89,18 @@ function SalaryAccountCard() {
         </>
       )}
     </section>
+  )
+}
+
+// SalaryAwaited says plainly when this cycle's salary is late, so the
+// customer isn't left wondering why nothing was split (FR-08, FR-21).
+function SalaryAwaited() {
+  const { data: schedule } = useSalarySchedule()
+  if (!schedule?.awaiting || !schedule.awaitingDate) return null
+  return (
+    <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+      Salary expected {formatDate(schedule.awaitingDate)} hasn’t arrived yet.
+    </p>
   )
 }
 
