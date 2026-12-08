@@ -4,6 +4,7 @@
 package reporting_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	paypg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/postgres"
 	payapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/database/dbtest"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/reporting/adapters/pdf"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/reporting/adapters/postgres"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/reporting/app"
 	splitpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/adapters/postgres"
@@ -420,5 +422,124 @@ func TestTransactionDetail(t *testing.T) {
 	}
 	if _, err := e.svc.Transaction(ctx, e.user(t), tr.ID); !errors.Is(err, app.ErrNotFound) {
 		t.Fatalf("other user: %v", err)
+	}
+}
+
+func (e *env) balance(t *testing.T, kind string, owner uuid.UUID) int64 {
+	t.Helper()
+	acct, err := ledgerpg.FindAccount(context.Background(), e.pool, kind, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := ledgerpg.Balance(context.Background(), e.pool, acct)
+	return b
+}
+
+// The period is cut by instants (clock_timestamp), because the ledger
+// stamps created_at itself and its rows can't be edited.
+func TestStatementReconciles(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := e.user(t)
+	rent := e.wallet(t, u, "Rent")
+	ben := e.beneficiary(t, u)
+	e.salary(t, u, 10000000)
+	var t1 time.Time
+	if err := e.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&t1); err != nil {
+		t.Fatal(err)
+	}
+	e.rule(t, u, splitapp.RuleInput{Name: "Rent", DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "30000", Priority: 1})
+	e.rule(t, u, splitapp.RuleInput{Name: "Mum", DestinationType: "beneficiary", DestinationID: ben, AmountKind: "fixed", Amount: "10000", Priority: 2})
+	if _, err := e.split.RunNow(ctx, u, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.dest.Withdraw(ctx, u, rent, uuid.New(), "5000"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := e.svc.StatementBetween(ctx, u, t1, time.Now().Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.OpeningKobo != 10000000 || !st.Reconciles() {
+		t.Fatalf("statement = %+v", st)
+	}
+	live := e.balance(t, ledger.KindSalary, u) + e.balance(t, ledger.KindWallet, rent)
+	if st.ClosingKobo != live || live != 9000000 {
+		t.Fatalf("closing = %d, live balances = %d", st.ClosingKobo, live)
+	}
+	// The allocation is two lines: out of salary, into the wallet.
+	var out, in bool
+	for _, l := range st.Lines {
+		if l.Description == "To Rent" && l.Account == "Salary account" && l.OutKobo == 3000000 {
+			out = true
+		}
+		if l.Description == "To Rent" && l.Account == "Wallet: Rent" && l.InKobo == 3000000 {
+			in = true
+		}
+	}
+	if !out || !in || len(st.Lines) != 5 {
+		t.Fatalf("lines = %+v", st.Lines)
+	}
+}
+
+// A spreadsheet runs a cell that starts with = + - or @ as a formula. The
+// CSV prefixes such cells with ' so customer text can never execute.
+func TestStatementCSVEscapesFormulas(t *testing.T) {
+	st := app.Statement{Customer: "Ada Obi", From: "2026-12-01", To: "2026-12-31", OpeningKobo: 100000, InKobo: 5000, ClosingKobo: 105000,
+		Lines: []app.StatementLine{{Date: time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC), Reference: "@ref", Account: "Wallet: =x",
+			Description: `=HYPERLINK("x")`, InKobo: 5000}}}
+	var b bytes.Buffer
+	if err := app.WriteStatementCSV(&b, st); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	if !strings.HasPrefix(out, "Date,Reference,Account,Description,Money in,Money out\n") {
+		t.Fatalf("header: %q", out)
+	}
+	if !strings.Contains(out, `'=HYPERLINK(""x"")`) || !strings.Contains(out, "'@ref") {
+		t.Fatalf("not escaped: %q", out)
+	}
+	rows := strings.Split(strings.TrimSpace(out), "\n")
+	if last := rows[len(rows)-1]; !strings.Contains(last, "Closing balance") || !strings.Contains(last, "1050.00") {
+		t.Fatalf("last row = %q", last)
+	}
+}
+
+func TestStatementValidation(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	cases := []struct{ from, to, field string }{
+		{"2026-12-10", "2026-12-01", "to"},
+		{"2025-01-01", "2026-02-05", "to"},
+		{"2026-13-01", "2026-12-31", "from"},
+		{"2026-12-01", "tomorrow", "to"},
+	}
+	for _, c := range cases {
+		var ve app.ValidationError
+		if _, err := e.svc.Statement(context.Background(), u, c.from, c.to); !errors.As(err, &ve) || ve.Fields[c.field] == "" {
+			t.Errorf("%s..%s: err = %v; want field %s", c.from, c.to, err, c.field)
+		}
+	}
+	if _, err := e.svc.Statement(context.Background(), u, "2026-12-01", "2026-12-31"); err != nil {
+		t.Fatalf("valid period: %v", err)
+	}
+}
+
+func TestReceiptOnlyWhenSuccessful(t *testing.T) {
+	e := newEnv(t)
+	s := e.scenario(t)
+	ctx := context.Background()
+	tr := byType(e.list(t, s.user, app.TxFilter{}), app.TypeTransfer)[0]
+	if _, err := e.svc.Receipt(ctx, s.user, tr.ID); !errors.Is(err, app.ErrReceiptUnavailable) {
+		t.Fatalf("pending: %v", err)
+	}
+	e.event(t, s, payapp.PayoutSuccess)
+	d, err := e.svc.Receipt(ctx, s.user, tr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := pdf.Receipt(d, "Ada Obi")
+	if err != nil || !bytes.HasPrefix(b, []byte("%PDF")) {
+		t.Fatalf("receipt pdf: %v", err)
 	}
 }

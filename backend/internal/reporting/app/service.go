@@ -91,6 +91,10 @@ type Cursor struct {
 type Store interface {
 	Transactions(ctx context.Context, userID uuid.UUID, f TxFilter, after *Cursor, limit int) ([]TxRecord, error)
 	Transaction(ctx context.Context, userID, entryID uuid.UUID) (TxRecord, error) // ErrNotFound
+	// StatementData is the balance before from, and every posting on the
+	// customer's accounts in [from, to), oldest first.
+	StatementData(ctx context.Context, userID uuid.UUID, from, to time.Time) (opening int64, lines []StatementLine, err error)
+	CustomerName(ctx context.Context, userID uuid.UUID) (string, error) // ErrNotFound
 }
 
 type Service struct {

@@ -966,3 +966,22 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Another customer's entry is 404, not 403.** Its existence isn't theirs to know.
 - **The plan said the wallet split kind was `split`; the code uses `split_wallet`.** A test caught it (the allocation row was missing). Lesson: test a read model against data written by the real services, not hand-made rows.
 - **Tests (`reporting_test.go`), with data made by the real split, payments-webhook and withdraw services:** types and directions, the transfer lifecycle (pending → successful → reversed plus a reversal row), the failed-transfer refund and next step, every filter, paging (30 rows → 25 + 5, no overlap, bad cursor → 400), a deleted destination keeping its label, and detail plus ownership.
+
+### M5 Task 2: statements (CSV and PDF) and receipts (FR-23)
+- **A statement is the customer's money (salary account plus wallets) over a period.**
+  - Opening = the sum of their postings before the period.
+  - Then one line per posting in the period, so a wallet allocation is two lines (out of salary, into the wallet), and a transfer to a beneficiary is one line out.
+  - Closing is computed: opening + in − out.
+  - `Reconciles()` checks the arithmetic, and the test also checks closing against the **live ledger balances** (salary + wallet = ₦90,000).
+- **Periods are Lagos calendar dates, both inclusive:** "2026-12-01".."2026-12-31" becomes the instants [Dec 1 00:00 WAT, Jan 1 00:00 WAT).
+  - WAT is a fixed UTC+1 zone, because Nigeria has no daylight saving, so no zone database is needed.
+  - Up to 366 days. Bad dates → 400 on the field.
+- **Testing a period without editing the append-only ledger:** read `clock_timestamp()` between the salary and the split, and cut the period there.
+- **CSV injection:** a spreadsheet runs a cell starting with `= + - @` (or a tab or CR) as a formula. Customer text such as wallet names and references gets a leading `'`. `encoding/csv` does the quoting (`"` → `""`). Amounts are plain decimals (`30000.00`) so spreadsheets read them as numbers.
+- **PDFs with go-pdf/fpdf** (pure Go, no headless browser):
+  - The core Helvetica font has no ₦, so amounts read "NGN 30,000.00".
+  - Text is translated from UTF-8 to cp1252, which keeps "·".
+  - Long references are cut with "...".
+  - It's an A4 table with a header row repeated on each new page, and "page X of Y".
+- **Receipts only for successful transactions:** a receipt for a pending transfer would promise something that might still fail (`ErrReceiptUnavailable`).
+- **Tests:** `TestStatementReconciles`, `TestStatementCSVEscapesFormulas`, `TestStatementValidation`, `TestReceiptOnlyWhenSuccessful`, and in the pdf package, `TestStatementPDF` and `TestReceiptPDF`, which turn compression off through an unexported var to read the text. All failed first, then passed. I also rendered samples and looked at them.

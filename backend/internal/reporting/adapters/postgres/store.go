@@ -4,9 +4,12 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/reporting/adapters/postgres/reportingdb"
@@ -69,4 +72,33 @@ func record(r reportingdb.TransactionsRow) app.TxRecord {
 		Trigger: r.RunTrigger, TransferID: r.TransferID, TransferRef: r.TransferReference, AccountName: r.AccountName,
 		BankName: r.BankName, AccountNumber: r.AccountNumber, FailureReason: r.FailureReason,
 		TransferProvider: r.TransferProviderReference, SalaryProvider: r.SalaryProviderReference}
+}
+
+func (s *Store) StatementData(ctx context.Context, userID uuid.UUID, from, to time.Time) (int64, []app.StatementLine, error) {
+	opening, err := s.q.StatementOpening(ctx, reportingdb.StatementOpeningParams{UserID: userID, FromAt: from})
+	if err != nil {
+		return 0, nil, err
+	}
+	rows, err := s.q.StatementLines(ctx, reportingdb.StatementLinesParams{UserID: userID, FromAt: from, ToAt: to})
+	if err != nil {
+		return 0, nil, err
+	}
+	lines := make([]app.StatementLine, len(rows))
+	for i, r := range rows {
+		lines[i] = app.StatementLine{Date: r.CreatedAt, Reference: r.Reference, Account: r.Account, Description: r.Description}
+		if r.Amount > 0 {
+			lines[i].InKobo = r.Amount
+		} else {
+			lines[i].OutKobo = -r.Amount
+		}
+	}
+	return opening, lines, nil
+}
+
+func (s *Store) CustomerName(ctx context.Context, userID uuid.UUID) (string, error) {
+	name, err := s.q.CustomerName(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", app.ErrNotFound
+	}
+	return name, err
 }
