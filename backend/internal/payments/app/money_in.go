@@ -1,0 +1,150 @@
+package app
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+
+	ledger "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/domain"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/shared/money"
+)
+
+// Outcome says what a webhook delivery did. Every outcome is acknowledged
+// to the provider (HTTP 200) so it stops retrying.
+type Outcome string
+
+const (
+	OutcomeCredited       Outcome = "credited"
+	OutcomeDuplicate      Outcome = "duplicate"       // already recorded: a retry
+	OutcomeIgnored        Outcome = "ignored"         // not an event we act on
+	OutcomeUnknownAccount Outcome = "unknown_account" // no such salary account
+)
+
+// MaxPayInKobo caps one simulated pay-in at ₦10,000,000.
+const MaxPayInKobo = 10_000_000_00
+
+var ErrNoSalaryAccount = errors.New("payments: customer has no salary account yet")
+
+// KindEmailSend and the email payload shape are the notifications
+// context's contract (repeated here so payments doesn't import it).
+const KindEmailSend = "email.send"
+
+// HandleWebhook is the single entry point for incoming payments: the real
+// webhook route and the admin's simulated pay-in both come through here.
+// The signature is checked on the raw bytes before anything is parsed.
+func (s *Service) HandleWebhook(ctx context.Context, body []byte, signature string) (Outcome, error) {
+	if !s.Codec.Verify(body, signature) {
+		return "", ErrBadSignature
+	}
+	ev, err := s.Codec.Parse(body)
+	if errors.Is(err, ErrIgnoredEvent) {
+		return OutcomeIgnored, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.receive(ctx, ev)
+}
+
+// receive records one payment exactly once. The ledger entry's reference is
+// derived from the provider's transaction reference, so a second delivery
+// (even one running at the same moment) hits the unique index and becomes a
+// no-op; the payment row and the email are only written after that.
+func (s *Service) receive(ctx context.Context, ev PaymentEvent) (Outcome, error) {
+	if ev.PaidAt.IsZero() {
+		ev.PaidAt = s.Now()
+	}
+	outcome := OutcomeCredited
+	err := s.Store.InTx(ctx, func(tx Tx) error {
+		_, cust, err := tx.VirtualAccountByRef(ctx, ev.AccountReference)
+		if errors.Is(err, ErrNotFound) {
+			outcome = OutcomeUnknownAccount
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		salary, err := tx.SalaryAccountID(ctx, cust.UserID)
+		if err != nil {
+			return err
+		}
+		clearing, err := tx.ClearingAccountID(ctx)
+		if err != nil {
+			return err
+		}
+		entry, err := tx.Post(ctx, ledger.Entry{
+			Reference: "salary:" + ev.Provider + ":" + ev.TransactionReference,
+			Kind:      "salary_in",
+			Memo:      "Salary received",
+			Postings: []ledger.Posting{
+				{AccountID: clearing, Amount: -ev.AmountKobo},
+				{AccountID: salary, Amount: ev.AmountKobo},
+			},
+		})
+		if errors.Is(err, ErrDuplicateEntry) {
+			outcome = OutcomeDuplicate
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := tx.InsertSalaryPayment(ctx, SalaryPayment{UserID: cust.UserID, Provider: ev.Provider,
+			Reference: ev.TransactionReference, AmountKobo: ev.AmountKobo, PaidAt: ev.PaidAt, EntryID: entry}); err != nil {
+			return err
+		}
+		balance, err := tx.SalaryBalance(ctx, cust.UserID)
+		if err != nil {
+			return err
+		}
+		// Queued in the same transaction (outbox): no email for a payment
+		// that rolled back, and no recorded payment without its email.
+		return tx.Enqueue(ctx, KindEmailSend, map[string]any{
+			"to": cust.Email, "toName": cust.FirstName, "template": "salary_received",
+			"data": map[string]string{"firstName": cust.FirstName,
+				"amount": money.FormatNaira(ev.AmountKobo), "balance": money.FormatNaira(balance)},
+		})
+	})
+	if err != nil {
+		return "", err
+	}
+	return outcome, nil
+}
+
+// PayInResult is what the admin sees after a simulated pay-in.
+type PayInResult struct {
+	Outcome   Outcome `json:"outcome"`
+	Reference string  `json:"reference"`
+}
+
+// PayIn simulates an employer paying salary into the customer's account
+// (FR-32). The sandbox has no API to trigger a real transfer, so we build
+// the provider's webhook, sign it with the provider secret, and hand it to
+// HandleWebhook: the same checks and the same recording as real money.
+// The caller (the admin route) checks KYC eligibility first.
+func (s *Service) PayIn(ctx context.Context, userID uuid.UUID, amount string) (PayInResult, error) {
+	kobo, err := money.ParseNaira(amount)
+	if err != nil {
+		return PayInResult{}, ValidationError{Fields: map[string]string{"amount": "Enter an amount like 250000 or 250000.50"}}
+	}
+	if kobo > MaxPayInKobo {
+		return PayInResult{}, ValidationError{Fields: map[string]string{"amount": "A single pay-in can be at most ₦10,000,000"}}
+	}
+	va, err := s.Store.VirtualAccount(ctx, userID)
+	if errors.Is(err, ErrNotFound) {
+		return PayInResult{}, ErrNoSalaryAccount
+	}
+	if err != nil {
+		return PayInResult{}, err
+	}
+	ref := "SIM-" + uuid.NewString()
+	body, sig, err := s.Codec.Build(PaymentEvent{AccountReference: va.Reference, TransactionReference: ref, AmountKobo: kobo, PaidAt: s.Now()})
+	if err != nil {
+		return PayInResult{}, err
+	}
+	out, err := s.HandleWebhook(ctx, body, sig)
+	if err != nil {
+		return PayInResult{}, err
+	}
+	return PayInResult{Outcome: out, Reference: ref}, nil
+}

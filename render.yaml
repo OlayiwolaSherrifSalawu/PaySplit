@@ -21,6 +21,12 @@ services:
         sync: false # secret: set in the Render dashboard (sandbox App ID)
       - key: DOJAH_SECRET_KEY
         sync: false # secret: set in the Render dashboard (sandbox secret key)
+      - key: MONNIFY_API_KEY
+        sync: false # secret: Monnify sandbox API key
+      - key: MONNIFY_SECRET_KEY
+        sync: false # secret: Monnify sandbox secret key (also verifies webhooks)
+      - key: MONNIFY_CONTRACT_CODE
+        sync: false # Monnify sandbox contract code
       - key: ID_HASH_KEY
         generateValue: true # Render creates a random secret; set once, never change
       - key: TRUSTED_PROXY_HOPS

@@ -145,6 +145,7 @@ describe('Dashboard cards', () => {
       ...signedIn,
       ...unsetSalary,
       'GET /api/kyc': { status: 200, body: view({ status: 'approved', nextStep: 'done', idType: 'nin', idMasked: '*******6789' }) },
+      'GET /api/salary-account': { status: 200, body: { status: 'pending', bankName: '', accountNumber: '', accountName: '', balanceKobo: 0, balance: '0.00', recentPayments: [] } },
     })
     renderAt('/dashboard')
     expect(await screen.findByText('Salary account: being set up')).toBeInTheDocument()

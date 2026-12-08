@@ -98,13 +98,14 @@ func testIDKey() []byte {
 func (e *env) applicant(t *testing.T) app.Applicant {
 	t.Helper()
 	var id uuid.UUID
+	email := dbtest.UniqueEmail(t)
 	err := e.pool.QueryRow(context.Background(),
 		`INSERT INTO users (first_name, last_name, email, password_hash, email_verified_at) VALUES ('John','Musa',$1,'x',now()) RETURNING id`,
-		dbtest.UniqueEmail(t)).Scan(&id)
+		email).Scan(&id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return app.Applicant{UserID: id, FirstName: "John", LastName: "Musa"}
+	return app.Applicant{UserID: id, FirstName: "John", LastName: "Musa", Email: email}
 }
 
 func (e *env) profiled(t *testing.T) app.Applicant {

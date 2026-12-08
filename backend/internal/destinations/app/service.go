@@ -1,0 +1,86 @@
+// Package app holds the wallet and beneficiary use cases. Creating them is
+// configuration, so it is allowed before KYC approval; moving money into or
+// out of them (M4) is not.
+package app
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/domain"
+)
+
+const (
+	MaxWallets       = domain.MaxWallets
+	MaxBeneficiaries = domain.MaxBeneficiaries
+)
+
+var (
+	ErrNotFound            = errors.New("destinations: not found")
+	ErrWalletNotEmpty      = errors.New("destinations: wallet still holds money")
+	ErrBeneficiaryExists   = errors.New("destinations: beneficiary already saved")
+	ErrNameTaken           = errors.New("destinations: wallet name taken")
+	ErrProviderUnavailable = errors.New("destinations: bank lookup unavailable")
+	ErrAccountNotFound     = errors.New("destinations: bank account not found")
+)
+
+// ValidationError carries one message per invalid field.
+type ValidationError struct{ Fields map[string]string }
+
+func (e ValidationError) Error() string { return "destinations: invalid input" }
+
+func invalid(field, msg string) error { return ValidationError{Fields: map[string]string{field: msg}} }
+
+type Bank struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+// BankDirectory is the provider's bank list and account-name lookup.
+type BankDirectory interface {
+	Banks(ctx context.Context) ([]Bank, error)                                       // ErrProviderUnavailable
+	ResolveAccountName(ctx context.Context, bankCode, number string) (string, error) // ErrAccountNotFound / ErrProviderUnavailable
+}
+
+type Wallet struct {
+	ID          uuid.UUID
+	Name        string
+	TargetKobo  *int64
+	BalanceKobo int64
+}
+
+type Beneficiary struct {
+	ID                                             uuid.UUID
+	BankCode, BankName, AccountNumber, AccountName string
+}
+
+type Store interface {
+	ListWallets(ctx context.Context, userID uuid.UUID) ([]Wallet, error)
+	ListBeneficiaries(ctx context.Context, userID uuid.UUID) ([]Beneficiary, error)
+	InTx(ctx context.Context, fn func(Tx) error) error
+}
+
+type Tx interface {
+	LockUser(ctx context.Context, userID uuid.UUID) error
+	CountWallets(ctx context.Context, userID uuid.UUID) (int, error)
+	InsertWallet(ctx context.Context, userID uuid.UUID, name string, target *int64) (Wallet, error) // ErrNameTaken
+	WalletForUpdate(ctx context.Context, userID, id uuid.UUID) (Wallet, error)                      // ErrNotFound; with balance
+	UpdateWallet(ctx context.Context, userID, id uuid.UUID, name string, target *int64) (Wallet, error)
+	ArchiveWallet(ctx context.Context, userID, id uuid.UUID, now time.Time) error
+	CountBeneficiaries(ctx context.Context, userID uuid.UUID) (int, error)
+	InsertBeneficiary(ctx context.Context, userID uuid.UUID, b Beneficiary) (Beneficiary, error) // ErrBeneficiaryExists
+	ArchiveBeneficiary(ctx context.Context, userID, id uuid.UUID, now time.Time) error           // ErrNotFound
+}
+
+type Service struct {
+	Store Store
+	Banks BankDirectory
+	Now   func() time.Time
+}
+
+func NewService(store Store, banks BankDirectory, now func() time.Time) *Service {
+	return &Service{Store: store, Banks: banks, Now: now}
+}

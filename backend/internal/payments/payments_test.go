@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/fakebank"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/monnify"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/postgres"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/domain"
@@ -25,7 +27,7 @@ func setup(t *testing.T) (*app.Service, uuid.UUID) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 8, 9, 0, 0, 0, domain.Lagos)
-	return app.NewService(postgres.NewStore(pool), func() time.Time { return now }), id
+	return app.NewService(postgres.NewStore(pool), &fakebank.Provider{}, monnify.Webhook{Secret: []byte("x")}, sealKey, func() time.Time { return now }), id
 }
 
 func TestSalaryScheduleUnset(t *testing.T) {

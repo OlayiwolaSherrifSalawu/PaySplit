@@ -1,0 +1,104 @@
+package paymentshttp
+
+import (
+	"errors"
+	"io"
+	"net/http"
+
+	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
+	paymentsapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/httpserver"
+)
+
+// A real Monnify webhook is about 2 KB.
+const maxWebhookBytes = 64 << 10
+
+// webhook answers 401 for a bad signature, 400 for a signed body we can't
+// read, and 200 for everything else (credited, duplicate, ignored, unknown
+// account) so the provider stops retrying. 5xx only when we failed: then a
+// retry is exactly what we want.
+func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBytes))
+	if err != nil {
+		httpserver.WriteError(w, http.StatusRequestEntityTooLarge, "body_too_large", "Request body too large.", nil)
+		return
+	}
+	out, err := h.svc.HandleWebhook(r.Context(), body, r.Header.Get("monnify-signature"))
+	switch {
+	case errors.Is(err, paymentsapp.ErrBadSignature):
+		h.log.Warn("webhook signature rejected", "provider", "monnify")
+		httpserver.WriteError(w, http.StatusUnauthorized, "bad_signature", "Signature invalid.", nil)
+		return
+	case errors.Is(err, paymentsapp.ErrBadPayload):
+		h.log.Warn("webhook payload unreadable", "provider", "monnify")
+		httpserver.WriteError(w, http.StatusBadRequest, "bad_payload", "Payload invalid.", nil)
+		return
+	case err != nil:
+		h.log.Error("webhook failed", "provider", "monnify", "err", err)
+		httpserver.WriteError(w, http.StatusInternalServerError, "internal_error", "Try again later.", nil)
+		return
+	}
+	if out == paymentsapp.OutcomeUnknownAccount {
+		// Money arrived for an account we don't know: needs a human.
+		h.log.Error("webhook for unknown salary account", "provider", "monnify")
+	} else {
+		h.log.Info("webhook processed", "provider", "monnify", "outcome", out)
+	}
+	httpserver.WriteJSON(w, http.StatusOK, map[string]string{"status": string(out)})
+}
+
+func (h *Handler) salaryAccount(w http.ResponseWriter, r *http.Request) {
+	p, _ := identityhttp.PrincipalFrom(r.Context())
+	v, err := h.svc.SalaryAccount(r.Context(), p.User.ID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusOK, v)
+}
+
+// payIn is the admin's simulated salary payment (FR-32): only for a
+// customer who passed KYC and already has a salary account.
+func (h *Handler) payIn(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Email  string `json:"email"`
+		Amount string `json:"amount"`
+	}
+	if !httpserver.DecodeJSON(w, r, &body) {
+		return
+	}
+	userID, err := h.admin.FindCustomer(r.Context(), body.Email)
+	if err != nil {
+		httpserver.WriteError(w, http.StatusNotFound, "customer_not_found", "No customer has that email.",
+			map[string]string{"email": "No customer has that email"})
+		return
+	}
+	ok, err := h.admin.Eligible(r.Context(), userID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if !ok {
+		httpserver.WriteError(w, http.StatusForbidden, "kyc_required", "This customer hasn't finished identity verification.", nil)
+		return
+	}
+	res, err := h.svc.PayIn(r.Context(), userID, body.Amount)
+	var ve paymentsapp.ValidationError
+	switch {
+	case err == nil:
+		admin, _ := identityhttp.PrincipalFrom(r.Context())
+		h.log.Info("admin pay-in", "admin", admin.User.ID, "customer", userID, "reference", res.Reference, "outcome", res.Outcome)
+		httpserver.WriteJSON(w, http.StatusOK, res)
+	case errors.As(err, &ve):
+		httpserver.WriteError(w, http.StatusBadRequest, "validation_failed", "Please fix the highlighted fields.", ve.Fields)
+	case errors.Is(err, paymentsapp.ErrNoSalaryAccount):
+		httpserver.WriteError(w, http.StatusConflict, "no_salary_account", "This customer's salary account is still being set up.", nil)
+	default:
+		h.fail(w, r, err)
+	}
+}
+
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	h.log.Error("request failed", "path", r.URL.Path, "err", err)
+	httpserver.WriteError(w, http.StatusInternalServerError, "internal_error", "Something went wrong. Please try again.", nil)
+}

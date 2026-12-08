@@ -1,0 +1,160 @@
+// Package destinationshttp exposes wallets and beneficiaries over HTTP.
+// All routes are customer-only; none moves money, so none needs KYC.
+package destinationshttp
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/app"
+	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
+	identitydomain "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/domain"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/httpserver"
+)
+
+type Handler struct {
+	svc *app.Service
+	log *slog.Logger
+}
+
+func NewHandler(svc *app.Service, log *slog.Logger) *Handler { return &Handler{svc: svc, log: log} }
+
+func (h *Handler) Mount(api chi.Router) {
+	api.Group(func(r chi.Router) {
+		r.Use(identityhttp.RequireRole(identitydomain.RoleCustomer))
+		r.Get("/wallets", h.listWallets)
+		r.Post("/wallets", h.createWallet)
+		r.Patch("/wallets/{id}", h.updateWallet)
+		r.Delete("/wallets/{id}", h.archiveWallet)
+		r.Get("/banks", h.banks)
+		r.Post("/beneficiaries/resolve", h.resolve)
+		r.Get("/beneficiaries", h.listBeneficiaries)
+		r.Post("/beneficiaries", h.addBeneficiary)
+		r.Delete("/beneficiaries/{id}", h.deleteBeneficiary)
+	})
+}
+
+func userID(r *http.Request) uuid.UUID {
+	p, _ := identityhttp.PrincipalFrom(r.Context())
+	return p.User.ID
+}
+
+// pathID reads {id}; a malformed one is simply "not found".
+func pathID(r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	return id, err == nil
+}
+
+type walletBody struct {
+	Name   string `json:"name"`
+	Target string `json:"target"` // naira, optional
+}
+
+func (h *Handler) listWallets(w http.ResponseWriter, r *http.Request) {
+	v, err := h.svc.ListWallets(r.Context(), userID(r))
+	h.reply(w, r, http.StatusOK, map[string]any{"wallets": v}, err)
+}
+
+func (h *Handler) createWallet(w http.ResponseWriter, r *http.Request) {
+	var b walletBody
+	if !httpserver.DecodeJSON(w, r, &b) {
+		return
+	}
+	v, err := h.svc.CreateWallet(r.Context(), userID(r), b.Name, b.Target)
+	h.reply(w, r, http.StatusCreated, v, err)
+}
+
+func (h *Handler) updateWallet(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	var b walletBody
+	if !httpserver.DecodeJSON(w, r, &b) {
+		return
+	}
+	v, err := h.svc.UpdateWallet(r.Context(), userID(r), id, b.Name, b.Target)
+	h.reply(w, r, http.StatusOK, v, err)
+}
+
+func (h *Handler) archiveWallet(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	h.reply(w, r, http.StatusNoContent, nil, h.svc.ArchiveWallet(r.Context(), userID(r), id))
+}
+
+func (h *Handler) banks(w http.ResponseWriter, r *http.Request) {
+	v, err := h.svc.ListBanks(r.Context())
+	h.reply(w, r, http.StatusOK, map[string]any{"banks": v}, err)
+}
+
+type accountBody struct {
+	BankCode      string `json:"bankCode"`
+	AccountNumber string `json:"accountNumber"`
+}
+
+func (h *Handler) resolve(w http.ResponseWriter, r *http.Request) {
+	var b accountBody
+	if !httpserver.DecodeJSON(w, r, &b) {
+		return
+	}
+	name, err := h.svc.ResolveAccount(r.Context(), b.BankCode, b.AccountNumber)
+	h.reply(w, r, http.StatusOK, map[string]string{"accountName": name}, err)
+}
+
+func (h *Handler) listBeneficiaries(w http.ResponseWriter, r *http.Request) {
+	v, err := h.svc.ListBeneficiaries(r.Context(), userID(r))
+	h.reply(w, r, http.StatusOK, map[string]any{"beneficiaries": v}, err)
+}
+
+// addBeneficiary deliberately has no accountName field: the server looks
+// the name up itself.
+func (h *Handler) addBeneficiary(w http.ResponseWriter, r *http.Request) {
+	var b accountBody
+	if !httpserver.DecodeJSON(w, r, &b) {
+		return
+	}
+	v, err := h.svc.AddBeneficiary(r.Context(), userID(r), b.BankCode, b.AccountNumber)
+	h.reply(w, r, http.StatusCreated, v, err)
+}
+
+func (h *Handler) deleteBeneficiary(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.reply(w, r, 0, nil, app.ErrNotFound)
+		return
+	}
+	h.reply(w, r, http.StatusNoContent, nil, h.svc.DeleteBeneficiary(r.Context(), userID(r), id))
+}
+
+func (h *Handler) reply(w http.ResponseWriter, r *http.Request, status int, v any, err error) {
+	var ve app.ValidationError
+	switch {
+	case err == nil && status == http.StatusNoContent:
+		w.WriteHeader(status)
+	case err == nil:
+		httpserver.WriteJSON(w, status, v)
+	case errors.As(err, &ve):
+		httpserver.WriteError(w, http.StatusBadRequest, "validation_failed", "Please fix the highlighted fields.", ve.Fields)
+	case errors.Is(err, app.ErrNotFound):
+		httpserver.WriteError(w, http.StatusNotFound, "not_found", "Not found.", nil)
+	case errors.Is(err, app.ErrWalletNotEmpty):
+		httpserver.WriteError(w, http.StatusConflict, "wallet_not_empty", "Move the money out of this wallet before archiving it.", nil)
+	case errors.Is(err, app.ErrBeneficiaryExists):
+		httpserver.WriteError(w, http.StatusConflict, "beneficiary_exists", "You've already saved this account.", nil)
+	case errors.Is(err, app.ErrProviderUnavailable):
+		h.log.Warn("bank lookup unavailable", "path", r.URL.Path, "err", err)
+		httpserver.WriteError(w, http.StatusServiceUnavailable, "provider_unavailable", "We couldn't reach the bank. Try again in a minute.", nil)
+	default:
+		h.log.Error("request failed", "path", r.URL.Path, "err", err)
+		httpserver.WriteError(w, http.StatusInternalServerError, "internal_error", "Something went wrong. Please try again.", nil)
+	}
+}

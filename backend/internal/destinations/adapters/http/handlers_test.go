@@ -1,0 +1,103 @@
+package destinationshttp_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/bankdir"
+	destinationshttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/http"
+	destinationspg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/postgres"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/argon2"
+	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
+	identitypg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/postgres"
+	identityapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/fakebank"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/database/dbtest"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/httpserver"
+)
+
+func TestDestinationsOverHTTP(t *testing.T) {
+	pool := dbtest.Pool(t)
+	hasher := argon2.Hasher{Memory: 1024, Time: 1, Threads: 1}
+	ids, _ := identityapp.NewService(identitypg.NewStore(pool), hasher, time.Now, "https://app.test")
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ih := identityhttp.NewHandler(ids, identityhttp.CookieConfigFor(false), logger, 0)
+	dh := destinationshttp.NewHandler(app.NewService(destinationspg.NewStore(pool), bankdir.New(&fakebank.Provider{}), time.Now), logger)
+	h := httpserver.NewRouter(httpserver.Deps{DB: pool, Static: fstest.MapFS{"index.html": {Data: []byte("x")}}, Logger: logger,
+		Mount: func(r chi.Router) { ih.Mount(r); dh.Mount(r) }})
+	do := func(method, path string, body any, c *http.Cookie) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(body)
+		req := httptest.NewRequest(method, path, bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		if c != nil {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	email := dbtest.UniqueEmail(t)
+	phc, _ := hasher.Hash("Salary2026")
+	_, _ = pool.Exec(context.Background(), `INSERT INTO users (first_name,last_name,email,password_hash,email_verified_at) VALUES ('A','B',$1,$2,now())`, email, phc)
+	var c *http.Cookie
+	for _, ck := range do("POST", "/api/auth/login", map[string]string{"email": email, "password": "Salary2026"}, nil).Result().Cookies() {
+		c = ck
+	}
+
+	if rec := do("GET", "/api/wallets", nil, nil); rec.Code != 401 {
+		t.Fatalf("anonymous = %d", rec.Code)
+	}
+	rec := do("POST", "/api/wallets", map[string]string{"name": "Rent", "target": "500000"}, c)
+	var w app.WalletView
+	if rec.Code != 201 || json.Unmarshal(rec.Body.Bytes(), &w) != nil || w.Target != "500,000.00" {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/api/wallets", map[string]string{"name": "rent"}, c); rec.Code != 400 || !bytes.Contains(rec.Body.Bytes(), []byte(`"name"`)) {
+		t.Fatalf("duplicate = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("PATCH", "/api/wallets/"+w.ID.String(), map[string]string{"name": "House"}, c); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"House"`)) {
+		t.Fatalf("update = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("DELETE", "/api/wallets/not-a-uuid", nil, c); rec.Code != 404 {
+		t.Fatalf("bad id = %d", rec.Code)
+	}
+	if rec := do("DELETE", "/api/wallets/"+w.ID.String(), nil, c); rec.Code != 204 {
+		t.Fatalf("archive = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("GET", "/api/wallets", nil, c); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"wallets":[]`)) {
+		t.Fatalf("list = %d %s", rec.Code, rec.Body)
+	}
+
+	if rec := do("GET", "/api/banks", nil, c); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"Access Bank"`)) {
+		t.Fatalf("banks = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/api/beneficiaries/resolve", map[string]string{"bankCode": "044", "accountNumber": "1234567890"}, c); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"Ahamad Musa"`)) {
+		t.Fatalf("resolve = %d %s", rec.Code, rec.Body)
+	}
+	// The browser can't supply the name: unknown fields are refused, and the
+	// name saved is the bank's answer.
+	if rec := do("POST", "/api/beneficiaries", map[string]string{"bankCode": "044", "accountNumber": "1234567890", "accountName": "Someone Else"}, c); rec.Code != 400 {
+		t.Fatalf("client-supplied name = %d", rec.Code)
+	}
+	rec = do("POST", "/api/beneficiaries", map[string]string{"bankCode": "044", "accountNumber": "1234567890"}, c)
+	if rec.Code != 201 || !bytes.Contains(rec.Body.Bytes(), []byte(`"accountName":"Ahamad Musa"`)) {
+		t.Fatalf("add = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/api/beneficiaries", map[string]string{"bankCode": "044", "accountNumber": "1234567890"}, c); rec.Code != 409 {
+		t.Fatalf("duplicate beneficiary = %d", rec.Code)
+	}
+	if rec := do("POST", "/api/beneficiaries/resolve", map[string]string{"bankCode": "058", "accountNumber": "0000000000"}, c); rec.Code != 400 {
+		t.Fatalf("unknown account = %d %s", rec.Code, rec.Body)
+	}
+}

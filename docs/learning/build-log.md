@@ -590,6 +590,99 @@ A standards audit (OWASP ASVS L2, API Top 10, NIST 800-63B, NDPA) found the M1 l
 - **Smaller:** `sslmode=verify-full` for Neon, audit 403s, name character rules, per-IP KYC cap, Argon2 wait honouring cancellation.
 - **Pending decision:** one "details don't match" reason instead of name vs date of birth.
 
+### M2 deployed and demoed live (2026-12-08)
+- PR #3 (M2) and PR #4 (security hardening) merged to `main`; Render deployed both. `DOJAH_APP_ID`, `DOJAH_SECRET_KEY` and `ID_HASH_KEY` set in Render beforehand.
+- **Live demo (user):** registered as John Musa, verified the email, profile (Nigeria + phone), NIN `70123456789` with DOB `1982-01-01`, selfie with the real camera → **Approved**.
+- **Checked by the user in the browser:** the deploy is live. This machine couldn't reach the Render URL at the time (every request timed out), so the header checks were done locally and in the user's browser instead.
+
+### M2 quiz paused (2026-12-08)
+- 1.5/2 after Q2. The user asked to finish it after submission because the deadline is close. Progress is recorded in `M2-notes.md` under "Quiz results". M3 starts now; the 80% gate is moved to after submission.
+
+## M3: ledger and money coming in (2026-12-08)
+
+### Provider decision and sandbox probe
+- **User chose Monnify plus a simulated pay-in.**
+  - Paystack refused virtual accounts. Monnify's pay-in simulator page is blocked by Cloudflare.
+  - So the admin's "pay in" builds a Monnify-shaped webhook, signs it with the Monnify secret, and pushes it through the same function the real webhook route uses.
+- **Probe against the Monnify sandbox** (spike tool; no secrets printed):
+  - Reserving an account with the demo **NIN** works: 200, two partner banks (Wema, Sterling).
+  - The account name is truncated to "Joh", a sandbox oddity.
+  - Reserving the same reference again → **422 "You cannot reserve an account with the same reference"**.
+  - Getting an unknown reference → 404.
+  - The v1 account-name lookup is **deprecated**. v2 `GET /api/v2/disbursements/account/validate` works: `1234567890` at bank `044` resolves to a sandbox name.
+- Design: `docs/superpowers/specs/2026-12-08-m3-ledger-money-in-design.md`. Plan: `docs/superpowers/plans/2026-12-08-m3-ledger-money-in.md`.
+
+### Task 1: money and sealed helpers (`internal/shared`)
+- **`money.ParseNaira`:** `"5000.5"` → 500050 kobo using integer maths only.
+  - Rejects signs, spaces, exponents (`1e3`), commas, more than 2 decimals, zero, and more than 13 naira digits.
+  - `FormatNaira` gives `5,000.50`. `KoboToDecimal` gives `5000.50` for providers.
+- **`sealed.Seal/Open`:** AES-256-GCM. The key is SHA-256 of a "seal" label plus `ID_HASH_KEY`, so it's separate from the fingerprint key. The nonce is random, and tampering makes Open fail.
+
+### Task 2: the ledger (`internal/ledger`, migration 00006)
+- **Tables:**
+  - `ledger_accounts`: salary (owner = user), wallet (owner = wallet), and one `provider_clearing` system account.
+  - `journal_entries`: unique `reference`.
+  - `postings`: signed kobo, never 0.
+- **Balance rule, checked twice:**
+  - In Go, `Entry.Validate`: at least 2 postings, none 0, no account twice, sum 0 (big.Int, so overflow can't fake a zero).
+  - In the database, a `DEFERRABLE INITIALLY DEFERRED` constraint trigger re-checks each entry **at COMMIT**. A raw-SQL unbalanced entry is refused; there's a test for it.
+- **Append-only** triggers on entries and postings. Balances are always `SUM(amount)`, never stored.
+- **`Post` uses `Begin` on the caller's handle.** On a transaction that's a **savepoint**, so a duplicate reference doesn't poison the caller's transaction.
+
+### Task 3: Monnify adapter (`payments/adapters/monnify`) and `fakebank`
+- **Login token cached** until a minute before it expires. A 401 logs in again once.
+- **ReserveAccount:** a 422 "same reference" → GET the existing account. The first partner bank is shown.
+- **Banks** cached for 24 h. **ResolveAccountName** uses v2. "Invalid account details" → `ErrAccountNotFound`.
+- **Webhook codec:**
+  - `Verify` is a constant-time hex HMAC-SHA512 over the raw body.
+  - `Parse` accepts only PAID, NGN, RESERVED_ACCOUNT, `SUCCESSFUL_TRANSACTION`. The amount goes `json.Number` → `ParseNaira` (never a float).
+  - `Build` writes and signs an event for the simulated pay-in.
+
+### Tasks 4 and 5: salary accounts and money in (migration 00007)
+- **KYC's provision job** now carries name, email, ID type and the **sealed** ID number. A test proves the plain NIN is not in the payload.
+- **`HandleProvisionJob`** is idempotent: an existing account ends it, and Monnify's "same reference" is handled. A pre-M3 job without a sealed ID fails rather than pretending.
+- **`HandleWebhook` → `receive`**, in one transaction:
+  1. Look up the account by reference (unknown account → nothing recorded).
+  2. Post the ledger entry `salary:monnify:<txref>` (`provider_clearing −X`, `salary +X`). A duplicate means a no-op.
+  3. Insert the `salary_payments` row (`UNIQUE(provider, provider_reference)`).
+  4. Queue the "salary received" email.
+- **Tested:** a replay credits once; **5 concurrent copies credit once**; forged signatures change nothing.
+- **Routes:**
+  - `POST /api/webhooks/monnify`: public; 401, 400, 413 or 200.
+  - `GET /api/salary-account`.
+  - `POST /api/admin/pay-ins`: admin only. 404 for an unknown customer, 403 `kyc_required`, 409 `no_salary_account`, 400 for a bad amount.
+- **Config:** `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY` and `MONNIFY_CONTRACT_CODE` are required in production, with an https base URL. Added to `render.yaml`.
+  - **User:** add these three in Render before deploying M3.
+- **Known effect:** the John Musa account approved during the M2 demo has a provision job without a sealed ID. It will go dead, so demo M3 with a newly registered customer.
+
+### Task 6: wallets and beneficiaries (`internal/destinations`, migration 00008)
+- **Wallets:**
+  - Name 1–40 characters, unique per customer ignoring case. Optional naira target. At most 10.
+  - Each wallet gets a ledger account in the same transaction. The balance is derived.
+  - **Archived, not deleted**, and only when empty (409 `wallet_not_empty`, with the row locked during the check).
+- **Beneficiaries:**
+  - 10-digit NUBAN plus a bank from the provider list. "Check account" resolves the holder's name.
+  - **Save re-resolves on the server.** A client-sent `accountName` gets 400 (unknown JSON field).
+  - At most 20, unique per customer. Archived on delete.
+- A per-customer advisory lock makes count-then-insert safe under concurrency.
+- `bankdir` adapts the payments provider (Monnify or fake) to the destinations port, so `destinations/app` never imports payments.
+
+### Task 7: web
+- **Shared layout:** `AppShell` with nav (Dashboard, Wallets, Beneficiaries).
+- **Dashboard** has a **salary account card**: "being set up" until ready, then the balance, bank, account number, name and the last 5 salary payments.
+- **Wallets page:** create with a target, a native `<progress>` bar (the CSP forbids inline styles), and archive with the server's 409 message.
+- **Beneficiaries page:** pick a bank, enter the number, Check account, see the name, Save. The save request carries no name.
+- **Admin dashboard:** "Simulate a salary payment" (email plus amount). Shows the reference, or the server's reason (`kyc_required` and so on).
+- **Tests:** 9 new web tests (37 in total).
+
+### Task 8: notes and a real-sandbox check
+- `docs/learning/M3-notes.md`: what was built, why, interview questions, known limits.
+- **Opt-in contract test** `payments/adapters/monnify/sandbox_test.go` (build tag `sandbox`) **passed against the real Monnify sandbox**: 374 banks, name lookup, unknown-account error, reserve, and reserve again → same account (the 422 → GET path).
+
+### Before deploying M3 (user)
+- Add `MONNIFY_API_KEY`, `MONNIFY_SECRET_KEY` and `MONNIFY_CONTRACT_CODE` (sandbox) in Render. **Production refuses to start without them.**
+- Demo: register a **new** customer → verify → selfie → the salary account appears (a few seconds) → admin pays in → balance, payment list and email.
+
 ### Next
-- User reviews the M2 design doc, then the M2 plan.
+- M4: split rules, the split engine, payouts.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.

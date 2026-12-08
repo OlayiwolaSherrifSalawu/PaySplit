@@ -23,6 +23,17 @@ type AuditEvent struct {
 	CreatedAt   time.Time
 }
 
+type Beneficiary struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	BankCode      string
+	BankName      string
+	AccountNumber string
+	AccountName   string
+	ArchivedAt    *time.Time
+	CreatedAt     time.Time
+}
+
 type EmailToken struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID
@@ -43,6 +54,14 @@ type Job struct {
 	RunAt       time.Time
 	LastError   *string
 	CreatedAt   time.Time
+}
+
+type JournalEntry struct {
+	ID        uuid.UUID
+	Reference string
+	Kind      string
+	Memo      string
+	CreatedAt time.Time
 }
 
 type KycCase struct {
@@ -74,11 +93,37 @@ type KycCheck struct {
 	CreatedAt time.Time
 }
 
+type LedgerAccount struct {
+	ID        uuid.UUID
+	Kind      string
+	OwnerID   *uuid.UUID
+	CreatedAt time.Time
+}
+
+type Posting struct {
+	ID        int64
+	EntryID   uuid.UUID
+	AccountID uuid.UUID
+	Amount    int64
+	CreatedAt time.Time
+}
+
 type RateEvent struct {
 	ID        int64
 	Action    string
 	Key       string
 	CreatedAt time.Time
+}
+
+type SalaryPayment struct {
+	ID                uuid.UUID
+	UserID            uuid.UUID
+	Provider          string
+	ProviderReference string
+	AmountKobo        int64
+	PaidAt            time.Time
+	EntryID           uuid.UUID
+	CreatedAt         time.Time
 }
 
 type SalarySchedule struct {
@@ -109,4 +154,24 @@ type User struct {
 	EmailVerifiedAt *time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+type VirtualAccount struct {
+	UserID           uuid.UUID
+	Provider         string
+	AccountReference string
+	BankName         string
+	BankCode         string
+	AccountNumber    string
+	AccountName      string
+	CreatedAt        time.Time
+}
+
+type Wallet struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	Name       string
+	TargetKobo *int64
+	ArchivedAt *time.Time
+	CreatedAt  time.Time
 }

@@ -27,6 +27,14 @@ type Config struct {
 	// fingerprints, so set it once.
 	IDHashKey []byte
 
+	// Monnify: salary accounts, bank list, account-name lookup and the
+	// webhook signature (MonnifySecretKey). Without keys (development only)
+	// the fake bank and a development webhook secret are used.
+	MonnifyAPIKey       string
+	MonnifySecretKey    string // secret
+	MonnifyContractCode string
+	MonnifyBaseURL      string
+
 	// TrustedProxyHops is how many proxies in front of the app append to
 	// X-Forwarded-For (0 = trust none). Measured on Render, not guessed.
 	TrustedProxyHops int
@@ -50,6 +58,11 @@ func Load(getenv func(string) string) (Config, error) {
 		DojahSecretKey: strings.TrimSpace(getenv("DOJAH_SECRET_KEY")),
 		DojahBaseURL:   strings.TrimRight(withDefault(getenv("DOJAH_BASE_URL"), "https://sandbox.dojah.io"), "/"),
 		IDHashKey:      []byte(strings.TrimSpace(getenv("ID_HASH_KEY"))),
+
+		MonnifyAPIKey:       strings.TrimSpace(getenv("MONNIFY_API_KEY")),
+		MonnifySecretKey:    strings.TrimSpace(getenv("MONNIFY_SECRET_KEY")),
+		MonnifyContractCode: strings.TrimSpace(getenv("MONNIFY_CONTRACT_CODE")),
+		MonnifyBaseURL:      strings.TrimRight(withDefault(getenv("MONNIFY_BASE_URL"), "https://sandbox.monnify.com"), "/"),
 	}
 
 	var problems []string
@@ -79,6 +92,8 @@ func Load(getenv func(string) string) (Config, error) {
 			{"APP_BASE_URL", cfg.AppBaseURL}, {"BREVO_API_KEY", cfg.BrevoAPIKey}, {"MAIL_FROM", cfg.MailFrom},
 			{"DOJAH_APP_ID", cfg.DojahAppID}, {"DOJAH_SECRET_KEY", cfg.DojahSecretKey},
 			{"ID_HASH_KEY", string(cfg.IDHashKey)},
+			{"MONNIFY_API_KEY", cfg.MonnifyAPIKey}, {"MONNIFY_SECRET_KEY", cfg.MonnifySecretKey},
+			{"MONNIFY_CONTRACT_CODE", cfg.MonnifyContractCode},
 		} {
 			if req.v == "" {
 				missing = append(missing, req.name)
@@ -86,6 +101,9 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		if !strings.HasPrefix(cfg.DojahBaseURL, "https://") {
 			problems = append(problems, "DOJAH_BASE_URL must use https://")
+		}
+		if !strings.HasPrefix(cfg.MonnifyBaseURL, "https://") {
+			problems = append(problems, "MONNIFY_BASE_URL must use https://")
 		}
 		if n := len(cfg.IDHashKey); n > 0 && n < 32 {
 			problems = append(problems, "ID_HASH_KEY must be at least 32 characters")
@@ -117,3 +135,8 @@ func withDefault(v, def string) string {
 // DojahSandbox reports whether KYC calls go to Dojah's sandbox, which
 // returns canned "pass" answers for any BVN or face.
 func (c Config) DojahSandbox() bool { return strings.Contains(c.DojahBaseURL, "sandbox.") }
+
+// Monnify reports whether real Monnify keys are configured.
+func (c Config) Monnify() bool {
+	return c.MonnifyAPIKey != "" && c.MonnifySecretKey != "" && c.MonnifyContractCode != ""
+}

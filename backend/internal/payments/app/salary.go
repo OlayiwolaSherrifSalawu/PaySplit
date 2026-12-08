@@ -11,11 +11,16 @@ import (
 )
 
 type Service struct {
-	Store Store
-	Now   func() time.Time
+	Store    Store
+	Provider AccountProvider
+	Codec    WebhookCodec
+	SealKey  []byte // opens the sealed BVN/NIN in provision jobs (the KYC ID key)
+	Now      func() time.Time
 }
 
-func NewService(store Store, now func() time.Time) *Service { return &Service{Store: store, Now: now} }
+func NewService(store Store, provider AccountProvider, codec WebhookCodec, sealKey []byte, now func() time.Time) *Service {
+	return &Service{Store: store, Provider: provider, Codec: codec, SealKey: sealKey, Now: now}
+}
 
 // SalaryView is the expected salary day and the next date it falls on. The
 // date is an estimate for display: nothing is triggered by it (FR-08).

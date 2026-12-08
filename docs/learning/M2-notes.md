@@ -157,4 +157,8 @@ says (`status`, `nextStep`, `attemptsLeft`, `lastFailure`).
 
 ## Quiz results
 
-_(recorded after the quiz)_
+**Paused at 1.5/2 (2026-12-08)** so the user could put the remaining time into building before the deadline. The other 8 questions will be done after submission.
+
+- **Q1 (½):** why we don't store the DOB or the full NIN. Correct that we don't need them. Corrected: we compare against the *one* chosen ID (not NIN against BVN), the real reason is breach risk and NDPA data minimisation, `id_last4` is only for display, and the HMAC fingerprint shows two submissions used the same ID.
+- **Q2 (1):** liveness vs face match. Correct on both attacks. Tightened: liveness is anti-spoofing (photo, screen, mask, injected video); ours is *passive* liveness on one still frame (active liveness, blink or turn, is the stronger next step); liveness, not face match, is what stops the replayed video.
+- **Still to do:** Q3 (why `FOR UPDATE NOWAIT`), then Q4–Q10.

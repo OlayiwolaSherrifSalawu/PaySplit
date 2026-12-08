@@ -18,7 +18,9 @@ import (
 	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
 	identitypg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/postgres"
 	identityapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/app"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/fakebank"
 	paymentshttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/http"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/monnify"
 	paymentspg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/adapters/postgres"
 	paymentsapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/domain"
@@ -32,10 +34,13 @@ func TestSalaryScheduleRoutes(t *testing.T) {
 	ids, _ := identityapp.NewService(identitypg.NewStore(pool), hasher, time.Now, "https://app.test")
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ih := identityhttp.NewHandler(ids, identityhttp.CookieConfigFor(false), logger, 0)
-	ps := paymentsapp.NewService(paymentspg.NewStore(pool), func() time.Time { return time.Date(2026, 12, 8, 9, 0, 0, 0, domain.Lagos) })
+	ps := paymentsapp.NewService(paymentspg.NewStore(pool), &fakebank.Provider{}, monnify.Webhook{Secret: []byte("x")}, []byte("k"), func() time.Time { return time.Date(2026, 12, 8, 9, 0, 0, 0, domain.Lagos) })
 	h := httpserver.NewRouter(httpserver.Deps{
 		DB: pool, Static: fstest.MapFS{"index.html": {Data: []byte("x")}}, Logger: logger,
-		Mount: func(r chi.Router) { ih.Mount(r); paymentshttp.NewHandler(ps, logger).Mount(r) },
+		Mount: func(r chi.Router) {
+			ih.Mount(r)
+			paymentshttp.NewHandler(ps, logger, paymentshttp.AdminDeps{}).Mount(r)
+		},
 	})
 	do := func(method, path string, body any, c *http.Cookie) *httptest.ResponseRecorder {
 		var r io.Reader
