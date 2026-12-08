@@ -829,3 +829,20 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   4. The worker ran the auto split: **Rent ₦30,000; the transfer was sent, simulated and settled `success`; history "auto successful 40,000.00"; salary ₦60,000.**
   5. Withdraw ₦5,000 → Rent ₦25,000, salary ₦65,000. Preview: ₦29,500 of ₦65,000.
   6. Unbalanced ledger entries: **0**. Jobs left: **none**. No errors in the server log.
+
+### Task 9: notes and a real-sandbox payout check
+- `docs/learning/M4-notes.md`: the split function, the lock, money out, simulated payouts, interview questions and known limits.
+- **The opt-in contract test `TestSandboxPayoutContract` (`-tags sandbox`) passed against the real Monnify sandbox:**
+  - a new reference was accepted (`pending`, because the sandbox wants an OTP);
+  - the same reference again returned the same status (the D05 path);
+  - the status lookup worked;
+  - an unknown reference came back not found.
+
+### Before deploying M4 (user)
+- Nothing new is required: `render.yaml` sets `PAYOUTS_SIMULATED=true`.
+  - **If Render doesn't pick it up** from the blueprint, add `PAYOUTS_SIMULATED=true` in the dashboard. Production refuses to start without it (or `MONNIFY_WALLET_ACCOUNT`).
+- **Demo:**
+  1. Verified customer → wallets and a beneficiary → rules (one %, one fixed) → activate.
+  2. Admin pays in → the split runs by itself → Splits page history shows the transfer "sent".
+  3. A rule with an amount ending in **.13** shows a failed transfer and the money back in salary.
+  4. Run Now with preview; Move to salary on a wallet.

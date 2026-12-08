@@ -57,3 +57,39 @@ func TestSandboxContract(t *testing.T) {
 	}
 	t.Logf("reserved at %s (%d banks listed)", first.BankName, len(banks))
 }
+
+// Payouts against the real sandbox: a new reference is accepted (pending
+// while the sandbox wants an OTP), the same reference again returns that
+// payout's status (the D05 path), and an unknown reference is not found.
+func TestSandboxPayoutContract(t *testing.T) {
+	key, secret, contract, wallet := os.Getenv("MONNIFY_API_KEY"), os.Getenv("MONNIFY_SECRET_KEY"), os.Getenv("MONNIFY_CONTRACT_CODE"), os.Getenv("MONNIFY_WALLET_ACCOUNT")
+	if key == "" || secret == "" || contract == "" || wallet == "" {
+		t.Skip("Monnify keys or wallet not set")
+	}
+	base := os.Getenv("MONNIFY_BASE_URL")
+	if !strings.Contains(base, "sandbox") {
+		t.Skip("refusing to run outside the sandbox")
+	}
+	c := monnify.New(base, key, secret, contract)
+	c.WalletAccount = wallet
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	p := app.Payout{Reference: "PS-contract-" + uuid.NewString()[:8], AmountKobo: 10000, BankCode: "044",
+		AccountNumber: "1234567890", AccountName: "Ahamad Musa", Narration: "PaySplit contract test"}
+	first, err := c.Disburse(ctx, p)
+	if err != nil {
+		t.Fatalf("disburse: %v", err)
+	}
+	again, err := c.Disburse(ctx, p)
+	if err != nil || again.Status != first.Status {
+		t.Fatalf("same reference: %+v, %v (first %+v)", again, err, first)
+	}
+	if st, err := c.PayoutStatus(ctx, p.Reference); err != nil || st.Status != first.Status || st.ProviderReference == "" {
+		t.Fatalf("status = %+v, %v", st, err)
+	}
+	if _, err := c.PayoutStatus(ctx, "PS-never-sent-"+uuid.NewString()[:8]); !errors.Is(err, app.ErrPayoutNotFound) {
+		t.Fatalf("unknown reference: %v", err)
+	}
+	t.Logf("sandbox payout status: %s", first.Status)
+}
