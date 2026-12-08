@@ -590,6 +590,14 @@ A standards audit (OWASP ASVS L2, API Top 10, NIST 800-63B, NDPA) found the M1 l
 - **Smaller:** `sslmode=verify-full` for Neon, audit 403s, name character rules, per-IP KYC cap, Argon2 wait honouring cancellation.
 - **Pending decision:** one "details don't match" reason instead of name vs date of birth.
 
+### M2 deployed and demoed live (2026-12-08)
+- PR #3 (M2) and PR #4 (security hardening) merged to `main`; Render deployed both. `DOJAH_APP_ID`, `DOJAH_SECRET_KEY` and `ID_HASH_KEY` set in Render beforehand.
+- **Live demo (user):** registered as John Musa, verified the email, profile (Nigeria + phone), NIN `70123456789` with DOB `1982-01-01`, selfie with the real camera → **Approved**.
+- **Checked by the user in the browser:** the deploy is live. This machine couldn't reach the Render URL at the time (every request timed out), so the header checks were done locally and in the user's browser instead.
+
+### M2 quiz paused (2026-12-08)
+- 1.5/2 after Q2. The user asked to finish it after submission because the deadline is close. Progress is recorded in `M2-notes.md` under "Quiz results". M3 starts now; the 80% gate is moved to after submission.
+
 ### Next
-- User reviews the M2 design doc, then the M2 plan.
+- M3: ledger and money coming in.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.
