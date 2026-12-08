@@ -856,3 +856,20 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   5. Percent rounding never above available (domain tests).
 - **Fixed** (the test failed first, for both): **deleting a beneficiary** didn't take the salary lock, so a split already running could still queue a transfer to it. It now locks salary first, like wallet archive. `TestRemovingDestinationsWaitsForSplitLock` holds a split's lock and checks that both removals wait. Removing either fix makes it fail.
 - **Suite:** Go 285/285, web 42/42. Lint and build clean.
+
+### M4 shipped
+- PR #6 merged to `main` (`5ec54e8`) after green CI (backend and web). The user confirmed the deploy is live and the demo works.
+
+## M5: visibility, notifications and admin
+
+### Design (2026-12-08)
+- Read the PRD FR-20 to FR-33 with the user's permission. Read locally only; the PDF stays untracked.
+- **Scope:** the user chose **all three tiers**:
+  1. Dashboard, transactions, receipts, CSV and PDF statements, admin.
+  2. Notification preferences, profile and settings.
+  3. In-app notification centre, web push, SMS through a log-only adapter.
+- **Decisions:**
+  - The transaction list is read straight from the ledger (no second `transactions` table).
+  - PDFs are generated in Go with `go-pdf/fpdf` from the same rows and totals as the CSV.
+  - Notifications go through one `notify` job queued in the event's own transaction, with a unique key per event, so they're never duplicated.
+- Design: `docs/superpowers/specs/2026-12-08-m5-visibility-admin-design.md`.
