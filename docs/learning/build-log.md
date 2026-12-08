@@ -1282,3 +1282,10 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - The VAPID "subscriber" is the app's URL, not a personal email.
   - `sw.js` only shows notices and opens a path inside the app (it ignores anything that isn't `/…`). No caching, no offline mode. The CSP needed no change: `default-src 'self'` covers the worker.
 - **Tests:** `TestPushGoneDeletesSubscription`, `TestSubscribeValidation` (http, IP host, look-alike host, too long, missing keys, moving to a new user), `TestPushRoutes`, `TestLoadVAPIDKeysTogether`, web `push toggle hidden when push is disabled` and `push toggle shows when push is on and the browser supports it`. Live: no keys → 404 `push_disabled`, `/sw.js` served as JavaScript.
+
+### M5 Task 14: SMS channel behind a port, logged only (FR-24)
+- **Why a port with no provider:** the PRD lists SMS, but a real provider (Termii, Twilio) costs money and needs sender-ID approval. So SMS is built end to end up to the last step. The notify job queues `notifications.sms`; `HandleSMS` finds the phone and calls an `SMSSender`. The only sender today is `logsms`, which logs **"sms not delivered (no provider)"** and sends nothing. Adding a provider later is one new adapter.
+- **The phone** is the one given in verification (`kyc_cases.phone`). A customer without one (not verified yet) is skipped and logged, not retried forever.
+- **No personal data in logs:** the number is masked to `***4567` and the body isn't logged, only its length (`chars=5`).
+- **Config:** `SMS_ENABLED` is true, false or empty (anything else stops startup). On, the preferences screen shows an SMS column; off (Render's default, `"false"`), no SMS jobs are queued at all.
+- **Tests:** `TestSMSUsesKycPhoneAndMasksLog` (the fake sender gets the KYC phone; the log has `***4567` and not the number; no phone → nil and nothing sent), `TestLoadSMSEnabled`. Both failed first.

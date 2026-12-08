@@ -249,3 +249,18 @@ func TestLoadVAPIDKeysTogether(t *testing.T) {
 		t.Fatalf("both keys: %v", err)
 	}
 }
+
+func TestLoadSMSEnabled(t *testing.T) {
+	base := map[string]string{"DATABASE_URL": "x", "APP_ENV": "development"}
+	if cfg, err := Load(env(base)); err != nil || cfg.SMSEnabled {
+		t.Fatalf("default: %v, %v", cfg.SMSEnabled, err)
+	}
+	base["SMS_ENABLED"] = "true"
+	if cfg, err := Load(env(base)); err != nil || !cfg.SMSEnabled {
+		t.Fatalf("true: %v, %v", cfg.SMSEnabled, err)
+	}
+	base["SMS_ENABLED"] = "yes"
+	if _, err := Load(env(base)); err == nil || !strings.Contains(err.Error(), "SMS_ENABLED must be true or false") {
+		t.Fatalf("bad value: %v", err)
+	}
+}

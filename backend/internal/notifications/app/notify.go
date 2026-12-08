@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,7 +16,7 @@ import (
 // channel the customer's preferences allow.
 const KindNotify = "notifications.notify"
 
-// Delivery job kinds: push.go handles push; SMS comes in Task 14.
+// Delivery job kinds, handled in push.go and sms.go.
 const (
 	KindPushSend = "notifications.push"
 	KindSMSSend  = "notifications.sms"
@@ -84,6 +85,9 @@ type Store interface {
 	UpsertPushSubscription(ctx context.Context, userID uuid.UUID, sub PushSubscription) error
 	DeletePushSubscription(ctx context.Context, endpoint string) error
 	DeleteUserPushSubscription(ctx context.Context, userID uuid.UUID, endpoint string) error
+
+	// Phone is the number given in verification (kyc_cases.phone), or "".
+	Phone(ctx context.Context, userID uuid.UUID) (string, error)
 }
 
 type Tx interface {
@@ -104,6 +108,10 @@ type Service struct {
 	Monthly MonthlySource
 	// Push sends web push messages; nil when push isn't configured.
 	Push PushSender
+	// SMS sends text messages; nil when SMS isn't offered.
+	SMS SMSSender
+	// Log is for notices that go nowhere (no phone); nil means slog.Default.
+	Log *slog.Logger
 }
 
 func NewService(store Store, ch Channels, now func() time.Time) *Service {

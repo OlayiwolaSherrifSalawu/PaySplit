@@ -29,6 +29,7 @@ import (
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/brevo"
 	notifyhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/http"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/logmail"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/logsms"
 	notifypg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/postgres"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/webpush"
 	notifyapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/app"
@@ -178,12 +179,18 @@ func run(logger *slog.Logger) error {
 
 	// Notifications (FR-24): each event's notify job writes the in-app
 	// notice and queues the deliveries the customer allows: email always,
-	// web push when the VAPID keys are set. SMS comes later.
-	notifications := notifyapp.NewService(notifypg.NewStore(pool), notifyapp.Channels{Push: cfg.Push()}, time.Now)
+	// web push when the VAPID keys are set, and SMS when SMS_ENABLED (logged
+	// only, masked: there is no SMS provider yet).
+	notifications := notifyapp.NewService(notifypg.NewStore(pool), notifyapp.Channels{Push: cfg.Push(), SMS: cfg.SMSEnabled}, time.Now)
+	notifications.Log = logger
+	if cfg.SMSEnabled {
+		notifications.SMS = logsms.Sender{Log: logger}
+	}
 	if cfg.Push() {
 		notifications.Push = webpush.New(cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.AppBaseURL)
 	}
 	logger.Info("web push", "enabled", cfg.Push())
+	logger.Info("sms", "enabled", cfg.SMSEnabled, "provider", "log only")
 	notifications.Monthly = monthlySource{reporting}
 	// The monthly summary books itself; this books the first run once.
 	if err := notifypg.EnsureMonthlyJob(ctx, pool, time.Now()); err != nil {
@@ -201,6 +208,7 @@ func run(logger *slog.Logger) error {
 		notifyapp.KindNotify:             notifications.HandleNotify,
 		notifyapp.KindMonthlySummaries:   notifications.HandleMonthlySummaries,
 		notifyapp.KindPushSend:           notifications.HandlePush,
+		notifyapp.KindSMSSend:            notifications.HandleSMS,
 		notifyapp.KindEmailSend:          notifyapp.HandleEmailJob(mailer),
 		paymentsapp.KindProvisionAccount: payments.HandleProvisionJob,
 		splittingapp.KindAutoSplit:       splitting.HandleAutoSplit,

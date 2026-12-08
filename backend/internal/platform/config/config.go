@@ -46,6 +46,10 @@ type Config struct {
 	VAPIDPublicKey  string
 	VAPIDPrivateKey string
 
+	// SMSEnabled (SMS_ENABLED=true) offers the SMS channel. There is no SMS
+	// provider yet: messages are logged (masked), never sent.
+	SMSEnabled bool
+
 	// TrustedProxyHops is how many proxies in front of the app append to
 	// X-Forwarded-For (0 = trust none). Measured on Render, not guessed.
 	TrustedProxyHops int
@@ -94,6 +98,13 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.TrustedProxyHops = n
 	}
 
+	switch v := strings.TrimSpace(getenv("SMS_ENABLED")); v {
+	case "", "false":
+	case "true":
+		cfg.SMSEnabled = true
+	default:
+		problems = append(problems, "SMS_ENABLED must be true or false")
+	}
 	if (cfg.VAPIDPublicKey == "") != (cfg.VAPIDPrivateKey == "") {
 		problems = append(problems, "set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, or neither")
 	}

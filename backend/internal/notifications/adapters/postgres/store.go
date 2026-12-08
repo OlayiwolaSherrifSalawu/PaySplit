@@ -128,3 +128,7 @@ func (s *Store) DeletePushSubscription(ctx context.Context, endpoint string) err
 func (s *Store) DeleteUserPushSubscription(ctx context.Context, userID uuid.UUID, endpoint string) error {
 	return s.q.DeleteUserPushSubscription(ctx, notificationsdb.DeleteUserPushSubscriptionParams{UserID: userID, Endpoint: endpoint})
 }
+
+func (s *Store) Phone(ctx context.Context, userID uuid.UUID) (string, error) {
+	return s.q.Phone(ctx, userID)
+}

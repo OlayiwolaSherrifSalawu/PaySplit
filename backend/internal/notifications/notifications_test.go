@@ -27,6 +27,7 @@ import (
 	identityapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/app"
 	kycapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/kyc/app"
 	notifyhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/http"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/logsms"
 	notifypg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/adapters/postgres"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/notifications/app"
 	paymentsapp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/payments/app"
@@ -486,5 +487,47 @@ func TestPushRoutes(t *testing.T) {
 		if rec.Code != c.code || !strings.Contains(rec.Body.String(), c.body) {
 			t.Errorf("key = %d %s", rec.Code, rec.Body)
 		}
+	}
+}
+
+type fakeSMS struct{ to, body []string }
+
+func (f *fakeSMS) Send(_ context.Context, phone, body string) error {
+	f.to, f.body = append(f.to, phone), append(f.body, body)
+	return nil
+}
+
+// SMS goes to the phone given in verification, and the log-only sender
+// never writes the full number.
+func TestSMSUsesKycPhoneAndMasksLog(t *testing.T) {
+	e := newEnv(t, app.Channels{SMS: true})
+	ctx := context.Background()
+	user, _ := e.user(t)
+	if _, err := e.pool.Exec(ctx, `INSERT INTO kyc_cases (user_id, country, phone) VALUES ($1, 'NG', '+2348031234567')`, user); err != nil {
+		t.Fatal(err)
+	}
+	sender := &fakeSMS{}
+	e.svc.SMS = sender
+	payload, _ := json.Marshal(app.SMSJob{UserID: user, Body: "₦1,000.00 arrived in your salary account."})
+	if err := e.svc.HandleSMS(ctx, payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.to) != 1 || sender.to[0] != "+2348031234567" || sender.body[0] != "₦1,000.00 arrived in your salary account." {
+		t.Fatalf("sent to %v: %v", sender.to, sender.body)
+	}
+
+	var buf bytes.Buffer
+	if err := (logsms.Sender{Log: slog.New(slog.NewTextHandler(&buf, nil))}).Send(ctx, "+2348031234567", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if out := buf.String(); !strings.Contains(out, "***4567") || strings.Contains(out, "8031234567") || !strings.Contains(out, "chars=5") ||
+		!strings.Contains(out, "sms not delivered (no provider)") {
+		t.Fatalf("log = %s", out)
+	}
+
+	nobody, _ := e.user(t) // no verification yet, so no phone
+	payload, _ = json.Marshal(app.SMSJob{UserID: nobody, Body: "x"})
+	if err := e.svc.HandleSMS(ctx, payload); err != nil || len(sender.to) != 1 {
+		t.Fatalf("no phone: %v, sent %d", err, len(sender.to))
 	}
 }

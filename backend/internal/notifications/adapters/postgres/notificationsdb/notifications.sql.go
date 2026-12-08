@@ -124,6 +124,18 @@ func (q *Queries) MarkAllRead(ctx context.Context, arg MarkAllReadParams) error 
 	return err
 }
 
+const phone = `-- name: Phone :one
+SELECT COALESCE((SELECT phone FROM kyc_cases WHERE user_id = $1), '')::text
+`
+
+// The number given in verification; ” when there's none.
+func (q *Queries) Phone(ctx context.Context, userID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, phone, userID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const preferences = `-- name: Preferences :many
 SELECT event, channel, enabled FROM notification_preferences WHERE user_id = $1
 `

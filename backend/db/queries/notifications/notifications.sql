@@ -40,3 +40,7 @@ DELETE FROM push_subscriptions WHERE endpoint = $1;
 
 -- name: DeleteUserPushSubscription :exec
 DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2;
+
+-- name: Phone :one
+-- The number given in verification; '' when there's none.
+SELECT COALESCE((SELECT phone FROM kyc_cases WHERE user_id = $1), '')::text;
