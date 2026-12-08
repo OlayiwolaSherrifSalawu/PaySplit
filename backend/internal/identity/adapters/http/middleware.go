@@ -83,12 +83,19 @@ func RequireRole(role domain.Role) func(http.Handler) http.Handler {
 
 // requestMeta extracts who-and-where for the audit log and rate limits.
 func (h *Handler) requestMeta(r *http.Request) app.RequestMeta {
-	ip := clientIP(r, h.proxyHops)
+	ip, ua := RequestMeta(r, h.proxyHops)
+	return app.RequestMeta{IP: ip, UserAgent: ua}
+}
+
+// RequestMeta returns the caller's IP (trusting `hops` proxies) and a
+// length-capped User-Agent. Other contexts' HTTP adapters use it so every
+// audit row records the client the same way.
+func RequestMeta(r *http.Request, hops int) (ip, userAgent string) {
 	ua := r.UserAgent()
 	if len(ua) > 300 {
 		ua = ua[:300]
 	}
-	return app.RequestMeta{IP: ip, UserAgent: ua}
+	return clientIP(r, hops), ua
 }
 
 // clientIP returns the caller's IP address.

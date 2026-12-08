@@ -517,6 +517,20 @@ All six minors from the branch review are fixed, test-first. Each new test faile
 - **`payments/app`:** `GetSalarySchedule` (unset gives day 0 and an empty date) and `SetSalaryDay` (validates 1–31, upserts, and returns the next expected date as `YYYY-MM-DD` in Lagos time).
 - **Store:** a plain pool-backed store (no transaction needed: one upsert).
 
+### M2 Task 8: HTTP endpoints, eligibility middleware, Dojah config
+- **Routes** (customer only; admin gets 403, anonymous gets 401):
+  - `GET /api/kyc` (status view), `PUT /api/kyc/profile`, `POST /api/kyc/identity`, `POST /api/kyc/selfie`.
+  - `GET` and `PUT /api/salary-schedule`.
+- **Mount uses `api.Group`, never `api.Use`.** Identity's Mount already added routes to `api`, and chi panics if you add middleware after routes. A Group gets its own middleware stack.
+- **Error mapping:** validation → 400 with `fields`; wrong step → 409 `wrong_step`; finished case → 409 `kyc_closed`; Dojah down → 503 `provider_unavailable`; anything else → logged, then a plain 500 with no internals.
+- **Selfie image checks happen before any provider call or attempt:**
+  - Must be valid base64, at most 700 KB decoded, and start with the JPEG bytes `FF D8 FF`. Otherwise 400 on `fields.image`.
+  - 700 KB is chosen so its base64 (~933 KB) still fits under the 1 MiB body limit. A too-big photo gets a helpful field error, not a bare 413.
+- **`RequireEligible(action)`:** the server-side gate for money routes (used from M3). Unapproved users get 403 `{"error":"kyc_required","nextStep":...}`, so the UI can send them to the right step.
+- **`identityhttp.RequestMeta(r, hops)`** is now exported, so KYC audit rows record the client IP exactly like identity does (same trusted-proxy rule).
+- **Config:** `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`, `DOJAH_BASE_URL` (default sandbox). Production refuses to start without the keys, so it can never quietly use the fake provider. Development without keys logs `kyc provider dojah=false` and uses the fake.
+- **Checked by hand** on a local server with the fake provider: wrong step 409, wrong DOB (2 attempts left), right DOB, selfie, approved. The DB showed the checks, the audit events and one pending `payments.provision_account` job.
+
 ### Next
 - User reviews the M2 design doc, then the M2 plan.
 - **User (before the M2 deploy):** add `DOJAH_APP_ID` and `DOJAH_SECRET_KEY` (sandbox) in Render. Production will refuse to start without them.

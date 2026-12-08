@@ -17,6 +17,11 @@ type Config struct {
 	BrevoAPIKey string // secret
 	MailFrom    string // verified Brevo sender address
 
+	// Dojah KYC. Without keys (development only) the fake provider is used.
+	DojahAppID     string
+	DojahSecretKey string // secret
+	DojahBaseURL   string
+
 	// TrustedProxyHops is how many proxies in front of the app append to
 	// X-Forwarded-For (0 = trust none). Measured on Render, not guessed.
 	TrustedProxyHops int
@@ -35,6 +40,10 @@ func Load(getenv func(string) string) (Config, error) {
 		AppBaseURL:  strings.TrimRight(strings.TrimSpace(getenv("APP_BASE_URL")), "/"),
 		BrevoAPIKey: strings.TrimSpace(getenv("BREVO_API_KEY")),
 		MailFrom:    strings.TrimSpace(getenv("MAIL_FROM")),
+
+		DojahAppID:     strings.TrimSpace(getenv("DOJAH_APP_ID")),
+		DojahSecretKey: strings.TrimSpace(getenv("DOJAH_SECRET_KEY")),
+		DojahBaseURL:   strings.TrimRight(withDefault(getenv("DOJAH_BASE_URL"), "https://sandbox.dojah.io"), "/"),
 	}
 
 	var problems []string
@@ -51,11 +60,16 @@ func Load(getenv func(string) string) (Config, error) {
 		missing = append(missing, "DATABASE_URL")
 	}
 	if cfg.IsProduction() {
-		// Production must send real email to real links, so refuse to start
-		// rather than silently falling back to the dev log mailer.
-		for name, v := range map[string]string{"APP_BASE_URL": cfg.AppBaseURL, "BREVO_API_KEY": cfg.BrevoAPIKey, "MAIL_FROM": cfg.MailFrom} {
-			if v == "" {
-				missing = append(missing, name)
+		// Production must send real email to real links and verify real
+		// identities, so refuse to start rather than silently falling back
+		// to the dev log mailer or the fake KYC provider.
+		// A slice, not a map, so the error lists names in a stable order.
+		for _, req := range []struct{ name, v string }{
+			{"APP_BASE_URL", cfg.AppBaseURL}, {"BREVO_API_KEY", cfg.BrevoAPIKey}, {"MAIL_FROM", cfg.MailFrom},
+			{"DOJAH_APP_ID", cfg.DojahAppID}, {"DOJAH_SECRET_KEY", cfg.DojahSecretKey},
+		} {
+			if req.v == "" {
+				missing = append(missing, req.name)
 			}
 		}
 	} else if cfg.AppBaseURL == "" {
