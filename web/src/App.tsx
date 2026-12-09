@@ -1,30 +1,31 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { BrowserRouter, Route, Routes } from 'react-router'
 import { RequireAuth } from './auth/RequireAuth'
+import Landing from './pages/Landing'
 import Register from './pages/Register'
 import CheckEmail from './pages/CheckEmail'
 import VerifyEmail from './pages/VerifyEmail'
 import Login from './pages/Login'
 import ForgotPassword from './pages/ForgotPassword'
 import ResetPassword from './pages/ResetPassword'
-import Dashboard from './pages/Dashboard'
-import Onboarding from './pages/onboarding/Onboarding'
-import Wallets from './pages/Wallets'
-import Beneficiaries from './pages/Beneficiaries'
-import Settings from './pages/Settings'
-import BeneficiaryDetail from './pages/BeneficiaryDetail'
-import WalletDetail from './pages/WalletDetail'
-import Splits from './pages/Splits'
-import SplitRule from './pages/SplitRule'
-import Transactions from './pages/Transactions'
-import TransactionDetail from './pages/TransactionDetail'
-import AdminHome from './pages/admin/AdminHome'
-import AdminPayIn from './pages/admin/AdminPayIn'
-import AdminSettings from './pages/admin/AdminSettings'
-import AdminSalaryPayments from './pages/admin/AdminSalaryPayments'
-import AdminUser from './pages/admin/AdminUser'
-import AdminUsers from './pages/admin/AdminUsers'
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Onboarding = lazy(() => import('./pages/onboarding/Onboarding'))
+const Wallets = lazy(() => import('./pages/Wallets'))
+const Beneficiaries = lazy(() => import('./pages/Beneficiaries'))
+const Settings = lazy(() => import('./pages/Settings'))
+const BeneficiaryDetail = lazy(() => import('./pages/BeneficiaryDetail'))
+const WalletDetail = lazy(() => import('./pages/WalletDetail'))
+const Splits = lazy(() => import('./pages/Splits'))
+const SplitRule = lazy(() => import('./pages/SplitRule'))
+const Transactions = lazy(() => import('./pages/Transactions'))
+const TransactionDetail = lazy(() => import('./pages/TransactionDetail'))
+const AdminHome = lazy(() => import('./pages/admin/AdminHome'))
+const AdminPayIn = lazy(() => import('./pages/admin/AdminPayIn'))
+const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'))
+const AdminSalaryPayments = lazy(() => import('./pages/admin/AdminSalaryPayments'))
+const AdminUser = lazy(() => import('./pages/admin/AdminUser'))
+const AdminUsers = lazy(() => import('./pages/admin/AdminUsers'))
 import NotFound from './pages/NotFound'
 
 export default function App() {
@@ -33,8 +34,9 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+        <Suspense fallback={<p role="status" className="p-8 text-center text-label">Loading…</p>}>
         <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/" element={<Landing />} />
           <Route path="/register" element={<Register />} />
           <Route path="/check-email" element={<CheckEmail />} />
           <Route path="/verify-email" element={<VerifyEmail />} />
@@ -66,6 +68,7 @@ export default function App() {
 
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
     </QueryClientProvider>
   )

@@ -6,18 +6,21 @@ import {
   addBeneficiary, beneficiaryCategories, deleteBeneficiary, displayName, maskAccount, resolveAccount, useBanks, useBeneficiaries,
   type Beneficiary,
 } from '../api/beneficiaries'
-import { AppShell, card, primaryButton, quietButton, tray } from '../components/AppShell'
+import { useJumpToHash } from '../components/hooks'
+import { AppShell, JumpButton, card, primaryButton, quietButton, tray } from '../components/AppShell'
 import { DestinationsHeader } from '../components/DestinationParts'
 import { Alert, Field, SelectField } from '../components/ui'
+import { ConfirmButton } from '../components/ConfirmButton'
 
 // Beneficiaries (FR-12/13): bank accounts to pay out to. The customer checks
 // the account holder's name with the bank before saving it.
 export default function Beneficiaries() {
+  useJumpToHash()
   const { data: list, isPending, isError } = useBeneficiaries()
   return (
     <AppShell>
       <div className="space-y-6">
-        <DestinationsHeader actions={<a href="#new-beneficiary-form" className={primaryButton}><span aria-hidden="true">+</span> Add beneficiary</a>} />
+        <DestinationsHeader actions={<JumpButton to="new-beneficiary-form"><span aria-hidden="true">+</span> Add beneficiary</JumpButton>} />
         <section aria-labelledby="saved" className={tray}>
           <h2 id="saved" className="px-3 pb-3 pt-2 text-lg font-semibold text-ink">Saved accounts</h2>
           <div className="rounded-[20px] border border-line bg-white">
@@ -189,9 +192,8 @@ function BeneficiaryRow({ b }: { b: Beneficiary }) {
         {b.narration && <p className="text-sm text-muted">Narration: {b.narration}</p>}
         {error && <p role="alert" className="mt-1 text-sm text-loss">{error}</p>}
       </div>
-      <button type="button" onClick={remove} disabled={busy} aria-label={`Remove ${displayName(b)}`} className={quietButton.replace('text-ink', 'text-loss')}>
-        {busy ? 'Removing…' : 'Remove'}
-      </button>
+      <ConfirmButton verb="Remove" name={displayName(b)} busy={busy} busyText="Removing…"
+        note="A split rule that pays them will be skipped." onConfirm={remove} />
     </li>
   )
 }

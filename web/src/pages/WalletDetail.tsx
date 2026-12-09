@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
-import { nairaPattern } from '../api/money'
+import { nairaPattern, nairaPreview } from '../api/money'
 import { archiveWallet, updateWallet, useWallet, useWalletActivity, walletCategories, type Wallet } from '../api/wallets'
 import { AppShell, card, PageHeader, primaryButton, quietButton } from '../components/AppShell'
 import { TargetProgress, WalletIcon } from '../components/walletLook'
@@ -10,6 +10,7 @@ import { walletLook } from '../components/walletLooks'
 import { LinkedRule, RecentActivity } from '../components/DestinationParts'
 import { Alert, Field, SelectField } from '../components/ui'
 import { Withdraw } from '../components/Withdraw'
+import { ConfirmButton } from '../components/ConfirmButton'
 
 // WalletDetail (FR-10): one wallet's balance and lifetime totals, its
 // target, the rule that fills it, recent activity, and its actions.
@@ -119,7 +120,7 @@ function EditWallet({ wallet: w, onDone }: { wallet: Wallet; onDone: () => void 
         <SelectField label="Category" name="walletCategory" value={category} error={fields.category} onChange={(e) => setCategory(e.target.value)}>
           {Object.entries(walletCategories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </SelectField>
-        <Field label="Target (₦, optional)" name="walletTarget" inputMode="decimal" value={target} error={fields.target}
+        <Field label="Target (₦, optional)" name="walletTarget" inputMode="decimal" value={target} error={fields.target} hint={nairaPreview(target) ?? undefined}
           onChange={(e) => setTarget(e.target.value)} />
         <Field label="Description (optional)" name="walletDescription" value={description} maxLength={200}
           error={fields.description} onChange={(e) => setDescription(e.target.value)} />
@@ -151,7 +152,7 @@ function Archive({ wallet: w }: { wallet: Wallet }) {
   }
   return (
     <>
-      <button type="button" onClick={archive} disabled={busy} className={quietButton}>{busy ? 'Archiving…' : `Archive ${w.name}`}</button>
+      <ConfirmButton verb="Archive" name={w.name} busy={busy} busyText="Archiving…" note="Only an empty wallet can be archived." onConfirm={archive} />
       {error && <p role="alert" className="w-full text-sm text-loss">{error}</p>}
     </>
   )

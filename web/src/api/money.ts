@@ -23,5 +23,16 @@ export const useSalaryAccount = (enabled = true) =>
 // Only used to catch typos early; the server re-checks.
 export const nairaPattern = /^[0-9]{1,13}(\.[0-9]{1,2})?$/
 
+// nairaPreview shows what a typed amount means ("1500000.5" → ₦1,500,000.50)
+// while the person types. It works on the text, never a float, and is only
+// for display: the server parses the typed text itself.
+export function nairaPreview(typed: string): string | null {
+  const t = typed.trim()
+  if (!nairaPattern.test(t)) return null
+  const [whole, frac = ''] = t.split('.')
+  const digits = whole.replace(/^0+(?=\d)/, '')
+  return `₦${digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${frac.padEnd(2, '0')}`
+}
+
 const dateFmt = new Intl.DateTimeFormat('en-NG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' })
 export const formatPaidAt = (iso: string) => dateFmt.format(new Date(iso))

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router'
 import { useMe } from '../auth/useMe'
+import { jumpTo, useTitle } from './hooks'
 import { SignOutButton } from '../pages/SignOutButton'
 import { NotificationBell } from './NotificationBell'
 
@@ -21,6 +22,9 @@ export function AppShell({ children, width = 'wide' }: { children: ReactNode; wi
   const { pathname } = useLocation()
   return (
     <div className="min-h-screen bg-page">
+<a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-ink focus:shadow focus:ring-2 focus:ring-brand-500">
+        Skip to main content
+      </a>
       <header className="sticky top-0 z-30 border-b border-line bg-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-4 px-4 sm:px-9 md:h-16 md:flex-nowrap">
           <div className="flex h-16 items-center"><Brand to="/dashboard" /></div>
@@ -36,7 +40,7 @@ export function AppShell({ children, width = 'wide' }: { children: ReactNode; wi
           </div>
         </div>
       </header>
-      <main className={`mx-auto space-y-6 px-4 py-6 sm:px-9 ${width === 'wide' ? 'max-w-[1440px]' : 'max-w-3xl'}`}>{children}</main>
+      <main id="main" tabIndex={-1} className={`mx-auto space-y-6 focus:outline-none px-4 py-6 sm:px-9 ${width === 'wide' ? 'max-w-[1440px]' : 'max-w-3xl'}`}>{children}</main>
     </div>
   )
 }
@@ -124,6 +128,7 @@ function ProfileMenu() {
 // PageHeader is the Figma page heading: title, breadcrumbs, and the page's
 // main action on the right.
 export function PageHeader({ title, crumbs = [], actions }: { title: string; crumbs?: { to?: string; label: string }[]; actions?: ReactNode }) {
+  useTitle(title)
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
@@ -162,6 +167,11 @@ export const primaryButton =
   'inline-flex items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:opacity-60'
 export const quietButton =
   'inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-medium text-ink hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-60'
+
+// JumpButton is a header action that jumps to a form on the same page.
+export function JumpButton({ to, children }: { to: string; children: ReactNode }) {
+  return <button type="button" onClick={() => jumpTo(to)} className={primaryButton}>{children}</button>
+}
 
 // Segmented is the Figma pill filter (All / Active / Paused).
 export function Segmented<T extends string>({ label, options, value, onChange }: {

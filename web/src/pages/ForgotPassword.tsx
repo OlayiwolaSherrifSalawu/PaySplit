@@ -27,9 +27,10 @@ export default function ForgotPassword({ admin = false }: { admin?: boolean }) {
         <Notice>{notice}</Notice>
       ) : (
         <form noValidate onSubmit={handleSubmit(onSubmit)}>
+          <p className="mb-4 text-sm text-label">Enter the email you signed up with and we'll send a link to choose a new password.</p>
           <Field label="Email address" type="email" autoComplete="email" error={formState.errors.email?.message}
             {...register('email', { validate: emailProblem })} />
-          <SubmitButton busy={formState.isSubmitting}>Send reset link</SubmitButton>
+          <SubmitButton busy={formState.isSubmitting} busyText="Sending…">Send reset link</SubmitButton>
         </form>
       )}
       <p className="mt-6 text-sm"><TextLink to={admin ? '/admin/login' : '/login'}>Back to sign in</TextLink></p>

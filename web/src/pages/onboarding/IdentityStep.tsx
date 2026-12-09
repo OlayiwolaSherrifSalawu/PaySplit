@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useQueryClient } from '@tanstack/react-query'
 import { failureMessage, submitIdentity, type IdType, type KycView } from '../../api/kyc'
 import { Alert, AuthLayout, StepLabel, Field, SelectField, SubmitButton } from '../../components/ui'
@@ -15,7 +15,9 @@ export default function IdentityStep({ step, kyc, onVerified }: {
 }) {
   const queryClient = useQueryClient()
   const [serverError, setServerError] = useState<string | null>(null)
-  const { register, handleSubmit, setError, formState } = useForm<Form>({ defaultValues: { idType: 'nin', number: '', dob: '' } })
+  const { register, handleSubmit, setError, control, formState } = useForm<Form>({ mode: 'onTouched', defaultValues: { idType: 'nin', number: '', dob: '' } })
+  const numberValue = useWatch({ control, name: 'number' })
+  const digits = numberValue.replace(/\D/g, '').length
   const { errors, isSubmitting } = formState
   const failure = failureMessage(kyc)
 
@@ -44,12 +46,12 @@ export default function IdentityStep({ step, kyc, onVerified }: {
           <option value="nin">NIN (National Identification Number)</option>
           <option value="bvn">BVN (Bank Verification Number)</option>
         </SelectField>
-        <Field label="ID number" inputMode="numeric" autoComplete="off" maxLength={11} hint="11 digits"
+        <Field label="ID number" inputMode="numeric" autoComplete="off" maxLength={11} hint={digits === 0 ? '11 digits' : `${digits} of 11 digits`}
           error={errors.number?.message}
           {...register('number', { validate: (v) => (/^\d{11}$/.test(v.trim()) ? true : 'Enter the 11 digits of your ID') })} />
         <Field label="Date of birth" type="date" autoComplete="bday" error={errors.dob?.message}
           {...register('dob', { validate: required('Enter your date of birth') })} />
-        <SubmitButton busy={isSubmitting}>Verify</SubmitButton>
+        <SubmitButton busy={isSubmitting} busyText="Checking your details…">Verify</SubmitButton>
       </form>
     </AuthLayout>
   )

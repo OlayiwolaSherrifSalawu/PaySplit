@@ -6,7 +6,9 @@ import { formatDate, useSalarySchedule } from '../api/salary'
 import { AppShell, card, primaryButton, tableCard, tintCard, tray } from '../components/AppShell'
 import { formatPaidAt, useSalaryAccount } from '../api/money'
 import { useDashboard } from '../api/dashboard'
-import { statusLabel as runStatus, useSplitHistory } from '../api/splits'
+import { statusLabel as runStatus, useRules, useSplitHistory } from '../api/splits'
+import { useBeneficiaries } from '../api/beneficiaries'
+import { useTitle } from '../components/hooks'
 import { useTransactions } from '../api/transactions'
 import { useWallets } from '../api/wallets'
 import { CopyButton } from '../components/CopyButton'
@@ -18,11 +20,13 @@ import { useInbox } from '../api/notifications'
 export default function Dashboard() {
   const { data: user } = useMe()
   const { data: kyc } = useKyc()
+  useTitle('Dashboard')
   if (!user) return null
   const approved = kyc?.status === 'approved'
   return (
     <AppShell>
       <Hero firstName={user.firstName} approved={approved} />
+      <SetupChecklist />
       <SalaryAwaited />
       {approved && <MonthCard />}
       <div className="grid gap-6 lg:grid-cols-3">
@@ -40,6 +44,57 @@ export default function Dashboard() {
         </div>
       </div>
     </AppShell>
+  )
+}
+
+// SetupChecklist walks a new customer through the four things that make
+// PaySplit work, in order, with a link to each. It shows progress ("2 of 4")
+// and disappears once everything is done. It waits until every answer is
+// in, so it never flashes a wrong state.
+function SetupChecklist() {
+  const kyc = useKyc()
+  const wallets = useWallets()
+  const beneficiaries = useBeneficiaries()
+  const rules = useRules()
+  if (!kyc.data || !wallets.data || !beneficiaries.data || !rules.data) return null
+  const steps = [
+    { label: 'Verify your identity', hint: 'NIN or BVN and a selfie. Takes about two minutes.', done: kyc.data.status === 'approved', to: '/onboarding' },
+    { label: 'Add somewhere to send money', hint: 'A wallet, like Rent or Savings, or a person you pay.', done: wallets.data.length + beneficiaries.data.length > 0, to: '/wallets' },
+    { label: 'Create a split rule', hint: 'A fixed amount or a percentage of each salary.', done: rules.data.length > 0, to: '/splits#new-rule-form' },
+    { label: 'Activate a rule', hint: 'Active rules run by themselves when salary arrives.', done: rules.data.some((r) => r.status === 'active'), to: '/splits' },
+  ]
+  const done = steps.filter((s) => s.done).length
+  if (done === steps.length) return null
+  const next = steps.findIndex((s) => !s.done)
+  return (
+    <section aria-labelledby="setup" className={card}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="setup" className="text-lg font-semibold text-ink">Get set up</h2>
+        <p className="text-sm text-label">{done} of {steps.length} done</p>
+      </div>
+      <progress value={done} max={steps.length} aria-label="Set-up progress"
+        className="mt-3 h-2 w-full overflow-hidden rounded-full [&::-moz-progress-bar]:bg-brand-500 [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-brand-500" />
+      <ol className="mt-4 grid gap-3 md:grid-cols-4">
+        {steps.map((s, i) => (
+          <li key={s.label} aria-current={i === next ? 'step' : undefined}
+            className={`rounded-2xl border p-4 ${i === next ? 'border-brand-300 bg-brand-50' : 'border-line bg-white'}`}>
+            <p className="flex items-center gap-2 text-sm font-medium text-ink">
+              <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] ${s.done ? 'bg-gain text-white' : 'border border-line bg-white text-label'}`}>
+                {s.done ? '✓' : i + 1}
+              </span>
+              {s.label}
+              <span className="sr-only">{s.done ? ' (done)' : ''}</span>
+            </p>
+            <p className="mt-1 text-sm text-label">{s.hint}</p>
+            {!s.done && (
+              <Link to={s.to} className={`mt-3 inline-block text-sm font-medium ${i === next ? 'text-brand-800' : 'text-brand-700'} underline-offset-2 hover:underline`}>
+                {i === next ? 'Start' : 'Go'}<span className="sr-only">: {s.label}</span> →
+              </Link>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }
 

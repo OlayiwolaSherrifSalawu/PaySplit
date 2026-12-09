@@ -90,6 +90,7 @@ describe('Wallets', () => {
     })
     const user = renderAt('/wallets')
     await user.click(await screen.findByRole('button', { name: 'Archive Rent' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, archive' }))
     expect(await screen.findByText('Move the money out of this wallet before archiving it.')).toBeInTheDocument()
   })
 })
@@ -168,5 +169,30 @@ describe('Beneficiaries', () => {
     await user.type(screen.getByLabelText('Account number'), '0000000000')
     await user.click(screen.getByRole('button', { name: 'Check account' }))
     expect(await screen.findByText('This bank has no account with that number')).toBeInTheDocument()
+  })
+})
+
+describe('Get set up checklist', () => {
+  const lists = (rules: unknown[]) => ({
+    'GET /api/wallets': { status: 200, body: { wallets: [{ id: 'w1', name: 'Rent', category: 'rent', targetKobo: null, target: '', balanceKobo: 0, balance: '0.00', progressPercent: 0 }] } },
+    'GET /api/beneficiaries': { status: 200, body: { beneficiaries: [] } },
+    'GET /api/split-rules': { status: 200, body: { rules } },
+  })
+
+  it('shows progress and points at the next step', async () => {
+    mockApi({ ...signedIn, ...approved, ...lists([]) })
+    renderAt('/dashboard')
+    const setup = await screen.findByRole('region', { name: 'Get set up' })
+    expect(within(setup).getByText('2 of 4 done')).toBeInTheDocument()
+    expect(within(setup).getByRole('link', { name: /Start: Create a split rule/ })).toHaveAttribute('href', '/splits#new-rule-form')
+    expect(within(setup).getByText('Verify your identity').closest('li')).toHaveTextContent('(done)')
+  })
+
+  it('disappears once every step is done', async () => {
+    mockApi({ ...signedIn, ...approved, ...lists([{ id: 'r1', name: 'Rent', status: 'active' }]) })
+    renderAt('/dashboard')
+    await screen.findByRole('heading', { name: /Welcome/ })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByRole('region', { name: 'Get set up' })).toBeNull()
   })
 })

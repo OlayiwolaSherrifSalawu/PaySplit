@@ -114,6 +114,24 @@ describe('Split rules', () => {
     expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ name: 'Rent', amountKind: 'percent', amount: '', percent: '30', priority: 3 })
   })
 
+  it('asks before deleting a rule, and Cancel deletes nothing', async () => {
+    const calls = mockApi({
+      ...signedIn, ...destinations, ...empty,
+      'GET /api/split-rules': { status: 200, body: { rules: [rentRule] } },
+      'DELETE /api/split-rules/r1': { status: 204 },
+    })
+    const user = renderAt('/splits')
+    await user.click(await screen.findByRole('button', { name: 'Delete Rent' }))
+    const ask = screen.getByRole('group', { name: 'Delete Rent?' })
+    expect(within(ask).getByRole('button', { name: 'Yes, delete' })).toHaveFocus()
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+    expect(screen.getByRole('button', { name: 'Delete Rent' })).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Delete Rent' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete' }))
+    expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/split-rules/r1')).toBe(true)
+  })
+
   it('tells an unverified customer what is locked and where to finish', async () => {
     mockApi({
       ...signedIn, ...destinations, ...empty,

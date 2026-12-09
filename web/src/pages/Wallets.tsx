@@ -2,23 +2,26 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
-import { nairaPattern } from '../api/money'
+import { nairaPattern, nairaPreview } from '../api/money'
 import { archiveWallet, createWallet, useWallets, walletCategories, type Wallet } from '../api/wallets'
-import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
+import { useJumpToHash } from '../components/hooks'
+import { AppShell, JumpButton, card, primaryButton, quietButton } from '../components/AppShell'
 import { DestinationsHeader } from '../components/DestinationParts'
 import { TargetProgress, WalletIcon } from '../components/walletLook'
 import { walletLook } from '../components/walletLooks'
 import { Alert, Field, SelectField } from '../components/ui'
 import { Withdraw } from '../components/Withdraw'
+import { ConfirmButton } from '../components/ConfirmButton'
 
 // Wallets (FR-09/10): named pots with an optional target. Creating them is
 // allowed before verification; money moves into them from M4's splits.
 export default function Wallets() {
+  useJumpToHash()
   const { data: wallets, isPending, isError } = useWallets()
   return (
     <AppShell>
       <div className="space-y-6">
-        <DestinationsHeader actions={<a href="#new-wallet-form" className={primaryButton}><span aria-hidden="true">+</span> Create wallet</a>} />
+        <DestinationsHeader actions={<JumpButton to="new-wallet-form"><span aria-hidden="true">+</span> Create wallet</JumpButton>} />
         <section aria-labelledby="your-wallets">
           <h2 id="your-wallets" className="text-lg font-semibold text-ink">Your wallets</h2>
           {isPending && <p role="status" className="mt-2 text-sm text-label">Loading…</p>}
@@ -90,7 +93,7 @@ function NewWallet() {
           <option value="">Choose…</option>
           {Object.entries(walletCategories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </SelectField>
-        <Field label="Target (₦, optional)" name="walletTarget" inputMode="decimal" value={target} error={fields.target}
+        <Field label="Target (₦, optional)" name="walletTarget" inputMode="decimal" value={target} error={fields.target} hint={nairaPreview(target) ?? undefined}
           placeholder="500000" onChange={(e) => setTarget(e.target.value)} />
         <Field label="Description (optional)" name="walletDescription" value={description} maxLength={200}
           error={fields.description} onChange={(e) => setDescription(e.target.value)} />
@@ -140,9 +143,9 @@ function WalletRow({ wallet: w }: { wallet: Wallet }) {
       {error && <p role="alert" className="mt-2 text-sm text-loss">{error}</p>}
       <div className="mt-auto">
         {w.balanceKobo > 0 && <Withdraw wallet={w} />}
-        <button type="button" onClick={archive} disabled={busy} aria-label={`Archive ${w.name}`} className={`mt-3 ${quietButton}`}>
-          {busy ? 'Archiving…' : 'Archive'}
-        </button>
+        <div className="mt-3">
+          <ConfirmButton verb="Archive" name={w.name} busy={busy} busyText="Archiving…" note="Only an empty wallet can be archived." onConfirm={archive} />
+        </div>
       </div>
     </li>
   )

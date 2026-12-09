@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { SignOutButton } from '../pages/SignOutButton'
 import { Brand, quietButton } from './AppShell'
+import { useTitle } from './hooks'
 
 const links = [
   { to: '/admin', label: 'Overview', end: true },
@@ -13,8 +14,12 @@ const links = [
 // AdminShell is the admin area's layout: the customer app's look, with a
 // dark "Admin" tag and strip so an admin always knows where they are.
 export function AdminShell({ children }: { children: ReactNode }) {
+  useTitle('Admin')
   return (
     <div className="min-h-screen bg-page">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-ink focus:shadow focus:ring-2 focus:ring-brand-500">
+        Skip to main content
+      </a>
       <header className="sticky top-0 z-30 border-t-4 border-ink border-b border-b-line bg-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 px-4 sm:px-8">
           <div className="flex h-[63px] items-center gap-3">
@@ -34,7 +39,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <SignOutButton to="/admin/login" />
         </div>
       </header>
-      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-8 sm:px-8">{children}</main>
+      <main id="main" tabIndex={-1} className="mx-auto max-w-[1440px] focus:outline-none space-y-6 px-4 py-8 sm:px-8">{children}</main>
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
-import { formatPaidAt, nairaPattern } from '../api/money'
+import { formatPaidAt, nairaPattern, nairaPreview } from '../api/money'
 import { displayName, useBeneficiaries } from '../api/beneficiaries'
 import { useKyc } from '../api/kyc'
 import { formatDate, useSalarySchedule } from '../api/salary'
@@ -12,18 +12,21 @@ import {
   useRules, useSplitHistory, type Execution, type Line, type Preview, type Rule,
 } from '../api/splits'
 import { HistoryLines, RunTotals } from '../components/SplitRun'
-import { AppShell, card, PageHeader, Pill, primaryButton, quietButton, tintCard, tray } from '../components/AppShell'
+import { useJumpToHash } from '../components/hooks'
+import { AppShell, JumpButton, card, PageHeader, Pill, primaryButton, quietButton, tintCard, tray } from '../components/AppShell'
 import { Alert, Field, Notice, SelectField } from '../components/ui'
 import { RuleSummary } from '../components/RuleSummary'
+import { ConfirmButton } from '../components/ConfirmButton'
 
 // Splits (FR-14 to FR-20): rules that divide each salary between wallets and
 // beneficiaries, Run Now with a preview, and the history of every run.
 export default function Splits() {
+  useJumpToHash()
   return (
     <AppShell>
       <div className="space-y-6">
         <PageHeader title="Splits" crumbs={[{ to: '/dashboard', label: 'Dashboard' }, { label: 'Split rules' }]}
-          actions={<a href="#new-rule-form" className={primaryButton}><span aria-hidden="true">+</span> Add new rule</a>} />
+          actions={<JumpButton to="new-rule-form"><span aria-hidden="true">+</span> Add new rule</JumpButton>} />
         <VerificationBanner />
         <Allocation />
         <div className="grid gap-6 lg:grid-cols-3">
@@ -222,7 +225,7 @@ function NewRule() {
         </fieldset>
         <div className="sm:grid sm:grid-cols-2 sm:gap-x-4">
           {kind === 'fixed' ? (
-            <Field label="Amount (₦)" name="ruleAmount" inputMode="decimal" value={amount} error={fields.amount}
+            <Field label="Amount (₦)" name="ruleAmount" inputMode="decimal" value={amount} error={fields.amount} hint={nairaPreview(amount) ?? undefined}
               placeholder="20000" onChange={(e) => setAmount(e.target.value)} />
           ) : (
             <Field label="Percentage (%)" name="rulePercent" inputMode="decimal" value={percent} error={fields.percent}
@@ -340,9 +343,7 @@ function RuleRow({ rule: r }: { rule: Rule }) {
             </button>
           )}
           <button type="button" aria-label={`Edit ${r.name}`} disabled={busy} className={quietButton} onClick={() => setMode('edit')}>Edit</button>
-          <button type="button" aria-label={`Delete ${r.name}`} disabled={busy} className={quietButton.replace('text-ink', 'text-loss')} onClick={() => act(() => deleteRule(r.id))}>
-            Delete
-          </button>
+          <ConfirmButton verb="Delete" name={r.name} busy={busy} busyText="Deleting…" onConfirm={() => act(() => deleteRule(r.id))} />
         </div>
       )}
     </li>
@@ -399,7 +400,7 @@ function EditRule({ rule: r, onDone }: { rule: Rule; onDone: () => void }) {
       </fieldset>
       <div className="sm:grid sm:grid-cols-2 sm:gap-x-4">
         {kind === 'fixed' ? (
-          <Field label="Amount (₦)" name={`edit-amount-${r.id}`} inputMode="decimal" value={amount} error={fields.amount}
+          <Field label="Amount (₦)" name={`edit-amount-${r.id}`} inputMode="decimal" value={amount} error={fields.amount} hint={nairaPreview(amount) ?? undefined}
             onChange={(e) => setAmount(e.target.value)} />
         ) : (
           <Field label="Percentage (%)" name={`edit-percent-${r.id}`} inputMode="decimal" value={percent} error={fields.percent}

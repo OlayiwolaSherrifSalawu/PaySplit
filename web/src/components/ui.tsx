@@ -1,12 +1,15 @@
-import type { InputHTMLAttributes, ReactNode, Ref, SelectHTMLAttributes } from 'react'
+import { useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react'
 import { Link } from 'react-router'
 import { Brand } from './AppShell'
+import { passwordChecks } from '../auth/validation'
+import { useTitle } from './hooks'
 
 // AuthLayout is the signed-out frame: the dark Figma landing background
 // with the form in a white card.
 export function AuthLayout({ title, children }: { title: string; children: ReactNode }) {
+  useTitle(title)
   return (
-    <main className="min-h-screen bg-[radial-gradient(ellipse_at_bottom_left,#0c3a5e_0%,#0b0f14_55%,#050607_100%)] px-4 py-8 sm:py-12">
+    <main id="main" className="min-h-screen bg-[radial-gradient(ellipse_at_bottom_left,#0c3a5e_0%,#0b0f14_55%,#050607_100%)] px-4 py-8 sm:py-12">
       <div className="mx-auto flex w-full max-w-md flex-col">
         <div className="mb-8 flex justify-center"><Brand to="/" light /></div>
         <div className="rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
@@ -61,14 +64,76 @@ export function Field({ label, name, error, hint, ref, ...input }: FieldProps) {
   )
 }
 
-export function SubmitButton({ busy, children }: { busy: boolean; children: ReactNode }) {
+type PasswordFieldProps = FieldProps & { checklistFor?: string }
+
+// PasswordField adds what people expect from a password box: Show/Hide, a
+// Caps Lock warning, and (on new passwords) a checklist that ticks as each
+// rule is met, so problems show while typing rather than after submitting.
+export function PasswordField({ label, name, error, hint, ref, checklistFor, ...input }: PasswordFieldProps) {
+  const [shown, setShown] = useState(false)
+  const [caps, setCaps] = useState(false)
+  const errorId = `${name}-error`
+  const hintId = `${name}-hint`
+  const capsId = `${name}-caps`
+  const checksId = `${name}-checks`
+  const describedBy = [error ? errorId : null, hint ? hintId : null, checklistFor !== undefined ? checksId : null, caps ? capsId : null]
+    .filter(Boolean).join(' ') || undefined
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => setCaps(e.getModifierState?.('CapsLock') ?? false)
+  return (
+    <div className="mb-4">
+      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <label htmlFor={name} className="block text-sm font-medium text-ink">{label}</label>
+        {hint && <div id={hintId} className="text-sm">{hint}</div>}
+      </div>
+      <div className="relative">
+        <input
+          id={name}
+          name={name}
+          ref={ref}
+          type={shown ? 'text' : 'password'}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+          onKeyDown={onKey}
+          onKeyUp={onKey}
+          className="h-12 w-full rounded-xl border border-line bg-white pl-3.5 pr-20 text-ink placeholder:text-muted focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 aria-invalid:border-red-600"
+          {...input}
+        />
+        <button type="button" onClick={() => setShown(!shown)} aria-pressed={shown} aria-controls={name}
+          aria-label={shown ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+          className="absolute inset-y-1.5 right-1.5 rounded-lg px-3 text-sm font-medium text-brand-700 hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+          {shown ? 'Hide' : 'Show'}
+        </button>
+      </div>
+      {caps && <p id={capsId} className="mt-1 text-sm text-amber-800">Caps Lock is on</p>}
+      {error && <p id={errorId} className="mt-1 text-sm text-loss">{error}</p>}
+      {checklistFor !== undefined && (
+        <ul id={checksId} aria-live="polite" className="mt-2 space-y-1 text-sm">
+          {passwordChecks.map((c) => {
+            const ok = c.ok(checklistFor)
+            return (
+              <li key={c.label} className={`flex items-center gap-2 ${ok ? 'text-gain' : 'text-label'}`}>
+                <span aria-hidden="true" className={`grid size-4 place-items-center rounded-full text-[10px] ${ok ? 'bg-gain text-white' : 'border border-line'}`}>{ok ? '✓' : ''}</span>
+                {c.label}<span className="sr-only">{ok ? ': done' : ': not yet'}</span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+// authButton is SubmitButton's look for a link, like "Sign in" after a reset.
+export const authButton = 'flex h-12 w-full items-center justify-center rounded-xl bg-brand-700 px-4 font-medium text-white hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2'
+
+export function SubmitButton({ busy, busyText = 'Please wait…', children }: { busy: boolean; busyText?: string; children: ReactNode }) {
   return (
     <button
       type="submit"
       disabled={busy}
       className="h-12 w-full rounded-xl bg-brand-700 px-4 font-medium text-white hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:opacity-60"
     >
-      {busy ? 'Please wait…' : children}
+      {busy ? busyText : children}
     </button>
   )
 }

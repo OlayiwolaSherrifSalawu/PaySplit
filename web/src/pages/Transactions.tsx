@@ -5,7 +5,8 @@ import {
   lagosDate, statementUrl, txStatusLabel, txTypeLabel, useTransactions, type TxFilters, type TxStatus, type TxType,
 } from '../api/transactions'
 import { useWallets } from '../api/wallets'
-import { AppShell, card, PageHeader, primaryButton, quietButton, tray } from '../components/AppShell'
+import { useJumpToHash } from '../components/hooks'
+import { AppShell, JumpButton, card, PageHeader, primaryButton, quietButton, tray } from '../components/AppShell'
 import { TxRow } from '../components/TxRow'
 import { Field, SelectField } from '../components/ui'
 
@@ -14,6 +15,7 @@ import { Field, SelectField } from '../components/ui'
 // A wallet or beneficiary page's "See all" opens this page with ?walletId=
 // or ?beneficiaryId=, and the list starts filtered to it.
 export default function Transactions() {
+  useJumpToHash()
   const [params] = useSearchParams()
   const [initial] = useState<TxFilters>(() => ({ walletId: params.get('walletId') ?? '', beneficiaryId: params.get('beneficiaryId') ?? '' }))
   const [filters, setFilters] = useState<TxFilters>(initial)
@@ -21,7 +23,7 @@ export default function Transactions() {
     <AppShell>
       <div className="space-y-6">
         <PageHeader title="Transactions" crumbs={[{ to: '/dashboard', label: 'Dashboard' }, { label: 'Transactions' }]}
-          actions={<a href="#statement-panel" className={primaryButton}>Export statement</a>} />
+          actions={<JumpButton to="statement-panel">Export statement</JumpButton>} />
         <section aria-labelledby="tx-list" className={tray}>
           <h2 id="tx-list" className="px-3 pb-1 pt-2 text-lg font-semibold text-ink">History</h2>
           <Filters initial={initial} onApply={setFilters} />

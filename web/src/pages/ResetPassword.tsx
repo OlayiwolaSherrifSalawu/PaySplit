@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { ApiError, errorText } from '../api/client'
 import { resetPassword } from '../api/auth'
-import { Alert, AuthLayout, Field, Notice, SubmitButton, TextLink } from '../components/ui'
-import { confirmProblem, passwordProblem, passwordRules } from '../auth/validation'
+import { Alert, AuthLayout, authButton, Notice, PasswordField, SubmitButton } from '../components/ui'
+import { Link } from 'react-router'
+import { confirmProblem, passwordProblem } from '../auth/validation'
 
 type Form = { password: string; confirmPassword: string }
 
@@ -11,7 +12,8 @@ export default function ResetPassword({ admin = false }: { admin?: boolean }) {
   const [token] = useState(() => new URLSearchParams(window.location.search).get('token'))
   const [done, setDone] = useState<string | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
-  const { register, handleSubmit, setError, formState } = useForm<Form>({ defaultValues: { password: '', confirmPassword: '' } })
+  const { register, handleSubmit, setError, control, formState } = useForm<Form>({ mode: 'onTouched', defaultValues: { password: '', confirmPassword: '' } })
+  const passwordValue = useWatch({ control, name: 'password' })
   const { errors, isSubmitting } = formState
   const signIn = admin ? '/admin/login' : '/login'
 
@@ -34,7 +36,7 @@ export default function ResetPassword({ admin = false }: { admin?: boolean }) {
     return (
       <AuthLayout title="Password changed">
         <Notice>{done}</Notice>
-        <p className="text-sm"><TextLink to={signIn}>Go to sign in</TextLink></p>
+        <Link to={signIn} className={authButton}>Sign in</Link>
       </AuthLayout>
     )
   }
@@ -43,12 +45,12 @@ export default function ResetPassword({ admin = false }: { admin?: boolean }) {
       {!token && <Alert>This link is missing its token. Open the link from your email again.</Alert>}
       {serverError && <Alert>{serverError}</Alert>}
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
-        <Field label="New password" type="password" autoComplete="new-password" error={errors.password?.message}
-          hint={<ul className="list-disc pl-5">{passwordRules.map((r) => <li key={r}>{r}</li>)}</ul>}
+        <PasswordField label="New password" autoComplete="new-password" error={errors.password?.message}
+          checklistFor={passwordValue}
           {...register('password', { validate: passwordProblem })} />
-        <Field label="Confirm new password" type="password" autoComplete="new-password" error={errors.confirmPassword?.message}
+        <PasswordField label="Confirm new password" autoComplete="new-password" error={errors.confirmPassword?.message}
           {...register('confirmPassword', { validate: (v, all) => confirmProblem(v, all.password) })} />
-        <SubmitButton busy={isSubmitting}>Change password</SubmitButton>
+        <SubmitButton busy={isSubmitting} busyText="Changing password…">Change password</SubmitButton>
       </form>
     </AuthLayout>
   )

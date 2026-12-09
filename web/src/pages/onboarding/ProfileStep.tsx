@@ -41,7 +41,7 @@ export default function ProfileStep({ step }: { step: number }) {
         <Field label="Phone number" type="tel" autoComplete="tel" inputMode="tel" placeholder="0803 123 4567"
           error={errors.phone?.message} hint="A Nigerian mobile number. We'll use it for account alerts."
           {...register('phone', { validate: required('Enter your phone number') })} />
-        <SubmitButton busy={isSubmitting}>Continue</SubmitButton>
+        <SubmitButton busy={isSubmitting} busyText="Saving…">Continue</SubmitButton>
       </form>
     </AuthLayout>
   )

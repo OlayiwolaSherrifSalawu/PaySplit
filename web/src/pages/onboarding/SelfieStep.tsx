@@ -55,7 +55,7 @@ export default function SelfieStep({ step, kyc, idNumber }: { step: number; kyc:
               className="mb-3 h-12 w-full rounded-xl border border-line bg-white px-4 font-medium text-ink hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
               Retake
             </button>
-            <SubmitButton busy={isSubmitting}>Use this photo</SubmitButton>
+            <SubmitButton busy={isSubmitting} busyText="Checking your selfie…">Use this photo</SubmitButton>
           </>
         ) : (
           <Camera onCapture={setImage} />

@@ -52,6 +52,56 @@ describe('Register', () => {
     })
   })
 
+  it('ticks each password rule as it is met', async () => {
+    mockApi(loggedOut)
+    const user = renderAt('/register')
+    await screen.findByText(/At least 8 characters/)
+    await fill(user, 'Password', 'abc')
+    expect(screen.getByText(/At least 8 characters/)).toHaveTextContent('not yet')
+    await fill(user, 'Password', 'defgh1')
+    expect(screen.getByText(/At least 8 characters/)).toHaveTextContent('done')
+    expect(screen.getByText(/one letter and one digit/)).toHaveTextContent('done')
+  })
+
+  it('shows and hides the password', async () => {
+    mockApi(loggedOut)
+    const user = renderAt('/register')
+    const input = await screen.findByLabelText('Password')
+    expect(input).toHaveAttribute('type', 'password')
+    await user.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(input).toHaveAttribute('type', 'text')
+    await user.click(screen.getByRole('button', { name: 'Hide password' }))
+    expect(input).toHaveAttribute('type', 'password')
+  })
+
+  it('suggests the likely email when the domain has a typo', async () => {
+    mockApi(loggedOut)
+    const user = renderAt('/register')
+    await fill(user, 'Email address', 'ada@gmial.com')
+    await user.click(await screen.findByRole('button', { name: 'ada@gmail.com' }))
+    expect(screen.getByLabelText('Email address')).toHaveValue('ada@gmail.com')
+    expect(screen.queryByText(/Did you mean/)).toBeNull()
+  })
+
+  it('lets people resend the email from the check-email page, then waits', async () => {
+    const calls = mockApi({
+      ...loggedOut,
+      'POST /api/auth/register': { status: 202, body: { message: 'sent' } },
+      'POST /api/auth/resend-verification': { status: 200, body: { message: 'If that account needs verifying, we sent a new link.' } },
+    })
+    const user = renderAt('/register')
+    await fill(user, 'First name', 'Ada')
+    await fill(user, 'Last name', 'Obi')
+    await fill(user, 'Email address', 'ada@x.com')
+    await fill(user, 'Password', 'Salary2026')
+    await fill(user, 'Confirm password', 'Salary2026')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    await user.click(await screen.findByRole('button', { name: 'Resend email' }))
+    expect(await screen.findByText('If that account needs verifying, we sent a new link.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Resend email in \d+s/ })).toBeDisabled()
+    expect(calls.find((c) => c.path === '/api/auth/resend-verification')?.body).toEqual({ email: 'ada@x.com' })
+  })
+
   it('shows a server field error under the right input', async () => {
     mockApi({
       ...loggedOut,

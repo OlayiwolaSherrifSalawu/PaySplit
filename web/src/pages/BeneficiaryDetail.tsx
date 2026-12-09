@@ -10,6 +10,7 @@ import { formatPaidAt } from '../api/money'
 import { AppShell, card, PageHeader, primaryButton, quietButton } from '../components/AppShell'
 import { LinkedRule, RecentActivity } from '../components/DestinationParts'
 import { Alert, Field, SelectField } from '../components/ui'
+import { ConfirmButton } from '../components/ConfirmButton'
 
 // BeneficiaryDetail (FR-13): who they are, what has reached them, the rule
 // that pays them and recent transfers. Money sent to a beneficiary leaves
@@ -158,7 +159,8 @@ function Remove({ b }: { b: Beneficiary }) {
   }
   return (
     <>
-      <button type="button" onClick={remove} disabled={busy} className={quietButton}>{busy ? 'Removing…' : `Remove ${displayName(b)}`}</button>
+      <ConfirmButton verb="Remove" name={displayName(b)} busy={busy} busyText="Removing…"
+        note="A split rule that pays them will be skipped." onConfirm={remove} />
       {error && <p role="alert" className="w-full text-sm text-loss">{error}</p>}
     </>
   )

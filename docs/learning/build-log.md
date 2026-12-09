@@ -1376,3 +1376,33 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - the production build served with the real CSP header renders the allocation bar with no violations.
 - **One test changed:** Sign out now lives in the profile menu, so the sign-out test opens the menu first.
 - **Pushed** `8131241` to `main` (user approved). CI passed, and Render served the new build about a minute later: the live CSS matched the local build's hash, `/healthz` returned 200, and `/api/auth/me` answered 401 as expected.
+
+### M6 step 4: UX review of every page, and the fixes
+- **Why:** the user pointed out there was no landing page and asked for every page, from sign-up onwards, to be checked against modern UX practice. The review, with each finding graded and the fix chosen, is in `docs/superpowers/specs/2026-12-09-ux-review.md`.
+- **Built:**
+  - **Landing page at `/`:** what PaySplit does, how it works in three steps, the ₦600,000 example as a picture, why the money is safe, and an honest sandbox note. Signed-in visitors go straight to their home page.
+  - **Sign up:**
+    - live password checklist, Show/Hide on password fields;
+    - each field checked when you leave it;
+    - "Did you mean …@gmail.com?" for email typos;
+    - first and last name side by side, with the hint "As on your NIN or BVN" (a name mismatch had blocked identity checks before);
+    - "What happens next".
+  - **Check email:** a Resend button on the page itself, with a 60-second countdown, and a way out if the address was wrong.
+  - **Sign in:** "Forgot your password?" next to the password label, a Caps Lock warning, and "Resend verification email" as a button inside the error.
+  - **Reset password and verify email:** the same password field, and a primary "Sign in" button when done.
+  - **Busy labels** say what's happening: "Creating account…", "Signing in…", "Checking your details…".
+  - **Delete rule, Archive wallet and Remove beneficiary ask first** ("Delete Rent?" → Yes, delete / Cancel). Focus moves to the confirm button and back on Cancel, and Escape cancels. These used to act on the first click.
+  - **Dashboard "Get set up"** checklist (verify → add a destination → create a rule → activate it), with progress, a link to each step, and the next step highlighted. It disappears when all four are done.
+  - **Amount fields preview the naira value** as you type ("₦1,500,000.50"). This is formatted from the text, never a float, and is display only.
+  - **Every page names the browser tab** ("Split rules · PaySplit").
+  - **A "Skip to main content" link** on every signed-in page.
+  - **Header buttons** like "Add new rule" now jump to the form and put the cursor in its first field. Links like `/splits#new-rule-form` do the same.
+  - **Faster first load:** signed-in and admin pages load on demand, so the main bundle went from 507 kB to 373 kB.
+- **Tests:** 9 new web tests: the password checklist, Show/Hide, the email suggestion, resend with countdown, confirm before delete (Cancel deletes nothing, focus returns), the set-up checklist shown and hidden, and the naira preview. The archive test now confirms first.
+- **Checked:**
+  - `make -s test`: 37 Go packages ok, web 97/97;
+  - oxlint: 0 warnings;
+  - build OK;
+  - screenshots of landing, sign up and sign in;
+  - the landing page has no sideways scroll at 390 px;
+  - the production build served with the real CSP still has no violations.

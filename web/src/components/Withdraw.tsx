@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
-import { nairaPattern } from '../api/money'
+import { nairaPattern, nairaPreview } from '../api/money'
 import { withdrawWallet, type Wallet } from '../api/wallets'
 import { primaryButton, quietButton } from './AppShell'
 import { Field } from './ui'
@@ -58,7 +58,7 @@ export function Withdraw({ wallet: w }: { wallet: Wallet }) {
     <div className="mt-3">
       <form noValidate onSubmit={open} className="flex flex-wrap items-start gap-2">
         <div className="min-w-48 flex-1">
-          <Field label="Amount to move to salary (₦)" name={`withdraw-${w.id}`} inputMode="decimal" value={amount}
+          <Field label="Amount to move to salary (₦)" name={`withdraw-${w.id}`} inputMode="decimal" value={amount} hint={nairaPreview(amount) ?? undefined}
             error={fieldError} disabled={!!review} onChange={(e) => setAmount(e.target.value)} />
         </div>
         {!review && <button type="submit" className={`mt-6 ${quietButton}`}>Move to salary</button>}

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { errorText } from '../api/client'
 import { verifyEmail } from '../api/auth'
-import { Alert, AuthLayout, Notice, TextLink } from '../components/ui'
+import { Link } from 'react-router'
+import { Alert, AuthLayout, authButton, Notice } from '../components/ui'
 
 // The email link opens this page; the page POSTs the token. A plain GET link
 // that verified on load would be "clicked" by email scanners before the user.
@@ -27,7 +28,7 @@ export default function VerifyEmail() {
       {!state && <p role="status" className="text-label">Verifying…</p>}
       {state?.ok && <Notice>{state.text}</Notice>}
       {state && !state.ok && <Alert>{state.text}</Alert>}
-      {state && <p className="text-sm"><TextLink to="/login">Go to sign in</TextLink></p>}
+      {state && <Link to="/login" className={authButton}>Sign in</Link>}
     </AuthLayout>
   )
 }
