@@ -1406,3 +1406,14 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - screenshots of landing, sign up and sign in;
   - the landing page has no sideways scroll at 390 px;
   - the production build served with the real CSP still has no violations.
+
+### M6 step 5: landing page rebuilt from the Figma
+- **Why:** the user wanted the landing page in the Figma file, not the one I had designed. It was found through the Figma connector: page "Landing Page", frame `6418:11594`.
+- **What it has:** the Figma top bar, headline, app badges and laptop mockup. It matches the frame at 1440 and 1024 px and stacks on phones. Details and the honest handling of links with nothing behind them are in `docs/superpowers/specs/2026-12-09-ux-review.md` (Update section).
+- **Images:** resized to 2× and converted to WebP, from 9 MB down to 160 KB.
+- **Checked:**
+  - 2 new tests: the hero, Login and Get Started links, and a signed-in visitor being sent to the dashboard;
+  - `make -s test`: 37 Go packages ok, web 99/99;
+  - oxlint clean;
+  - screenshots at 1440, 1024 and 390 px, with no sideways scroll;
+  - the production build under the real CSP loads all 8 images with no violations.

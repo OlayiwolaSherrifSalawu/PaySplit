@@ -38,3 +38,13 @@ body {
   background: var(--color-page);
   color: var(--color-ink);
 }
+
+/* The Figma landing page background: two soft brand-blue glows rising
+   from the bottom over a black-to-#121212 sweep. */
+.bg-landing {
+  background-color: #000;
+  background-image:
+    radial-gradient(37% 110% at 13% 115%, rgb(51 167 245 / 0.31), rgb(51 167 245 / 0)),
+    radial-gradient(31% 106% at 67% 112%, rgb(51 167 245 / 0.23), rgb(51 167 245 / 0.172) 45%, rgb(51 167 245 / 0)),
+    linear-gradient(90deg, #000 0%, #121212 100%);
+}

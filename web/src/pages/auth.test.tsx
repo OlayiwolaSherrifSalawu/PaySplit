@@ -204,3 +204,21 @@ describe('RequireAuth', () => {
     expect(await screen.findByRole('heading', { name: 'Welcome, Ada' })).toBeInTheDocument()
   })
 })
+
+describe('Landing page', () => {
+  it('shows the Figma hero with Login and Get Started', async () => {
+    mockApi(loggedOut)
+    renderAt('/')
+    expect(await screen.findByRole('heading', { level: 1, name: 'We automate salary partitions that ignite financial clarity.' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Login/ })).toHaveAttribute('href', '/login')
+    expect(screen.getByRole('link', { name: /Get Started/ })).toHaveAttribute('href', '/register')
+    expect(screen.getByRole('img', { name: 'The PaySplit dashboard on a laptop' })).toBeInTheDocument()
+    expect(document.title).toBe('We automate salary partitions · PaySplit')
+  })
+
+  it('sends a signed-in customer to the dashboard', async () => {
+    mockApi({ 'GET /api/auth/me': { status: 200, body: { user: customer } } })
+    renderAt('/')
+    await waitFor(() => expect(window.location.pathname).toBe('/dashboard'))
+  })
+})
