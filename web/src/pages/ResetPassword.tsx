@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { ApiError, errorText } from '../api/client'
 import { resetPassword } from '../api/auth'
-import { Alert, AuthLayout, authButton, Notice, PasswordField, SubmitButton } from '../components/ui'
+import { Alert, AuthLayout, authButton, ModalActions, ModalBody, Notice, PasswordField, SubmitButton } from '../components/ui'
 import { Link } from 'react-router'
 import { confirmProblem, passwordProblem } from '../auth/validation'
 
@@ -35,22 +35,26 @@ export default function ResetPassword({ admin = false }: { admin?: boolean }) {
   if (done) {
     return (
       <AuthLayout title="Password changed">
-        <Notice>{done}</Notice>
-        <Link to={signIn} className={authButton}>Sign in</Link>
+        <ModalBody><Notice>{done}</Notice></ModalBody>
+        <ModalActions><Link to={signIn} className={authButton}>Sign in</Link></ModalActions>
       </AuthLayout>
     )
   }
   return (
-    <AuthLayout title="Choose a new password">
-      {!token && <Alert>This link is missing its token. Open the link from your email again.</Alert>}
-      {serverError && <Alert>{serverError}</Alert>}
+    <AuthLayout title="Choose a new password" subtitle="You'll use it the next time you sign in">
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
-        <PasswordField label="New password" autoComplete="new-password" error={errors.password?.message}
-          checklistFor={passwordValue}
-          {...register('password', { validate: passwordProblem })} />
-        <PasswordField label="Confirm new password" autoComplete="new-password" error={errors.confirmPassword?.message}
-          {...register('confirmPassword', { validate: (v, all) => confirmProblem(v, all.password) })} />
-        <SubmitButton busy={isSubmitting} busyText="Changing password…">Change password</SubmitButton>
+        <ModalBody>
+          {!token && <Alert>This link is missing its token. Open the link from your email again.</Alert>}
+          {serverError && <Alert>{serverError}</Alert>}
+          <PasswordField label="New password" autoComplete="new-password" error={errors.password?.message}
+            checklistFor={passwordValue}
+            {...register('password', { validate: passwordProblem })} />
+          <PasswordField label="Confirm new password" autoComplete="new-password" error={errors.confirmPassword?.message}
+            {...register('confirmPassword', { validate: (v, all) => confirmProblem(v, all.password) })} />
+        </ModalBody>
+        <ModalActions>
+          <SubmitButton busy={isSubmitting} busyText="Changing password…">Change password</SubmitButton>
+        </ModalActions>
       </form>
     </AuthLayout>
   )

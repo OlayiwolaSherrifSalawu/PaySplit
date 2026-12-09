@@ -18,7 +18,8 @@ export type RegisterInput = { firstName: string; lastName: string; email: string
 export const register = (input: RegisterInput) => api<Message>('POST', '/auth/register', input)
 export const verifyEmail = (token: string) => api<Message>('POST', '/auth/verify-email', { token })
 export const resendVerification = (email: string) => api<Message>('POST', '/auth/resend-verification', { email })
-export const login = (email: string, password: string) => api<{ user: User }>('POST', '/auth/login', { email, password })
+export const login = (email: string, password: string, remember = false) =>
+  api<{ user: User }>('POST', '/auth/login', { email, password, remember })
 export const adminLogin = (email: string, password: string) => api<{ user: User }>('POST', '/admin/auth/login', { email, password })
 export const logout = () => api<void>('POST', '/auth/logout')
 export const me = () => api<{ user: User }>('GET', '/auth/me')

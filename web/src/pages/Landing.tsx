@@ -24,14 +24,24 @@ export default function Landing() {
   useTitle('We automate salary partitions')
   if (user) return <Navigate to={homeFor(user)} replace />
   if (isPending) return null
+  return <LandingScene />
+}
 
+// LandingScene is the page itself. The sign-in and sign-up screens show it
+// dimmed behind their card, as the Figma overlays do; as a backdrop it is
+// inert and hidden from screen readers, so it can't be focused or read.
+export function LandingScene({ backdrop = false }: { backdrop?: boolean }) {
+  const Main = backdrop ? 'div' : 'main'
   return (
-    <div className="bg-landing flex min-h-screen flex-col overflow-hidden text-white">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-ink">
-        Skip to main content
-      </a>
+    <div className="bg-landing flex min-h-screen flex-col overflow-hidden text-white"
+      inert={backdrop || undefined} aria-hidden={backdrop || undefined}>
+      {!backdrop && (
+        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-ink">
+          Skip to main content
+        </a>
+      )}
       <TopBar />
-      <main id="main" className="relative flex-1 @container">
+      <Main id={backdrop ? undefined : 'main'} className="relative flex-1 @container">
         {/* Below lg the hero stacks; from lg it's the Figma frame, scaled. */}
         <div className="relative lg:h-[55.625cqw]">
           <div className="relative z-10 flex flex-col gap-8 px-5 pt-10 sm:px-10 lg:absolute lg:left-[3.889cqw] lg:top-[11.806cqw] lg:w-[34.236cqw] lg:gap-[2.292cqw] lg:p-0">
@@ -45,7 +55,7 @@ export default function Landing() {
           <div aria-hidden="true"
             className="absolute left-[68.056cqw] top-[34.514cqw] hidden size-[50cqw] -translate-x-1/2 rounded-full bg-[#121212cc] blur-[6.74cqw] lg:block" />
         </div>
-      </main>
+      </Main>
     </div>
   )
 }

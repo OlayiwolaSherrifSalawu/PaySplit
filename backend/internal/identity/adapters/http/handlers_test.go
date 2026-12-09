@@ -367,3 +367,23 @@ func TestCloseAccountRoute(t *testing.T) {
 		t.Fatalf("closed login = %d %s", rec.Code, rec.Body)
 	}
 }
+
+// "Remember me" decides how long the browser keeps the cookie. Unticked, the
+// cookie has no expiry, so it ends when the browser closes; ticked, it lasts
+// as long as the session itself. The server-side limits apply either way.
+func TestLoginRememberMeSetsCookieLifetime(t *testing.T) {
+	a := newAPI(t, false)
+	email := register(t, a)
+	a.do(t, "POST", "/api/auth/verify-email", map[string]string{"token": token(t, a.latestEmailLink(t, email))}, nil)
+
+	rec := a.do(t, "POST", "/api/auth/login", map[string]any{"email": email, "password": "Salary2026"}, nil)
+	if c := sessionCookie(t, rec, "ps_session"); !c.Expires.IsZero() || c.MaxAge != 0 {
+		t.Fatalf("without remember the cookie should end with the browser: %+v", c)
+	}
+
+	rec = a.do(t, "POST", "/api/auth/login", map[string]any{"email": email, "password": "Salary2026", "remember": true}, nil)
+	c := sessionCookie(t, rec, "ps_session")
+	if until := time.Until(c.Expires); until < 6*24*time.Hour || until > 7*24*time.Hour+time.Minute {
+		t.Fatalf("with remember the cookie should last the 7-day session, expires in %v", until)
+	}
+}

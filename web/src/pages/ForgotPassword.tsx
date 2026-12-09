@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { errorText } from '../api/client'
 import { forgotPassword } from '../api/auth'
-import { Alert, AuthLayout, Field, Notice, SubmitButton, TextLink } from '../components/ui'
+import { Alert, AuthLayout, Field, ModalActions, ModalBody, ModalFooterText, Notice, SubmitButton, TextLink } from '../components/ui'
 import { emailProblem } from '../auth/validation'
 
 export default function ForgotPassword({ admin = false }: { admin?: boolean }) {
@@ -21,19 +21,29 @@ export default function ForgotPassword({ admin = false }: { admin?: boolean }) {
   }
 
   return (
-    <AuthLayout title="Reset your password">
-      {serverError && <Alert>{serverError}</Alert>}
+    <AuthLayout title="Reset your password" subtitle="Enter the email you signed up with and we'll send a link to choose a new password.">
       {notice ? (
-        <Notice>{notice}</Notice>
+        <>
+          <ModalBody><Notice>{notice}</Notice></ModalBody>
+          <ModalActions><BackToSignIn admin={admin} /></ModalActions>
+        </>
       ) : (
         <form noValidate onSubmit={handleSubmit(onSubmit)}>
-          <p className="mb-4 text-sm text-label">Enter the email you signed up with and we'll send a link to choose a new password.</p>
-          <Field label="Email address" type="email" autoComplete="email" error={formState.errors.email?.message}
-            {...register('email', { validate: emailProblem })} />
-          <SubmitButton busy={formState.isSubmitting} busyText="Sending…">Send reset link</SubmitButton>
+          <ModalBody>
+            {serverError && <Alert>{serverError}</Alert>}
+            <Field label="Email" type="email" autoComplete="email" placeholder="Enter your email" error={formState.errors.email?.message}
+              {...register('email', { validate: emailProblem })} />
+          </ModalBody>
+          <ModalActions>
+            <SubmitButton busy={formState.isSubmitting} busyText="Sending…">Send reset link</SubmitButton>
+            <BackToSignIn admin={admin} />
+          </ModalActions>
         </form>
       )}
-      <p className="mt-6 text-sm"><TextLink to={admin ? '/admin/login' : '/login'}>Back to sign in</TextLink></p>
     </AuthLayout>
   )
+}
+
+function BackToSignIn({ admin }: { admin: boolean }) {
+  return <ModalFooterText>Remembered it? <TextLink to={admin ? '/admin/login' : '/login'}>Back to sign in</TextLink></ModalFooterText>
 }

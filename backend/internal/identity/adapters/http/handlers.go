@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -128,6 +129,7 @@ func (h *Handler) login(role domain.Role) http.HandlerFunc {
 		var in struct {
 			Email    string `json:"email"`
 			Password string `json:"password"`
+			Remember bool   `json:"remember"` // "Remember me" on the sign-in form
 		}
 		if !httpserver.DecodeJSON(w, r, &in) {
 			return
@@ -137,7 +139,13 @@ func (h *Handler) login(role domain.Role) http.HandlerFunc {
 			h.writeErr(w, r, err)
 			return
 		}
-		h.cookie.set(w, raw, sess.ExpiresAt)
+		// Without "Remember me" the cookie has no expiry, so the browser drops
+		// it when it closes. The session's own limits apply either way.
+		var keepUntil time.Time
+		if in.Remember {
+			keepUntil = sess.ExpiresAt
+		}
+		h.cookie.set(w, raw, keepUntil)
 		httpserver.WriteJSON(w, http.StatusOK, map[string]userJSON{"user": toJSON(user)})
 	}
 }

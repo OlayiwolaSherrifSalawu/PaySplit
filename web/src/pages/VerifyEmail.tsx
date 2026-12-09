@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { errorText } from '../api/client'
 import { verifyEmail } from '../api/auth'
 import { Link } from 'react-router'
-import { Alert, AuthLayout, authButton, Notice } from '../components/ui'
+import { Alert, AuthLayout, authButton, ModalActions, ModalBody, Notice } from '../components/ui'
 
 // The email link opens this page; the page POSTs the token. A plain GET link
 // that verified on load would be "clicked" by email scanners before the user.
@@ -25,10 +25,12 @@ export default function VerifyEmail() {
 
   return (
     <AuthLayout title="Verify your email">
-      {!state && <p role="status" className="text-label">Verifying…</p>}
-      {state?.ok && <Notice>{state.text}</Notice>}
-      {state && !state.ok && <Alert>{state.text}</Alert>}
-      {state && <Link to="/login" className={authButton}>Sign in</Link>}
+      <ModalBody>
+        {!state && <p role="status" className="text-center text-label">Verifying…</p>}
+        {state?.ok && <Notice>{state.text}</Notice>}
+        {state && !state.ok && <Alert>{state.text}</Alert>}
+      </ModalBody>
+      {state ? <ModalActions><Link to="/login" className={authButton}>Sign in</Link></ModalActions> : <div className="h-6" />}
     </AuthLayout>
   )
 }

@@ -1418,3 +1418,20 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - screenshots at 1440, 1024 and 390 px, with no sideways scroll;
   - the production build under the real CSP loads all 8 images with no violations.
 - **Pushed** `309fb57..55125fe` (the UI push log, the UX review fixes and the Figma landing page) to `main`, with the user's approval. CI passed, and Render served the new build within about 20 s. On the live site: `/healthz` returned 200, the landing headline rendered, all 8 images loaded, and there were no CSP violations.
+
+### M6 step 6: sign in and sign up rebuilt as the Figma modals
+- **Why:** the user asked for every other page to match the Figma. The landing page's "Login" and "Get Started" open overlays in the Figma prototype (`6016:25416`, `6016:25789`), so the auth screens are now those cards, shown over the dimmed landing page.
+- **What changed:**
+  - `AuthLayout` is the Figma modal: the logo, the title and line under it, a close button back to `/`, and a divider above the actions. `ModalBody`, `ModalActions` and `ModalFooterText` hold the parts.
+  - The landing page body is now `LandingScene`. As the backdrop it is `inert` and `aria-hidden`, so keyboard and screen-reader users only meet the card.
+  - Every form field takes the Figma input: 60 px, 12 px corners, gray-300 border, the Figma label colour. The password eye is the Figma icon, with a line through it while the password shows.
+  - Buttons and links use the Figma blue through a new `cta` token. White on it is about 2.6:1, below WCAG AA. Setting `cta` back to brand-700 restores the contrast.
+  - The copy is the Figma's: "Welcome back!", "Confirm", "Create One", "Create an account". Sign-up still asks for the password twice, because the server needs it, and says "Email" rather than "Email or phone number", because we only sign up by email.
+- **"Remember me" is real:**
+  - The Figma shows "Remember for 30 days". Customer sessions end after 7 days (`domain.PolicyFor`), so the box says "Remember me for 7 days".
+  - The login endpoint takes `remember`. Without it, the cookie has no expiry and ends when the browser closes. With it, the cookie lasts as long as the session. The server-side limits (7 days absolute, 24 h idle) apply either way.
+  - Admin sign-in has no box, so admin cookies always end with the browser.
+- **Tests:**
+  - Go `TestLoginRememberMeSetsCookieLifetime`: failed first, then passed.
+  - Web: the login body includes `remember` (false, then true once ticked), and the Forgot / Create One / Close links. The auth tests now use the new labels.
+- **Note:** the Figma connector hit the Starter plan's call limit during this step. The rest of the rebuild works from the Figma screenshots and design data fetched earlier today, saved in the scratchpad.

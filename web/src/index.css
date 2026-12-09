@@ -22,6 +22,18 @@
   --color-brand-900: #064679;
   --color-brand-950: #04335a;
 
+  /* Filled buttons and text links use the Figma blue exactly, as the
+     design does (white on it is about 2.6:1, below WCAG AA; set cta back
+     to brand-700 to trade the exact look for contrast). */
+  --color-cta: #33a7f5;
+  --color-cta-hover: #1d93e3;
+
+  /* Form colours from the Figma modals (Untitled UI grays). */
+  --color-field: #d0d5dd;
+  --color-field-label: #344054;
+  --color-subtle: #475467;
+  --color-placeholder: #667085;
+
   --color-ink: #171918;
   --color-label: #555653;
   --color-muted: #727a90;
