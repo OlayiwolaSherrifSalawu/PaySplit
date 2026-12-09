@@ -43,11 +43,12 @@ type RuleView struct {
 	Percent             string    `json:"percent,omitempty"`
 	Priority            int       `json:"priority"`
 	Status              string    `json:"status"`
+	CreatedAt           time.Time `json:"createdAt"`
 }
 
 func view(r Rule) RuleView {
 	v := RuleView{ID: r.ID, Name: r.Name, DestinationCategory: r.DestinationCategory, DestinationType: r.DestinationType, DestinationID: r.DestinationID, DestinationLabel: r.Label,
-		DestinationActive: r.DestinationActive, AmountKind: string(r.Kind), Priority: r.Priority, Status: r.Status}
+		DestinationActive: r.DestinationActive, AmountKind: string(r.Kind), Priority: r.Priority, Status: r.Status, CreatedAt: r.CreatedAt}
 	if r.Kind == domain.Fixed {
 		v.AmountKobo, v.Amount = r.AmountKobo, money.FormatNaira(r.AmountKobo)
 	} else {

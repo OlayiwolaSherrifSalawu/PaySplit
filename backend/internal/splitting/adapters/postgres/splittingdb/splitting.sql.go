@@ -221,7 +221,7 @@ func (q *Queries) InsertTransfer(ctx context.Context, arg InsertTransferParams) 
 }
 
 const linesOf = `-- name: LinesOf :many
-SELECT l.execution_id, l.position, l.destination_kind, l.destination_label, l.requested_kobo, l.allocated_kobo, l.outcome,
+SELECT l.execution_id, l.position, l.rule_id, l.destination_kind, l.destination_label, l.requested_kobo, l.allocated_kobo, l.outcome,
        l.entry_id, COALESCE(l.priority, r.priority)::int AS priority, COALESCE(t.status, '')::text AS transfer_status
 FROM split_lines l
 JOIN split_rules r ON r.id = l.rule_id
@@ -233,6 +233,7 @@ ORDER BY l.execution_id, l.position
 type LinesOfRow struct {
 	ExecutionID      uuid.UUID
 	Position         int32
+	RuleID           uuid.UUID
 	DestinationKind  string
 	DestinationLabel string
 	RequestedKobo    int64
@@ -257,6 +258,7 @@ func (q *Queries) LinesOf(ctx context.Context, ids []uuid.UUID) ([]LinesOfRow, e
 		if err := rows.Scan(
 			&i.ExecutionID,
 			&i.Position,
+			&i.RuleID,
 			&i.DestinationKind,
 			&i.DestinationLabel,
 			&i.RequestedKobo,

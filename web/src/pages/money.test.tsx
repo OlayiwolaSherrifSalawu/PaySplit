@@ -114,9 +114,10 @@ describe('Save and create split rule', () => {
     await user.type(await screen.findByLabelText('Name'), 'Rent')
     await user.selectOptions(screen.getByLabelText('Category'), 'rent')
     await user.click(screen.getByRole('button', { name: 'Save and create split rule' }))
-    expect(await screen.findByRole('heading', { name: 'Splits', level: 1 })).toBeInTheDocument()
-    expect(await screen.findByRole('option', { name: 'Wallet: Rent' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Send to')).toHaveValue('wallet:w1')
+    expect(await screen.findByRole('heading', { name: 'Split Rules', level: 1 })).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: 'Create Split Rule' })
+    expect(await within(dialog).findByRole('option', { name: 'Rent (balance ₦0.00)' })).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Select Wallet')).toHaveValue('w1')
   })
 })
 

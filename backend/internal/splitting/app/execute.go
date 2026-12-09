@@ -23,6 +23,7 @@ const (
 // LineView is one rule's result, in a preview or in history.
 type LineView struct {
 	Priority         int        `json:"priority"`
+	RuleID           uuid.UUID  `json:"ruleId"` // the rule this line came from
 	DestinationType  string     `json:"destinationType"`
 	DestinationLabel string     `json:"destinationLabel"`
 	RequestedKobo    int64      `json:"requestedKobo"`
@@ -103,7 +104,7 @@ func plan(base, available int64, rules []Rule) ([]planned, int64) {
 }
 
 func lineView(l LineRecord) LineView {
-	return LineView{Priority: l.Priority, DestinationType: l.DestinationType, DestinationLabel: l.Label,
+	return LineView{Priority: l.Priority, RuleID: l.RuleID, DestinationType: l.DestinationType, DestinationLabel: l.Label,
 		RequestedKobo: l.Requested, Requested: money.FormatNaira(l.Requested),
 		AllocatedKobo: l.Allocated, Allocated: money.FormatNaira(l.Allocated),
 		Outcome: string(l.Outcome), Reason: Reason(l.Outcome), TransferStatus: l.TransferStatus, EntryID: l.EntryID}

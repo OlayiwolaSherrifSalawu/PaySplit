@@ -155,7 +155,7 @@ func (t *tx) withLines(ctx context.Context, execs []app.Execution) error {
 	}
 	for _, l := range lines {
 		e := byID[l.ExecutionID]
-		e.Lines = append(e.Lines, app.LineRecord{Position: int(l.Position), Priority: int(l.Priority), DestinationType: l.DestinationKind,
+		e.Lines = append(e.Lines, app.LineRecord{Position: int(l.Position), Priority: int(l.Priority), RuleID: l.RuleID, DestinationType: l.DestinationKind,
 			Label: l.DestinationLabel, Requested: l.RequestedKobo, Allocated: l.AllocatedKobo,
 			Outcome: domain.Outcome(l.Outcome), EntryID: l.EntryID, TransferStatus: l.TransferStatus})
 	}

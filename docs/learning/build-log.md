@@ -1477,3 +1477,48 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - The old filters (type, status, wallet or beneficiary, dates) sit behind a "Filters" button, so the page keeps everything FR-22 asks for while looking like the design.
 - **Colour:** every primary button and text link now uses the Figma blue through the `cta` token, not brand-700.
 - **Tests:** the list, filter, paging and statement tests now use the table, the Filters button, the toolbar search and the Export button. Web 109/109.
+
+### M6 step 10: Split Rules rebuilt to the Figma, with the Create Split Rule modal
+- **What:** the rules page now follows the Figma frame `6057:29667`, and the rule form is the Figma "Create Split Rule" modal:
+  - **Header:** "Split Rules" with the large "+ Add New Rule" button.
+  - **Allocation panel:**
+    - Monthly Salary Baseline, Total Allocated and Spend Account Remainder (green).
+    - "Allocation Progress: X% of Salary" and "₦X unallocated".
+    - The bar in the Figma colours, with every other segment hatched, and a legend that ends in "Spend Balance".
+    - The figures come from the last real split, not a forecast, because the next salary isn't known yet. The page says which split it is.
+  - **"All Salary Rules" table:**
+    - Search, plus an All / Active / Paused / Draft switch. Draft is added, since rules can be drafts.
+    - Columns: Rule Name with its status and priority, Destination, Method (₦50,000 or 15%), Date Created, and Allocated This Month.
+    - Action icons: pause or activate, edit, delete.
+  - **Run now and Split history:** below the panel. The Figma has no place for them, and they're what the rules are for.
+- **The modal:**
+  - **Fields:** Rule Name, Priority (a 1–10 select, so an out-of-range priority can't be typed), the two Destination Type cards (Move to Wallet / Send to Beneficiary), Select Wallet or Select Beneficiary, and the Fix Amount / Percentage switch with its value.
+  - **Buttons:**
+    - "Activate Split Rule" creates the rule and activates it. Above the button, the whole rule is written out in a sentence ("Rent gets 30% of each salary, as priority 1 of 10."), so the confirmation FR-16 asks for happens before the click.
+    - "Save as draft" only creates it.
+  - **If activation is refused** (identity not verified yet), the rule stays a draft and the page says why.
+  - **Edit:** the same modal, with the destination locked, because a different destination is a different rule.
+  - **Destination choices:** wallets and beneficiaries that already have a rule say "has a rule" in the dropdown (FR-14: one rule per destination).
+  - **Links that open it:**
+    - "Create split rule" on a wallet or beneficiary (`?destination=`) and the dashboard checklist (`#new-rule-form`) open the modal.
+    - Closing it drops the link, so a reload doesn't reopen it.
+- **`Modal` component:**
+  - It behaves like a native modal dialog: `role="dialog"` + `aria-modal`, the page behind is made `inert`, Tab is kept inside, and Escape or ✕ closes it.
+  - Focus starts in the first field and returns to the button that opened it.
+  - Why custom: jsdom (the test browser) has no `<dialog>.showModal()`.
+- **Table questions:**
+  - Activating still asks first, showing the whole rule. Delete asks too ("Its split history is kept."; the server soft-deletes).
+  - Both questions open in a row under the rule, and Cancel puts focus back on the icon that asked.
+  - `ConfirmPrompt` was split out of `ConfirmButton` for this.
+- **Backend:**
+  - Each split line now carries its `ruleId`, so the table can add up "Allocated This Month" per rule. Failed and reversed transfers don't count.
+  - Each rule now carries its `createdAt`.
+  - The `LinesOf` query selects `l.rule_id`, and sqlc was regenerated.
+  - Tests: the splitting handler test asserts both fields.
+- **Tests:**
+  - Split-rule tests rewritten for the modal: create + activate, save as draft, refused activation stays a draft, form checks before sending, Escape returns focus, both links open it, and edit with a PATCH.
+  - Also covered: table filter + search, date created + this month's total (only this Lagos month counts), and the allocation panel.
+  - The new tests failed first. Web 116/116; splitting and reporting Go tests pass.
+- **Found by screenshot:**
+  - Opening `#new-rule-form` while already on the page did nothing, because the modal was only opened on first load. It's now derived from the URL.
+  - The allocation panel briefly showed "No salary split yet" while loading. It now says "Loading…".

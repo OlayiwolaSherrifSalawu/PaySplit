@@ -67,7 +67,7 @@ WHERE user_id = $1 ORDER BY created_at DESC, id LIMIT $2;
 -- name: LinesOf :many
 -- priority is the snapshot taken when the split ran (FR-20); lines from
 -- before the snapshot existed use the rule's current priority.
-SELECT l.execution_id, l.position, l.destination_kind, l.destination_label, l.requested_kobo, l.allocated_kobo, l.outcome,
+SELECT l.execution_id, l.position, l.rule_id, l.destination_kind, l.destination_label, l.requested_kobo, l.allocated_kobo, l.outcome,
        l.entry_id, COALESCE(l.priority, r.priority)::int AS priority, COALESCE(t.status, '')::text AS transfer_status
 FROM split_lines l
 JOIN split_rules r ON r.id = l.rule_id

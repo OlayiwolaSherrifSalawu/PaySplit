@@ -103,3 +103,11 @@ export async function receiptFile(tx: Pick<Tx, 'id' | 'reference'>): Promise<Fil
 
 // lagosDate is a date as YYYY-MM-DD on the Lagos calendar.
 export const lagosDate = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' })
+
+// "Nov 21, 2025 | 12:00PM", Lagos time, as in the Figma.
+export function tableDate(iso: string) {
+  const d = new Date(iso)
+  const day = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Africa/Lagos' })
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Lagos' }).replace(' ', '')
+  return `${day} | ${time}`
+}

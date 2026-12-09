@@ -79,6 +79,10 @@ func TestSplittingOverHTTP(t *testing.T) {
 	expect(rec, 201, `"status":"draft"`)
 	var r app.RuleView
 	_ = json.Unmarshal(rec.Body.Bytes(), &r)
+	if r.CreatedAt.IsZero() || time.Since(r.CreatedAt) > time.Minute {
+		t.Fatalf("a new rule's createdAt = %v; want about now", r.CreatedAt)
+	}
+	expect(do("GET", "/api/split-rules", nil, c), 200, `"createdAt":"`)
 	expect(do("POST", "/api/split-rules", rule, c), 409, "rule_exists")
 	expect(do("POST", "/api/split-rules", map[string]any{"name": "Rent rule", "destinationType": "wallet", "destinationId": wallet, "amountKind": "fixed", "amount": "-1", "priority": 1}, c), 400, `"amount"`)
 
@@ -105,6 +109,7 @@ func TestSplittingOverHTTP(t *testing.T) {
 	expect(do("POST", "/api/splits/run", req, c), 200, `"status":"successful"`)
 	expect(do("POST", "/api/splits/run", req, c), 200, `"status":"successful"`) // a retry returns the same run
 	expect(do("GET", "/api/splits", nil, c), 200, `"trigger":"manual"`)
+	expect(do("GET", "/api/splits", nil, c), 200, `"ruleId":"`+r.ID.String()+`"`) // each line names its rule
 	expect(do("DELETE", "/api/split-rules/"+r.ID.String(), nil, c), 204, "")
 	expect(do("DELETE", "/api/split-rules/"+r.ID.String(), nil, c), 404, "not_found")
 

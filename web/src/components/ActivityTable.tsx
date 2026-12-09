@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { statusText, signedAmount, txTypeLabel, useTransactions, type Tx, type TxFilters } from '../api/transactions'
+import { statusText, signedAmount, tableDate, txTypeLabel, useTransactions, type Tx, type TxFilters } from '../api/transactions'
 import { Pill, Segmented } from './AppShell'
 
 type Kind = 'all' | 'wallet' | 'beneficiary'
@@ -110,7 +110,7 @@ function Rows({ query, title, reference, paged, searching, footer }: {
                   <td className="px-4 py-3">
                     <span className="inline-flex whitespace-nowrap rounded-lg border border-line bg-white px-3 py-1 text-ink shadow-[0px_1px_2px_0px_#1018280d]">{txTypeLabel[tx.type]}</span>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-ink">{when(tx.createdAt)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-ink">{tableDate(tx.createdAt)}</td>
                   <td className="px-4 py-3"><Pill tone={tone(tx)}>{statusText(tx)}</Pill></td>
                   <td className={`whitespace-nowrap px-4 py-3 tabular-nums ${amountTone(tx)}`}>{signedAmount(tx)}</td>
                   <td className="py-3 pr-4 text-right">
@@ -165,13 +165,6 @@ const tone = (tx: Tx) => (tx.status === 'failed' || tx.status === 'reversed' ? '
 // sign is always shown too, so colour is never the only cue.
 const amountTone = (tx: Tx) => (tx.direction === 'in' ? 'text-gain' : tx.direction === 'out' ? 'text-loss' : 'text-cta')
 
-// "Nov 21, 2025 | 12:00PM", Lagos time, as in the Figma.
-function when(iso: string) {
-  const d = new Date(iso)
-  const day = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Africa/Lagos' })
-  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Lagos' }).replace(' ', '')
-  return `${day} | ${time}`
-}
 
 // KindIcon is the Figma's small round arrow beside each destination.
 function KindIcon({ tx }: { tx: Tx }) {

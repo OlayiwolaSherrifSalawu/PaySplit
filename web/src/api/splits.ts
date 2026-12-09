@@ -19,6 +19,7 @@ export type Rule = {
   percent?: string
   priority: number
   status: 'draft' | 'active' | 'paused'
+  createdAt: string
 }
 
 export type RuleInput = {
@@ -33,6 +34,7 @@ export type RuleInput = {
 
 // Mirrors splittingapp.LineView.
 export type Line = {
+  ruleId: string // the rule this line ran for
   priority: number // the rule's priority when the split ran
   destinationType: 'wallet' | 'beneficiary'
   destinationLabel: string
