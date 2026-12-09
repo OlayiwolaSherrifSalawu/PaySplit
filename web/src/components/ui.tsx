@@ -58,8 +58,8 @@ export function ModalFooterText({ children }: { children: ReactNode }) {
 }
 
 // inputClass is the Figma input: 60px tall, 12px corners, gray-300 border.
-const inputClass = 'h-[60px] w-full rounded-xl border border-field bg-white px-3.5 text-base text-ink shadow-[0px_1px_2px_0px_#1018280d] placeholder:text-placeholder focus:border-brand-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/20 aria-invalid:border-red-600'
-const labelClass = 'mb-1.5 block text-sm font-medium text-field-label'
+export const inputClass = 'h-[60px] w-full rounded-xl border border-field bg-white px-3.5 text-base text-ink shadow-[0px_1px_2px_0px_#1018280d] placeholder:text-placeholder focus:border-brand-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/20 aria-invalid:border-red-600'
+export const labelClass = 'mb-1.5 block text-sm font-medium text-field-label'
 
 type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
   label: string
@@ -219,48 +219,28 @@ export function SelectField({ label, name, error, children, ref, ...select }: Se
       <label htmlFor={name} className={labelClass}>
         {label}
       </label>
-      <select
-        id={name}
-        name={name}
-        ref={ref}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-        className={inputClass}
-        {...select}
-      >
-        {children}
-      </select>
+      <div className="relative">
+        <select
+          id={name}
+          name={name}
+          ref={ref}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          className={`${inputClass} appearance-none pr-12`}
+          {...select}
+        >
+          {children}
+        </select>
+        {/* The Figma chevron in place of the browser's own arrow. */}
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" className="pointer-events-none absolute right-4 top-1/2 size-6 -translate-y-1/2">
+          <path d="M6 9l6 6 6-6" fill="none" stroke="#464646" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
       {error && (
         <p id={errorId} className="mt-1 text-sm text-loss">
           {error}
         </p>
       )}
-    </div>
-  )
-}
-
-const stepNames = ['Country and phone', 'Identity', 'Selfie']
-
-// StepLabel shows where the customer is in verification: the step count in
-// words, and the steps as a list with the current one marked.
-export function StepLabel({ step, of }: { step: number; of: number }) {
-  return (
-    <div className="mb-6">
-      <p className="text-sm font-medium text-muted">Step {step} of {of}</p>
-      <ol aria-label="Verification steps" className="mt-3 grid grid-cols-3 gap-2">
-        {stepNames.slice(0, of).map((name, i) => {
-          const n = i + 1
-          const state = n < step ? 'done' : n === step ? 'current' : 'todo'
-          return (
-            <li key={name} aria-current={state === 'current' ? 'step' : undefined} className="min-w-0">
-              <span aria-hidden="true" className={`block h-1.5 rounded-full ${state === 'todo' ? 'bg-line' : 'bg-brand-500'}`} />
-              <span className={`mt-1.5 block truncate text-xs ${state === 'current' ? 'font-medium text-ink' : 'text-muted'}`}>
-                {name}{state === 'done' && <span className="sr-only"> (done)</span>}
-              </span>
-            </li>
-          )
-        })}
-      </ol>
     </div>
   )
 }

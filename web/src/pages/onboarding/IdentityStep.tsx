@@ -2,14 +2,14 @@ import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useQueryClient } from '@tanstack/react-query'
 import { failureMessage, submitIdentity, type IdType, type KycView } from '../../api/kyc'
-import { Alert, AuthLayout, StepLabel, Field, SelectField, SubmitButton } from '../../components/ui'
+import { Alert, Field, SelectField, SubmitButton } from '../../components/ui'
+import { KycFrame } from './KycFrame'
 import { required } from '../../auth/validation'
 import { handleStepError } from './stepError'
 
 type Form = { idType: IdType; number: string; dob: string }
 
-export default function IdentityStep({ step, kyc, onVerified }: {
-  step: number
+export default function IdentityStep({ kyc, onVerified }: {
   kyc: KycView
   onVerified: (idNumber: string) => void
 }) {
@@ -33,15 +33,11 @@ export default function IdentityStep({ step, kyc, onVerified }: {
   }
 
   return (
-    <AuthLayout title="Verify your identity">
-      <StepLabel step={step} of={3} />
-      <p className="mb-4 text-sm text-label">
-        We check your details against the national record. Your name must match the one you signed up with.
-        We don't store your date of birth or full ID number.
-      </p>
+    <KycFrame step={2} title="Identity Verification" subtitle="Enter your NIN or BVN and date of birth. Your name must match the one you signed up with."
+      note="We check your details against the national record. We don’t store your date of birth or full ID number.">
       {failure && <Alert>{failure}</Alert>}
       {serverError && <Alert>{serverError}</Alert>}
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form noValidate onSubmit={handleSubmit(onSubmit)} className="flex flex-1 flex-col">
         <SelectField label="ID type" error={errors.idType?.message} {...register('idType')}>
           <option value="nin">NIN (National Identification Number)</option>
           <option value="bvn">BVN (Bank Verification Number)</option>
@@ -51,8 +47,10 @@ export default function IdentityStep({ step, kyc, onVerified }: {
           {...register('number', { validate: (v) => (/^\d{11}$/.test(v.trim()) ? true : 'Enter the 11 digits of your ID') })} />
         <Field label="Date of birth" type="date" autoComplete="bday" error={errors.dob?.message}
           {...register('dob', { validate: required('Enter your date of birth') })} />
-        <SubmitButton busy={isSubmitting} busyText="Checking your details…">Verify</SubmitButton>
+        <div className="mt-auto pt-8">
+          <SubmitButton busy={isSubmitting} busyText="Checking your details…">Verify</SubmitButton>
+        </div>
       </form>
-    </AuthLayout>
+    </KycFrame>
   )
 }

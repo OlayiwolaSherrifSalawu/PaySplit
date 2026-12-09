@@ -28,7 +28,7 @@ describe('Onboarding', () => {
   it('resumes at nextStep', async () => {
     mockApi({ ...signedIn, 'GET /api/kyc': { status: 200, body: view({ status: 'in_progress', nextStep: 'identity' }) } })
     renderAt('/onboarding')
-    expect(await screen.findByRole('heading', { name: 'Verify your identity' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Identity Verification' })).toBeInTheDocument()
   })
 
   it('profile step shows field errors from the server', async () => {
@@ -41,10 +41,32 @@ describe('Onboarding', () => {
       },
     })
     const user = renderAt('/onboarding')
-    await user.type(await screen.findByLabelText('Phone number'), '123')
+    await user.type(await screen.findByLabelText('Mobile Phone Number'), '0123')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     expect(await screen.findByText('Enter a valid Nigerian mobile number')).toBeInTheDocument()
-    expect(calls.find((c) => c.path === '/api/kyc/profile')?.body).toEqual({ country: 'NG', phone: '123' })
+    expect(calls.find((c) => c.path === '/api/kyc/profile')?.body).toEqual({ country: 'NG', phone: '0123' })
+  })
+
+  it('shows the KYC page with the steps and the current one marked', async () => {
+    mockApi({ ...signedIn, 'GET /api/kyc': { status: 200, body: view({ status: 'in_progress', nextStep: 'identity' }) } })
+    renderAt('/onboarding')
+    expect(await screen.findByRole('heading', { name: 'Complete KYC' })).toBeInTheDocument()
+    const steps = screen.getByRole('list', { name: 'Verification steps' })
+    expect(steps).toHaveTextContent(/Profile Basics.*done/)
+    expect(screen.getByText('Identity Verification', { selector: 'li *' }).closest('li')).toHaveAttribute('aria-current', 'step')
+    expect(screen.getByRole('link', { name: 'Do this later' })).toHaveAttribute('href', '/dashboard')
+  })
+
+  it('adds +234 to a phone number typed without its leading 0', async () => {
+    const calls = mockApi({
+      ...signedIn,
+      'GET /api/kyc': { status: 200, body: view() },
+      'PUT /api/kyc/profile': { status: 200, body: view({ status: 'in_progress', nextStep: 'identity' }) },
+    })
+    const user = renderAt('/onboarding')
+    await user.type(await screen.findByLabelText('Mobile Phone Number'), '803 456 7890')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/kyc/profile')?.body).toEqual({ country: 'NG', phone: '+234803 456 7890' }))
   })
 
   it('offers only Nigeria for now', async () => {
@@ -95,7 +117,7 @@ describe('Onboarding', () => {
   it('selfie step has no file upload', async () => {
     mockApi({ ...signedIn, 'GET /api/kyc': { status: 200, body: view({ status: 'in_progress', nextStep: 'selfie', idType: 'nin' }) } })
     renderAt('/onboarding')
-    expect(await screen.findByRole('heading', { name: 'Take a selfie' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Biometrics Liveness' })).toBeInTheDocument()
     expect(document.querySelector('input[type=file]')).toBeNull()
     // After a reload the ID number isn't known, so the step asks for it again.
     expect(screen.getByLabelText('ID number')).toBeInTheDocument()

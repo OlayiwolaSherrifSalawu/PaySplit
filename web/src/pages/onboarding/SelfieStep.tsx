@@ -3,12 +3,13 @@ import { useForm } from 'react-hook-form'
 import { useQueryClient } from '@tanstack/react-query'
 import { failureMessage, submitSelfie, type KycView } from '../../api/kyc'
 import { Camera } from '../../components/Camera'
-import { Alert, AuthLayout, StepLabel, Field, SubmitButton } from '../../components/ui'
+import { Alert, Field, SubmitButton } from '../../components/ui'
+import { KycFrame } from './KycFrame'
 import { handleStepError } from './stepError'
 
 type Form = { number: string }
 
-export default function SelfieStep({ step, kyc, idNumber }: { step: number; kyc: KycView; idNumber?: string }) {
+export default function SelfieStep({ kyc, idNumber }: { kyc: KycView; idNumber?: string }) {
   const queryClient = useQueryClient()
   const [image, setImage] = useState<string | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
@@ -33,12 +34,8 @@ export default function SelfieStep({ step, kyc, idNumber }: { step: number; kyc:
   }
 
   return (
-    <AuthLayout title="Take a selfie">
-      <StepLabel step={step} of={3} />
-      <p className="mb-4 text-sm text-label">
-        We compare a live photo of you with the photo on your {idName} record. Face the camera in good light,
-        without glasses or a hat. The photo is checked and then discarded; we don't store it.
-      </p>
+    <KycFrame step={3} title="Biometrics Liveness" subtitle={`We compare a live photo of you with the photo on your ${idName} record.`}
+      note="Face the camera in good light, without glasses or a hat. The photo is checked and then discarded; we don’t store it.">
       {failure && <Alert>{failure}</Alert>}
       {serverError && <Alert>{serverError}</Alert>}
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
@@ -52,7 +49,7 @@ export default function SelfieStep({ step, kyc, idNumber }: { step: number; kyc:
           <>
             <img src={`data:image/jpeg;base64,${image}`} alt="Your selfie" className="mb-3 w-full -scale-x-100 rounded-2xl" />
             <button type="button" onClick={() => setImage(null)}
-              className="mb-3 h-12 w-full rounded-xl border border-line bg-white px-4 font-medium text-ink hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+              className="mb-3 h-[60px] w-full rounded-xl border border-field bg-white px-4 font-medium text-field-label shadow-[0px_1px_2px_0px_#1018280d] hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
               Retake
             </button>
             <SubmitButton busy={isSubmitting} busyText="Checking your selfie…">Use this photo</SubmitButton>
@@ -61,6 +58,6 @@ export default function SelfieStep({ step, kyc, idNumber }: { step: number; kyc:
           <Camera onCapture={setImage} />
         )}
       </form>
-    </AuthLayout>
+    </KycFrame>
   )
 }

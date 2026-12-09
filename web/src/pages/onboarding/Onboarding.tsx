@@ -1,12 +1,10 @@
 import { useState } from 'react'
-import { Navigate } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { useKyc } from '../../api/kyc'
-import { AuthLayout, TextLink } from '../../components/ui'
+import { AuthLayout, authButton, ModalActions, ModalBody } from '../../components/ui'
 import ProfileStep from './ProfileStep'
 import IdentityStep from './IdentityStep'
 import SelfieStep from './SelfieStep'
-
-const steps = { profile: 1, identity: 2, selfie: 3 } as const
 
 // Onboarding shows whichever step the SERVER says is next, so a customer
 // who closes the tab resumes exactly where they left off (FR-02).
@@ -24,22 +22,22 @@ export default function Onboarding() {
   if (kyc.nextStep === 'support') {
     return (
       <AuthLayout title="We couldn't verify you">
-        <p className="mb-4 text-label">
-          You've used all your verification attempts, so we can't verify your identity online.
-          Please contact PaySplit support to continue.
-        </p>
-        <TextLink to="/dashboard">Back to dashboard</TextLink>
+        <ModalBody>
+          <p className="text-center text-label">
+            You've used all your verification attempts, so we can't verify your identity online.
+            Please contact PaySplit support to continue.
+          </p>
+        </ModalBody>
+        <ModalActions><Link to="/dashboard" className={authButton}>Back to dashboard</Link></ModalActions>
       </AuthLayout>
     )
   }
 
-  const step = steps[kyc.nextStep]
   return (
     <>
-      <p className="sr-only" aria-live="polite">Step {step} of 3</p>
-      {kyc.nextStep === 'profile' && <ProfileStep step={step} />}
-      {kyc.nextStep === 'identity' && <IdentityStep step={step} kyc={kyc} onVerified={setIdNumber} />}
-      {kyc.nextStep === 'selfie' && <SelfieStep step={step} kyc={kyc} idNumber={idNumber} />}
+      {kyc.nextStep === 'profile' && <ProfileStep />}
+      {kyc.nextStep === 'identity' && <IdentityStep kyc={kyc} onVerified={setIdNumber} />}
+      {kyc.nextStep === 'selfie' && <SelfieStep kyc={kyc} idNumber={idNumber} />}
     </>
   )
 }

@@ -1435,3 +1435,18 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - Go `TestLoginRememberMeSetsCookieLifetime`: failed first, then passed.
   - Web: the login body includes `remember` (false, then true once ticked), and the Forgot / Create One / Close links. The auth tests now use the new labels.
 - **Note:** the Figma connector hit the Starter plan's call limit during this step. The rest of the rebuild works from the Figma screenshots and design data fetched earlier today, saved in the scratchpad.
+
+### M6 step 7: KYC as the Figma "Complete KYC" screen
+- **What:** onboarding now sits in the app frame like the Figma (`6096:31261`): "Complete KYC" with Dashboard / Onboarding breadcrumbs, a left panel (ID card illustration, the three steps, a note about the current step) and the step's form in a card on the right. The steps use the Figma names: Profile Basics, Identity Verification, Biometrics Liveness.
+- **Honest versions of the design's controls:**
+  - **"Previous":** shown but never active, because the server decides the next step.
+  - **"Skip step":** became "Do this later" (to the dashboard), because the step isn't skipped; it waits.
+  - **Phone box:** has the Figma "+234" prefix, and a number typed without its leading 0 gets +234 added before it's sent.
+  - **Profile subtitle:** no longer promises a currency choice we don't have.
+- **Illustration:** the Figma call limit blocked downloading the ID card image, so it is cropped from the Figma render saved earlier (100 × 124, 1×). Replace it with the exported asset when Figma access returns.
+- **Select boxes** everywhere get the Figma chevron instead of the browser's arrow.
+- **Tests:**
+  - Onboarding tests use the new headings and label.
+  - New: the KYC page shows the steps with the current one marked, and "Do this later" goes to `/dashboard`.
+  - New: "803 456 7890" is sent as "+234803 456 7890".
+  - Both new tests failed first. The web suite passes, 103/103.
