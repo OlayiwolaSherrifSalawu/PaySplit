@@ -1317,3 +1317,10 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - **The history queries scan whole tables.** That's invisible at this data size; an index on `split_lines(entry_id)` is the follow-up.
   - The other nine minors and every "declined to judge" item are recorded with a ruling.
 - **Suite:** `make -s test`: 37 Go packages ok, 88/88 web tests. Lint 0, build 0, vet clean.
+
+### M5 merged into main (local)
+- `m5-visibility` was fast-forwarded into `main`; nothing to pull, since `main` matched `origin/main`. `make -s test` on the merged `main`: 37 Go packages ok, 88/88 web. The branch was then deleted.
+- **Not pushed yet.** Render deploys on a push to `main`. The deploy will run migrations 00011–00020 at startup; 00020 is the priority fix.
+- **Optional before or after the deploy:**
+  - **Push notices:** run `go run ./cmd/vapidkeys` yourself and put the two keys in Render's env vars. Without them, push stays off and the toggle is hidden.
+  - **SMS:** `SMS_ENABLED` stays `"false"`, because no provider is wired yet.
