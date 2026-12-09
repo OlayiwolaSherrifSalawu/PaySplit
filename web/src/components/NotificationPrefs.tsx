@@ -29,32 +29,32 @@ export function NotificationPrefs() {
   }
 
   return (
-    <section aria-labelledby="notifications" className={card}>
-      <h2 id="notifications" className="text-lg font-semibold text-slate-900">Notifications</h2>
-      <p className="mt-1 text-sm text-slate-600">You always see every notice in PaySplit. Choose where else they reach you.</p>
+    <section id="notifications-section" aria-labelledby="notifications" className={card}>
+      <h2 id="notifications" className="text-lg font-semibold text-ink">Notifications</h2>
+      <p className="mt-1 text-sm text-label">You always see every notice in PaySplit. Choose where else they reach you.</p>
       <PushToggle />
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
       {data && (
         <table className="mt-4 w-full text-sm">
           <thead>
-            <tr className="text-left text-slate-500">
+            <tr className="text-left text-muted">
               <th scope="col" className="py-2 font-medium">Notice</th>
               {data.channels.map((ch) => <th key={ch} scope="col" className="py-2 font-medium capitalize">{channelLabel[ch] ?? ch}</th>)}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-line">
             {data.events.map((e) => (
               <tr key={e.event}>
-                <th scope="row" className="py-2 pr-4 text-left font-normal text-slate-900">
+                <th scope="row" className="py-2 pr-4 text-left font-normal text-ink">
                   {e.label}
-                  {e.required && <span className="block text-xs text-slate-500">{requiredReason[e.event] ?? 'Always on.'}</span>}
+                  {e.required && <span className="block text-xs text-muted">{requiredReason[e.event] ?? 'Always on.'}</span>}
                 </th>
                 {data.channels.map((ch) => (
                   <td key={ch} className="py-2">
                     <input type="checkbox" aria-label={`${e.label} by ${channelLabel[ch] ?? ch}`}
                       checked={e.channels[ch] ?? true} disabled={e.required}
                       onChange={(ev) => toggle(e.event, ch, ev.target.checked)}
-                      className="h-4 w-4 accent-emerald-700 disabled:opacity-60" />
+                      className="h-4 w-4 accent-brand-700 disabled:opacity-60" />
                   </td>
                 ))}
               </tr>

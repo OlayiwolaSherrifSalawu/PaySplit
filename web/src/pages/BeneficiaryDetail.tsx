@@ -7,7 +7,7 @@ import {
   type Beneficiary,
 } from '../api/beneficiaries'
 import { formatPaidAt } from '../api/money'
-import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
+import { AppShell, card, PageHeader, primaryButton, quietButton } from '../components/AppShell'
 import { LinkedRule, RecentActivity } from '../components/DestinationParts'
 import { Alert, Field, SelectField } from '../components/ui'
 
@@ -21,24 +21,28 @@ export default function BeneficiaryDetail() {
   const [editing, setEditing] = useState(false)
 
   return (
-    <AppShell>
-      <p className="text-sm">
-        <Link to="/beneficiaries" className="text-slate-700 underline">Back to beneficiaries</Link>
-      </p>
-      {isPending && <p role="status" className="text-sm text-slate-600">Loading…</p>}
-      {notFound && <p className="text-sm text-slate-700">We couldn't find that beneficiary. They may have been removed.</p>}
-      {error && !notFound && <p role="alert" className="text-sm text-red-700">Couldn't load this beneficiary. Refresh to try again.</p>}
+    <AppShell width="narrow">
+      <div className="space-y-6">
+      {!b && (
+        <p className="text-sm">
+          <Link to="/beneficiaries" className="font-medium text-brand-700 hover:underline">Back to beneficiaries</Link>
+        </p>
+      )}
+      {isPending && <p role="status" className="text-sm text-label">Loading…</p>}
+      {notFound && <p className="text-sm text-label">We couldn't find that beneficiary. They may have been removed.</p>}
+      {error && !notFound && <p role="alert" className="text-sm text-loss">Couldn't load this beneficiary. Refresh to try again.</p>}
       {b && (
         <>
           <div>
-            <h1 className="text-2xl font-semibold text-slate-900">{displayName(b)}</h1>
-            <p className="text-sm text-slate-600">{beneficiaryCategories[b.category] ?? 'Other'}</p>
+            <PageHeader title={displayName(b)} crumbs={[{ to: '/beneficiaries', label: 'Beneficiaries' }, { label: displayName(b) }]} />
+            <p className="mt-2 text-sm text-label">{beneficiaryCategories[b.category] ?? 'Other'}</p>
           </div>
           {editing ? <EditBeneficiary b={b} onDone={() => setEditing(false)} /> : <Details b={b} onEdit={() => setEditing(true)} />}
           <LinkedRule type="beneficiary" id={b.id} />
           <RecentActivity title="Recent transfers" filters={{ beneficiaryId: b.id }} receipts empty="No transfers to them yet." />
         </>
       )}
+      </div>
     </AppShell>
   )
 }
@@ -48,13 +52,13 @@ function Details({ b, onEdit }: { b: Beneficiary; onEdit: () => void }) {
   const { data: activity, isError } = useBeneficiaryActivity(b.id)
   return (
     <section aria-label="Details" className={card}>
-      <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+      <dl className="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
         <Item label="Account name">{b.accountName}</Item>
         <Item label="Bank">{b.bankName}</Item>
         <Item label="Account number">
           <span className="tabular-nums">{shown ? b.accountNumber : maskAccount(b.accountNumber)}</span>
           <button type="button" onClick={() => setShown(!shown)} aria-label={`${shown ? 'Hide' : 'Show'} account number for ${displayName(b)}`}
-            className="ml-2 text-sm font-medium text-emerald-700 underline-offset-2 hover:underline">
+            className="ml-2 text-sm font-medium text-brand-700 underline-offset-2 hover:underline">
             {shown ? 'Hide' : 'Show'}
           </button>
         </Item>
@@ -69,7 +73,7 @@ function Details({ b, onEdit }: { b: Beneficiary; onEdit: () => void }) {
           ) : isError ? 'Couldn’t load' : '…'}
         </Item>
       </dl>
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-6 flex flex-wrap gap-2 border-t border-line pt-4">
         <button type="button" onClick={onEdit} className={quietButton}>Edit details</button>
         <Remove b={b} />
       </div>
@@ -80,8 +84,8 @@ function Details({ b, onEdit }: { b: Beneficiary; onEdit: () => void }) {
 function Item({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-slate-600">{label}</dt>
-      <dd className="font-medium text-slate-900">{children}</dd>
+      <dt className="text-label">{label}</dt>
+      <dd className="font-medium text-ink">{children}</dd>
     </div>
   )
 }
@@ -115,7 +119,7 @@ function EditBeneficiary({ b, onDone }: { b: Beneficiary; onDone: () => void }) 
 
   return (
     <section aria-labelledby="edit-beneficiary" className={card}>
-      <h2 id="edit-beneficiary" className="mb-4 text-lg font-semibold text-slate-900">Edit details</h2>
+      <h2 id="edit-beneficiary" className="mb-4 text-lg font-semibold text-ink">Edit details</h2>
       {error && <Alert>{error}</Alert>}
       <form noValidate onSubmit={submit} className="sm:grid sm:grid-cols-2 sm:gap-x-4">
         <Field label="Name (optional)" name="beneficiaryNickname" value={nickname} maxLength={60} error={fields.nickname}
@@ -155,7 +159,7 @@ function Remove({ b }: { b: Beneficiary }) {
   return (
     <>
       <button type="button" onClick={remove} disabled={busy} className={quietButton}>{busy ? 'Removing…' : `Remove ${displayName(b)}`}</button>
-      {error && <p role="alert" className="w-full text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="w-full text-sm text-loss">{error}</p>}
     </>
   )
 }

@@ -9,7 +9,7 @@ export default function AdminSettings() {
   if (!user) return null
   return (
     <AdminShell>
-      <h1 className="text-2xl font-semibold text-slate-900">Settings</h1>
+      <h1 className="text-2xl font-normal tracking-tight text-ink">Settings</h1>
       <ProfileForm user={user} withPhone />
       <PasswordForm />
     </AdminShell>

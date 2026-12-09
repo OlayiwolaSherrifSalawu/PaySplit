@@ -5,7 +5,7 @@ import {
   lagosDate, statementUrl, txStatusLabel, txTypeLabel, useTransactions, type TxFilters, type TxStatus, type TxType,
 } from '../api/transactions'
 import { useWallets } from '../api/wallets'
-import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
+import { AppShell, card, PageHeader, primaryButton, quietButton, tray } from '../components/AppShell'
 import { TxRow } from '../components/TxRow'
 import { Field, SelectField } from '../components/ui'
 
@@ -19,10 +19,16 @@ export default function Transactions() {
   const [filters, setFilters] = useState<TxFilters>(initial)
   return (
     <AppShell>
-      <h1 className="text-2xl font-semibold text-slate-900">Transactions</h1>
-      <Filters initial={initial} onApply={setFilters} />
-      <TxList filters={filters} />
-      <Statement />
+      <div className="space-y-6">
+        <PageHeader title="Transactions" crumbs={[{ to: '/dashboard', label: 'Dashboard' }, { label: 'Transactions' }]}
+          actions={<a href="#statement-panel" className={primaryButton}>Export statement</a>} />
+        <section aria-labelledby="tx-list" className={tray}>
+          <h2 id="tx-list" className="px-3 pb-1 pt-2 text-lg font-semibold text-ink">History</h2>
+          <Filters initial={initial} onApply={setFilters} />
+          <TxList filters={filters} />
+        </section>
+        <Statement />
+      </div>
     </AppShell>
   )
 }
@@ -63,10 +69,9 @@ function Filters({ initial, onApply }: { initial: TxFilters; onApply: (f: TxFilt
   }
 
   return (
-    <section aria-labelledby="filters" className={card}>
-      <h2 id="filters" className="sr-only">Filters</h2>
+    <div className="px-3 pt-2">
       <form noValidate onSubmit={apply} role="search" aria-label="Filter transactions">
-        <div className="grid gap-x-4 sm:grid-cols-3">
+        <div className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
           <SelectField label="Type" name="txType" value={type} onChange={(e) => setType(e.target.value)}>
             <option value="">All types</option>
             {(Object.keys(txTypeLabel) as TxType[]).map((t) => <option key={t} value={t}>{txTypeLabel[t]}</option>)}
@@ -85,12 +90,12 @@ function Filters({ initial, onApply }: { initial: TxFilters; onApply: (f: TxFilt
           <Field label="Search" name="txSearch" type="search" value={q} placeholder="Reference or description"
             onChange={(e) => setQ(e.target.value)} />
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="mb-3 flex flex-wrap gap-2">
           <button type="submit" className={primaryButton}>Apply filters</button>
           <button type="button" className={quietButton} onClick={clear}>Clear</button>
         </div>
       </form>
-    </section>
+    </div>
   )
 }
 
@@ -98,24 +103,28 @@ function TxList({ filters }: { filters: TxFilters }) {
   const { data, isPending, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useTransactions(filters)
   const items = data?.pages.flatMap((p) => p.items) ?? []
   return (
-    <section aria-labelledby="tx-list" className={card}>
-      <h2 id="tx-list" className="text-lg font-semibold text-slate-900">History</h2>
-      {isPending && <p role="status" className="mt-2 text-sm text-slate-600">Loading…</p>}
-      {isError && <p role="alert" className="mt-2 text-sm text-red-700">Couldn't load your transactions. Refresh to try again.</p>}
+    <div className="rounded-[20px] border border-line bg-white">
+      <div aria-hidden="true" className="hidden grid-cols-[2rem_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_9rem] gap-x-4 border-b border-line px-4 py-3 text-xs font-medium uppercase tracking-wide text-muted md:grid">
+        <span /><span>Description</span><span>Type</span><span>Date</span><span className="text-right">Amount</span>
+      </div>
+      {isPending && <p role="status" className="p-4 text-sm text-label">Loading…</p>}
+      {isError && <p role="alert" className="p-4 text-sm text-loss">Couldn't load your transactions. Refresh to try again.</p>}
       {data && items.length === 0 && (
-        <p className="mt-2 text-sm text-slate-600">
+        <p className="p-4 text-sm text-label">
           {dirty(filters) ? 'No transactions match these filters.' : 'No transactions yet. They appear here when salary arrives.'}
         </p>
       )}
-      <ul aria-label="Transactions" className="mt-2 divide-y divide-slate-100">
+      <ul aria-label="Transactions">
         {items.map((tx) => <TxRow key={tx.id} tx={tx} />)}
       </ul>
       {hasNextPage && (
-        <button type="button" disabled={isFetchingNextPage} className={`mt-3 ${quietButton}`} onClick={() => fetchNextPage()}>
-          {isFetchingNextPage ? 'Loading…' : 'Load more'}
-        </button>
+        <div className="border-t border-line p-3 text-center">
+          <button type="button" disabled={isFetchingNextPage} className={quietButton} onClick={() => fetchNextPage()}>
+            {isFetchingNextPage ? 'Loading…' : 'Load more'}
+          </button>
+        </div>
       )}
-    </section>
+    </div>
   )
 }
 
@@ -127,20 +136,20 @@ function Statement() {
   const [to, setTo] = useState(() => lagosDate(new Date()))
   const ready = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)
   return (
-    <section aria-labelledby="statement" className={card}>
-      <h2 id="statement" className="text-lg font-semibold text-slate-900">Download statement</h2>
-      <p className="mt-1 mb-3 text-sm text-slate-600">Every movement in your salary account and wallets, with opening and closing balances.</p>
-      <div className="grid gap-x-4 sm:grid-cols-2">
+    <section id="statement-panel" aria-labelledby="statement" className={`${card} scroll-mt-24`}>
+      <h2 id="statement" className="text-lg font-semibold text-ink">Download statement</h2>
+      <p className="mt-1 mb-3 text-sm text-label">Every movement in your salary account and wallets, with opening and closing balances.</p>
+      <div className="grid gap-x-4 sm:grid-cols-2 lg:max-w-2xl">
         <Field label="From" name="stFrom" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         <Field label="To" name="stTo" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
       </div>
       {ready ? (
         <div className="flex flex-wrap gap-2">
-          <a href={statementUrl(from, to, 'csv')} download className={quietButton}>Download CSV</a>
+          <a href={statementUrl(from, to, 'csv')} download className={primaryButton}>Download CSV</a>
           <a href={statementUrl(from, to, 'pdf')} download className={quietButton}>Download PDF</a>
         </div>
       ) : (
-        <p className="text-sm text-slate-600">Choose both dates to download.</p>
+        <p className="text-sm text-label">Choose both dates to download.</p>
       )}
     </section>
   )

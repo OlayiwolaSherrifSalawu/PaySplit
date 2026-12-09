@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { formatPaidAt } from '../api/money'
 import { useRule, useRuleHistory, type RuleRun } from '../api/splits'
-import { AppShell, card } from '../components/AppShell'
+import { AppShell, card, PageHeader, Pill } from '../components/AppShell'
 import { RuleSummary } from '../components/RuleSummary'
 
 const ruleStatus = { draft: 'Draft', active: 'Active', paused: 'Paused' } as const
@@ -15,19 +15,20 @@ export default function SplitRule() {
   const notFound = error instanceof ApiError && error.status === 404
 
   return (
-    <AppShell>
-      <p className="text-sm">
-        <Link to="/splits" className="text-slate-700 underline">Back to splits</Link>
-      </p>
-      {isPending && <p role="status" className="text-sm text-slate-600">Loading…</p>}
-      {notFound && <p role="alert" className="text-sm text-slate-700">We couldn't find that rule.</p>}
-      {error && !notFound && <p role="alert" className="text-sm text-red-700">Couldn't load this rule. Refresh to try again.</p>}
+    <AppShell width="narrow">
+      <div className="space-y-6">
+      {!rule && (
+        <p className="text-sm">
+          <Link to="/splits" className="font-medium text-brand-700 hover:underline">Back to splits</Link>
+        </p>
+      )}
+      {isPending && <p role="status" className="text-sm text-label">Loading…</p>}
+      {notFound && <p role="alert" className="text-sm text-label">We couldn't find that rule.</p>}
+      {error && !notFound && <p role="alert" className="text-sm text-loss">Couldn't load this rule. Refresh to try again.</p>}
       {rule && (
         <>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h1 className="text-2xl font-semibold text-slate-900">{rule.name}</h1>
-            <p className="text-sm text-slate-700">{ruleStatus[rule.status]}</p>
-          </div>
+          <PageHeader title={rule.name} crumbs={[{ to: '/splits', label: 'Split rules' }, { label: rule.name }]}
+            actions={<Pill tone={rule.status === 'active' ? 'gain' : rule.status === 'paused' ? 'wait' : 'neutral'}>{ruleStatus[rule.status]}</Pill>} />
           <section aria-label="Configuration" className={card}>
             <RuleSummary rule={rule} />
             {!rule.destinationActive && (
@@ -37,6 +38,7 @@ export default function SplitRule() {
           <RunHistory id={id} />
         </>
       )}
+      </div>
     </AppShell>
   )
 }
@@ -68,17 +70,17 @@ function RunHistory({ id }: { id: string }) {
   const { data: runs, isPending, isError } = useRuleHistory(id)
   return (
     <section aria-labelledby="run-history" className={card}>
-      <h2 id="run-history" className="text-lg font-semibold text-slate-900">Run history</h2>
-      {isPending && <p role="status" className="mt-2 text-sm text-slate-600">Loading…</p>}
-      {isError && <p role="alert" className="mt-2 text-sm text-red-700">Couldn't load the history. Refresh to try again.</p>}
-      {runs?.length === 0 && <p className="mt-2 text-sm text-slate-600">This rule hasn't run yet.</p>}
-      <ul className="mt-2 divide-y divide-slate-100">
+      <h2 id="run-history" className="text-lg font-semibold text-ink">Run history</h2>
+      {isPending && <p role="status" className="mt-2 text-sm text-label">Loading…</p>}
+      {isError && <p role="alert" className="mt-2 text-sm text-loss">Couldn't load the history. Refresh to try again.</p>}
+      {runs?.length === 0 && <p className="mt-2 text-sm text-label">This rule hasn't run yet.</p>}
+      <ul className="mt-2 divide-y divide-line">
         {runs?.map((r) => (
           <li key={r.executionId} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
-            <span className="text-slate-700">
+            <span className="text-label">
               {formatPaidAt(r.createdAt)} · {r.trigger === 'auto' ? 'Automatic' : 'Run now'}
             </span>
-            <span className={r.outcome === 'allocated' ? 'tabular-nums text-slate-900' : 'text-amber-800'}>{runText(r)}</span>
+            <span className={r.outcome === 'allocated' ? 'tabular-nums text-ink' : 'text-amber-800'}>{runText(r)}</span>
           </li>
         ))}
       </ul>

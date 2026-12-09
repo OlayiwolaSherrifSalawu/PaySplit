@@ -54,7 +54,7 @@ export default function Login({ admin = false }: { admin?: boolean }) {
       {serverError && <Alert>{serverError}</Alert>}
       {notice && <Notice>{notice}</Notice>}
       {unverifiedEmail && !notice && (
-        <button type="button" onClick={resend} className="mb-4 text-sm font-medium text-emerald-700 underline">
+        <button type="button" onClick={resend} className="mb-4 text-sm font-medium text-brand-700 underline">
           Resend verification email
         </button>
       )}
@@ -65,11 +65,11 @@ export default function Login({ admin = false }: { admin?: boolean }) {
           {...register('password', { validate: required('Enter your password') })} />
         <SubmitButton busy={isSubmitting}>Sign in</SubmitButton>
       </form>
-      <p className="mt-6 text-sm text-slate-600">
+      <p className="mt-6 text-sm text-label">
         <TextLink to={admin ? '/admin/forgot-password' : '/forgot-password'}>Forgot your password?</TextLink>
       </p>
       {!admin && (
-        <p className="mt-2 text-sm text-slate-600">
+        <p className="mt-2 text-sm text-label">
           New to PaySplit? <TextLink to="/register">Create an account</TextLink>
         </p>
       )}

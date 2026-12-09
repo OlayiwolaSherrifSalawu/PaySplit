@@ -47,7 +47,7 @@ export default function Register() {
           {...register('confirmPassword', { validate: (v, all) => confirmProblem(v, all.password) })} />
         <SubmitButton busy={isSubmitting}>Create account</SubmitButton>
       </form>
-      <p className="mt-6 text-sm text-slate-600">
+      <p className="mt-6 text-sm text-label">
         Already have an account? <TextLink to="/login">Sign in</TextLink>
       </p>
     </AuthLayout>

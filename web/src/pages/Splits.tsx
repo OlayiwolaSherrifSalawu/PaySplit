@@ -12,7 +12,7 @@ import {
   useRules, useSplitHistory, type Execution, type Line, type Preview, type Rule,
 } from '../api/splits'
 import { HistoryLines, RunTotals } from '../components/SplitRun'
-import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
+import { AppShell, card, PageHeader, Pill, primaryButton, quietButton, tintCard, tray } from '../components/AppShell'
 import { Alert, Field, Notice, SelectField } from '../components/ui'
 import { RuleSummary } from '../components/RuleSummary'
 
@@ -21,14 +21,99 @@ import { RuleSummary } from '../components/RuleSummary'
 export default function Splits() {
   return (
     <AppShell>
-      <h1 className="text-2xl font-semibold text-slate-900">Splits</h1>
-      <VerificationBanner />
-      <NextSplit />
-      <RunNow />
-      <NewRule />
-      <RuleList />
-      <History />
+      <div className="space-y-6">
+        <PageHeader title="Splits" crumbs={[{ to: '/dashboard', label: 'Dashboard' }, { label: 'Split rules' }]}
+          actions={<a href="#new-rule-form" className={primaryButton}><span aria-hidden="true">+</span> Add new rule</a>} />
+        <VerificationBanner />
+        <Allocation />
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="space-y-6 lg:col-span-2">
+            <RuleList />
+            <History />
+          </div>
+          <div className="space-y-6">
+            <RunNow />
+            <NewRule />
+          </div>
+        </div>
+      </div>
     </AppShell>
+  )
+}
+
+// Segment colours for the allocation bar, in rule order (from the Figma).
+// The legend always repeats the amount, so colour is never the only cue.
+const segmentColours = ['#33a7f5', '#33f5f1', '#121212', '#0c466d', '#0f3795']
+
+// Allocation shows how the last split divided the salary: one bar segment
+// per rule that received money, and what stayed in the salary account.
+// Amounts come formatted from the server; kobo is used only for widths.
+function Allocation() {
+  const { data: runs } = useSplitHistory()
+  const { data: schedule } = useSalarySchedule()
+  const last = runs?.[0]
+  const next = schedule?.nextExpectedDate
+  if (!last) {
+    return (
+      <section aria-labelledby="allocation" className={tintCard}>
+        <h2 id="allocation" className="text-lg font-semibold text-ink">How your salary is split</h2>
+        <p className="mt-1 text-sm text-label">
+          Your first split will show here: what went to each rule and what stayed in your salary account.
+          {next && <> Next expected split: <span className="font-medium text-ink">{formatDate(next)}</span>, when your salary arrives (estimate).</>}
+        </p>
+      </section>
+    )
+  }
+  const paid = last.lines.filter((l) => l.allocatedKobo > 0)
+  const width = (k: number) => (last.availableKobo > 0 ? `${(k / last.availableKobo) * 100}%` : '0%')
+  const share = last.availableKobo > 0 ? Math.round((last.allocatedKobo / last.availableKobo) * 100) : 0
+  return (
+    <section aria-labelledby="allocation" className={tintCard}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="allocation" className="text-lg font-semibold text-ink">How your last split went</h2>
+        <p className="text-sm text-label">{formatPaidAt(last.createdAt)} · {last.trigger === 'auto' ? 'Automatic' : 'Run now'}</p>
+      </div>
+      <dl className="mt-4 grid gap-4 sm:grid-cols-3">
+        <div>
+          <dt className="text-sm text-label">Available to split</dt>
+          <dd className="mt-1 text-2xl font-semibold tabular-nums text-ink">₦{last.available}</dd>
+        </div>
+        <div>
+          <dt className="text-sm text-label">Allocated by your rules</dt>
+          <dd className="mt-1 text-2xl font-semibold tabular-nums text-ink">₦{last.allocated}</dd>
+        </div>
+        <div>
+          <dt className="text-sm text-label">Stayed in salary</dt>
+          <dd className="mt-1 text-2xl font-semibold tabular-nums text-gain">₦{last.remaining}</dd>
+        </div>
+      </dl>
+      <p className="mt-6 text-sm font-medium text-ink">Allocation: {share}% of what was available</p>
+      <div aria-hidden="true" className="mt-2 flex h-[26px] overflow-hidden rounded-full bg-[#e4e4e4]">
+        {paid.map((l, i) => (
+          <span key={i} style={{ width: width(l.allocatedKobo), background: segmentColours[i % segmentColours.length] }}
+            className="h-full border-r-2 border-white last:border-r-0" />
+        ))}
+      </div>
+      <ul aria-label="Where the money went" className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        {paid.map((l, i) => (
+          <li key={i} className="flex items-center gap-2">
+            <span aria-hidden="true" className="size-3 rounded-full" style={{ background: segmentColours[i % segmentColours.length] }} />
+            <span className="text-label">{l.destinationLabel}</span>
+            <span className="font-medium tabular-nums text-ink">₦{l.allocated}</span>
+          </li>
+        ))}
+        <li className="flex items-center gap-2">
+          <span aria-hidden="true" className="size-3 rounded-full bg-[#e4e4e4]" />
+          <span className="text-label">Salary account</span>
+          <span className="font-medium tabular-nums text-ink">₦{last.remaining}</span>
+        </li>
+      </ul>
+      {next && (
+        <p className="mt-4 text-sm text-label">
+          Next expected split: <span className="font-medium text-ink">{formatDate(next)}</span>, when your salary arrives (estimate).
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -42,21 +127,9 @@ function VerificationBanner() {
   const { data: kyc } = useKyc()
   if (!kyc || kyc.status === 'approved') return null
   return (
-    <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+    <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
       Finish identity verification to activate rules, run splits and move money.{' '}
       <Link to="/onboarding" className="font-medium underline">Continue verification</Link>
-    </p>
-  )
-}
-
-// NextSplit: automatic splits run when salary arrives, so the next split is
-// expected on the expected salary date (FR-08). It's an estimate.
-function NextSplit() {
-  const { data: schedule } = useSalarySchedule()
-  if (!schedule?.nextExpectedDate) return null
-  return (
-    <p className="text-sm text-slate-700">
-      Next expected split: <span className="font-medium">{formatDate(schedule.nextExpectedDate)}</span>, when your salary arrives (estimate).
     </p>
   )
 }
@@ -116,9 +189,9 @@ function NewRule() {
   }
 
   return (
-    <section aria-labelledby="new-rule" className={card}>
-      <h2 id="new-rule" className="text-lg font-semibold text-slate-900">New rule</h2>
-      <p className="mb-4 mt-1 text-sm text-slate-600">
+    <section id="new-rule-form" aria-labelledby="new-rule" className={`${card} scroll-mt-24`}>
+      <h2 id="new-rule" className="text-lg font-semibold text-ink">New rule</h2>
+      <p className="mb-4 mt-1 text-sm text-label">
         Rules run in priority order, from 1 (first) to 10 (last). A rule is paid in full or skipped, never partly. New rules start as drafts.
       </p>
       {error && <Alert>{error}</Alert>}
@@ -135,8 +208,8 @@ function NewRule() {
         </SelectField>
         {taken && <p role="status" className="-mt-2 mb-4 text-sm text-amber-800">This destination already has a rule. Edit it below instead.</p>}
         <fieldset className="mb-4">
-          <legend className="mb-1 text-sm font-medium text-slate-800">Amount</legend>
-          <div className="flex flex-wrap gap-4 text-sm text-slate-800">
+          <legend className="mb-1 text-sm font-medium text-ink">Amount</legend>
+          <div className="flex flex-wrap gap-4 text-sm text-ink">
             <label className="flex items-center gap-2">
               <input type="radio" name="ruleKind" checked={kind === 'fixed'} onChange={() => setKind('fixed')} />
               Fixed amount
@@ -158,7 +231,7 @@ function NewRule() {
           <Field label="Priority" name="rulePriority" inputMode="numeric" maxLength={2} value={priority} error={fields.priority}
             onChange={(e) => setPriority(e.target.value)} />
         </div>
-        <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Adding…' : 'Add rule'}</button>
+        <button type="submit" disabled={busy} className={`${primaryButton} w-full`}>{busy ? 'Adding…' : 'Add rule'}</button>
       </form>
     </section>
   )
@@ -174,26 +247,36 @@ function RuleList() {
   const [tab, setTab] = useState<Tab>('all')
   const shown = rules?.filter((r) => tab === 'all' || r.status === tab)
   return (
-    <section aria-labelledby="your-rules" className={card}>
-      <h2 id="your-rules" className="text-lg font-semibold text-slate-900">Your rules</h2>
-      <div role="tablist" aria-label="Show rules" className="mt-3 flex flex-wrap gap-1">
-        {tabs.map(([value, label]) => (
-          <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}
-            className={`rounded-md px-3 py-1 text-sm font-medium ${tab === value ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
-            {label}
-          </button>
-        ))}
+    <section aria-labelledby="your-rules" className={tray}>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-3 pb-3 pt-2">
+        <h2 id="your-rules" className="text-lg font-semibold text-ink">Your rules</h2>
+        <div role="tablist" aria-label="Show rules" className="inline-flex h-10 items-center rounded-xl border border-line bg-white p-0.5">
+          {tabs.map(([value, label]) => (
+            <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)}
+              className={`h-full rounded-[10px] px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+                tab === value ? 'bg-brand-50 font-medium text-brand-800' : 'text-label hover:text-ink'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
-      {isPending && <p role="status" className="mt-2 text-sm text-slate-600">Loading…</p>}
-      {isError && <p role="alert" className="mt-2 text-sm text-red-700">Couldn't load your rules. Refresh to try again.</p>}
-      {rules?.length === 0 && <p className="mt-2 text-sm text-slate-600">No split rules yet. Add one above.</p>}
-      {rules && rules.length > 0 && shown?.length === 0 && <p className="mt-2 text-sm text-slate-600">No {tab} rules.</p>}
-      <ul className="mt-2 divide-y divide-slate-100">
-        {shown?.map((r) => <RuleRow key={r.id} rule={r} />)}
-      </ul>
+      <div className="rounded-[20px] border border-line bg-white">
+        <div aria-hidden="true" className="hidden grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1.3fr)_auto] gap-4 border-b border-line px-5 py-3 text-xs font-medium uppercase tracking-wide text-muted md:grid">
+          <span>Rule</span><span>Destination</span><span>Amount</span><span>Status</span>
+        </div>
+        {isPending && <p role="status" className="p-5 text-sm text-label">Loading…</p>}
+        {isError && <p role="alert" className="p-5 text-sm text-loss">Couldn't load your rules. Refresh to try again.</p>}
+        {rules?.length === 0 && <p className="p-5 text-sm text-label">No split rules yet. Add one with the form on this page.</p>}
+        {rules && rules.length > 0 && shown?.length === 0 && <p className="p-5 text-sm text-label">No {tab} rules.</p>}
+        <ul>
+          {shown?.map((r) => <RuleRow key={r.id} rule={r} />)}
+        </ul>
+      </div>
     </section>
   )
 }
+
+const statusTone: Record<Rule['status'], 'gain' | 'wait' | 'neutral'> = { active: 'gain', paused: 'wait', draft: 'neutral' }
 
 function RuleRow({ rule: r }: { rule: Rule }) {
   const queryClient = useQueryClient()
@@ -216,26 +299,26 @@ function RuleRow({ rule: r }: { rule: Rule }) {
   }
 
   return (
-    <li className="py-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="font-medium text-slate-900">
-          <span className="mr-2 text-sm text-slate-500">#{r.priority}</span>
-          <Link to={`/splits/rules/${encodeURIComponent(r.id)}`} className="underline-offset-2 hover:underline">{r.name}</Link>
+    <li className="border-b border-line px-5 py-4 last:border-b-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 md:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1.3fr)_auto]">
+        <p className="min-w-0 font-medium text-ink">
+          <span className="mr-2 inline-grid size-6 place-items-center rounded-md bg-brand-50 text-xs font-semibold text-brand-800">#{r.priority}</span>
+          <Link to={`/splits/rules/${encodeURIComponent(r.id)}`} className="underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{r.name}</Link>
         </p>
-        <p className="text-sm text-slate-700">{ruleStatus[r.status]}</p>
+        <p className="order-3 col-span-2 min-w-0 text-sm text-label md:order-none md:col-span-1">
+          {r.destinationLabel} <span className="text-muted">· {categoryLabel(r.destinationType, r.destinationCategory)}</span>
+        </p>
+        <p className="order-4 col-span-2 tabular-nums text-ink md:order-none md:col-span-1">{amountText(r)}</p>
+        <p className="justify-self-end"><Pill tone={statusTone[r.status]}>{ruleStatus[r.status]}</Pill></p>
       </div>
-      <p className="text-sm text-slate-600">
-        {r.destinationLabel} · {categoryLabel(r.destinationType, r.destinationCategory)}
-      </p>
-      <p className="text-slate-900">{amountText(r)}</p>
-      {!r.destinationActive && <p className="mt-1 text-sm text-amber-800">This {r.destinationType} was removed, so the rule is skipped.</p>}
-      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+      {!r.destinationActive && <p className="mt-2 text-sm text-amber-800">This {r.destinationType} was removed, so the rule is skipped.</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-loss">{error}</p>}
       {mode === 'review' && (
         // FR-16: the customer sees the whole rule and confirms explicitly.
-        <div role="group" aria-labelledby={`review-${r.id}`} className="mt-3 rounded-md bg-slate-50 p-3">
-          <p id={`review-${r.id}`} className="mb-2 font-medium text-slate-900">Activate rule?</p>
+        <div role="group" aria-labelledby={`review-${r.id}`} className="mt-3 rounded-2xl border border-line bg-tray p-4">
+          <p id={`review-${r.id}`} className="mb-2 font-medium text-ink">Activate rule?</p>
           <RuleSummary rule={r} />
-          <p className="mt-2 text-sm text-slate-600">It will run on every salary from now on, in priority order.</p>
+          <p className="mt-2 text-sm text-label">It will run on every salary from now on, in priority order.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" disabled={busy} className={primaryButton} onClick={() => act(() => activateRule(r.id))}>
               {busy ? 'Activating…' : 'Confirm activation'}
@@ -248,17 +331,17 @@ function RuleRow({ rule: r }: { rule: Rule }) {
       {mode === 'view' && (
         <div className="mt-3 flex flex-wrap gap-2">
           {r.status === 'active' ? (
-            <button type="button" disabled={busy} className={quietButton} onClick={() => act(() => pauseRule(r.id))}>
-              Pause {r.name}
+            <button type="button" aria-label={`Pause ${r.name}`} disabled={busy} className={quietButton} onClick={() => act(() => pauseRule(r.id))}>
+              Pause
             </button>
           ) : (
-            <button type="button" disabled={busy} className={quietButton} onClick={() => setMode('review')}>
-              Activate {r.name}
+            <button type="button" aria-label={`Activate ${r.name}`} disabled={busy} className={quietButton} onClick={() => setMode('review')}>
+              Activate
             </button>
           )}
-          <button type="button" disabled={busy} className={quietButton} onClick={() => setMode('edit')}>Edit {r.name}</button>
-          <button type="button" disabled={busy} className={quietButton} onClick={() => act(() => deleteRule(r.id))}>
-            Delete {r.name}
+          <button type="button" aria-label={`Edit ${r.name}`} disabled={busy} className={quietButton} onClick={() => setMode('edit')}>Edit</button>
+          <button type="button" aria-label={`Delete ${r.name}`} disabled={busy} className={quietButton.replace('text-ink', 'text-loss')} onClick={() => act(() => deleteRule(r.id))}>
+            Delete
           </button>
         </div>
       )}
@@ -301,11 +384,11 @@ function EditRule({ rule: r, onDone }: { rule: Rule; onDone: () => void }) {
   }
 
   return (
-    <form noValidate aria-label={`Edit ${r.name}`} onSubmit={submit} className="mt-3 rounded-md bg-slate-50 p-3">
+    <form noValidate aria-label={`Edit ${r.name}`} onSubmit={submit} className="mt-3 rounded-2xl border border-line bg-tray p-4">
       <Field label="Rule name" name={`edit-name-${r.id}`} value={name} maxLength={60} error={fields.name} onChange={(e) => setName(e.target.value)} />
       <fieldset className="mb-4">
-        <legend className="mb-1 text-sm font-medium text-slate-800">Amount</legend>
-        <div className="flex flex-wrap gap-4 text-sm text-slate-800">
+        <legend className="mb-1 text-sm font-medium text-ink">Amount</legend>
+        <div className="flex flex-wrap gap-4 text-sm text-ink">
           <label className="flex items-center gap-2">
             <input type="radio" name={`edit-kind-${r.id}`} checked={kind === 'fixed'} onChange={() => setKind('fixed')} /> Fixed amount
           </label>
@@ -335,11 +418,11 @@ function EditRule({ rule: r, onDone }: { rule: Rule; onDone: () => void }) {
 
 function Lines({ lines }: { lines: Line[] }) {
   return (
-    <ul className="mt-2 space-y-1 text-sm">
+    <ul className="mt-3 space-y-2 rounded-2xl border border-line bg-tray p-3 text-sm">
       {lines.map((l, i) => (
         <li key={i} className="flex flex-wrap justify-between gap-2">
-          <span className="text-slate-700">{l.destinationLabel}</span>
-          <span className={l.outcome === 'allocated' ? 'tabular-nums text-slate-900' : 'text-amber-800'}>{lineText(l)}</span>
+          <span className="text-label">{l.destinationLabel}</span>
+          <span className={l.outcome === 'allocated' ? 'tabular-nums text-ink' : 'text-amber-800'}>{lineText(l)}</span>
         </li>
       ))}
     </ul>
@@ -387,8 +470,8 @@ function RunNow() {
 
   return (
     <section aria-labelledby="run-now" className={card}>
-      <h2 id="run-now" className="text-lg font-semibold text-slate-900">Run now</h2>
-      <p className="mt-1 text-sm text-slate-600">
+      <h2 id="run-now" className="text-lg font-semibold text-ink">Run now</h2>
+      <p className="mt-1 text-sm text-label">
         Your active rules run automatically when salary arrives. Run them now to split what's in your salary account.
       </p>
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
@@ -399,7 +482,7 @@ function RunNow() {
       )}
       {preview && (
         <div className="mt-4">
-          <p className="text-sm text-slate-800">
+          <p className="text-sm text-ink">
             ₦{preview.allocated} of ₦{preview.available} will move. The rest stays in your salary account.
           </p>
           <Lines lines={preview.lines} />
@@ -412,7 +495,7 @@ function RunNow() {
         </div>
       )}
       {!preview && (
-        <button type="button" disabled={busy} className={`mt-4 ${quietButton}`} onClick={load}>
+        <button type="button" disabled={busy} className={`mt-4 w-full ${primaryButton}`} onClick={load}>
           {busy ? 'Loading…' : 'Preview split'}
         </button>
       )}
@@ -423,23 +506,25 @@ function RunNow() {
 function History() {
   const { data: runs, isPending, isError } = useSplitHistory()
   return (
-    <section aria-labelledby="split-history" className={card}>
-      <h2 id="split-history" className="text-lg font-semibold text-slate-900">Split history</h2>
-      {isPending && <p role="status" className="mt-2 text-sm text-slate-600">Loading…</p>}
-      {isError && <p role="alert" className="mt-2 text-sm text-red-700">Couldn't load your split history. Refresh to try again.</p>}
-      {runs?.length === 0 && <p className="mt-2 text-sm text-slate-600">No splits yet.</p>}
-      <ul className="mt-2 divide-y divide-slate-100">
-        {runs?.map((e) => (
-          <li key={e.id} className="py-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="font-medium text-slate-900">{e.trigger === 'auto' ? 'Automatic' : 'Run now'} · {statusLabel[e.status]}</p>
-              <p className="text-sm text-slate-600">{formatPaidAt(e.createdAt)}</p>
-            </div>
-            <RunTotals run={e} />
-            <HistoryLines lines={e.lines} />
-          </li>
-        ))}
-      </ul>
+    <section aria-labelledby="split-history" className={tray}>
+      <h2 id="split-history" className="px-3 pb-3 pt-2 text-lg font-semibold text-ink">Split history</h2>
+      <div className="rounded-[20px] border border-line bg-white">
+        {isPending && <p role="status" className="p-5 text-sm text-label">Loading…</p>}
+        {isError && <p role="alert" className="p-5 text-sm text-loss">Couldn't load your split history. Refresh to try again.</p>}
+        {runs?.length === 0 && <p className="p-5 text-sm text-label">No splits yet.</p>}
+        <ul>
+          {runs?.map((e) => (
+            <li key={e.id} className="border-b border-line px-5 py-4 last:border-b-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium text-ink">{e.trigger === 'auto' ? 'Automatic' : 'Run now'} · {statusLabel[e.status]}</p>
+                <p className="text-sm text-muted">{formatPaidAt(e.createdAt)}</p>
+              </div>
+              <RunTotals run={e} />
+              <HistoryLines lines={e.lines} />
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   )
 }

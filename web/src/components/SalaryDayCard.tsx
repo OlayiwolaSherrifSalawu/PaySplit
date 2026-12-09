@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { errorText } from '../api/client'
 import { formatDate, setSalaryDay, useSalarySchedule } from '../api/salary'
-import { card } from './AppShell'
+import { card, primaryButton } from './AppShell'
 import { SelectField } from './ui'
 
 // SalaryDayCard sets the expected salary day (FR-08). It's configuration, so it's
@@ -34,9 +34,9 @@ export function SalaryDayCard() {
   }
 
   return (
-    <section aria-labelledby="salary" className={card}>
-      <h2 id="salary" className="text-lg font-semibold text-slate-900">Expected salary day</h2>
-      <p className="mt-1 mb-4 text-sm text-slate-600">
+    <section id="salary-section" aria-labelledby="salary" className={card}>
+      <h2 id="salary" className="text-lg font-semibold text-ink">Expected salary day</h2>
+      <p className="mt-1 mb-4 text-sm text-label">
         If a month is shorter than your day (for example the 31st), we expect it on the last day of that month.
       </p>
       <form noValidate onSubmit={save} className="sm:flex sm:items-end sm:gap-3">
@@ -50,12 +50,12 @@ export function SalaryDayCard() {
           </SelectField>
         </div>
         <button type="submit" disabled={busy}
-          className="mb-4 rounded-md bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:opacity-60">
+          className={`mb-4 ${primaryButton}`}>
           {busy ? 'Saving…' : 'Save salary day'}
         </button>
       </form>
       {schedule?.nextExpectedDate && (
-        <p className="text-sm text-slate-700">Next expected salary: {formatDate(schedule.nextExpectedDate)} (estimate)</p>
+        <p className="text-sm text-label">Next expected salary: {formatDate(schedule.nextExpectedDate)} (estimate)</p>
       )}
     </section>
   )

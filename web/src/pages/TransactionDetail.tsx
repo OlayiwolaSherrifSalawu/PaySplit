@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { formatPaidAt } from '../api/money'
 import { receiptFile, receiptUrl, signedAmount, statusText, txTypeLabel, useTransaction } from '../api/transactions'
-import { AppShell, card, quietButton } from '../components/AppShell'
+import { AppShell, card, Pill, quietButton, tintCard } from '../components/AppShell'
 import { ShareButton } from '../components/ShareButton'
 import { Alert } from '../components/ui'
 
@@ -15,23 +15,30 @@ export default function TransactionDetail() {
   const notFound = error instanceof ApiError && error.status === 404
 
   return (
-    <AppShell>
-      <p className="text-sm">
-        <Link to="/transactions" className="text-slate-700 underline">Back to transactions</Link>
-      </p>
-      {isPending && <p role="status" className="text-sm text-slate-600">Loading…</p>}
-      {notFound && <p className="text-sm text-slate-700">We couldn't find that transaction.</p>}
-      {error && !notFound && <p role="alert" className="text-sm text-red-700">Couldn't load this transaction. Refresh to try again.</p>}
+    <AppShell width="narrow">
+      <div className="space-y-6">
+      <nav aria-label="Breadcrumb">
+        <ol className="flex items-center gap-2 text-sm">
+          <li><Link to="/transactions" className="font-medium text-brand-700 hover:underline">Transactions</Link></li>
+          <li aria-hidden="true" className="text-[#bec2cc]">/</li>
+          <li aria-current="page" className="text-muted">Details</li>
+        </ol>
+      </nav>
+      {isPending && <p role="status" className="text-sm text-label">Loading…</p>}
+      {notFound && <p className="text-sm text-label">We couldn't find that transaction.</p>}
+      {error && !notFound && <p role="alert" className="text-sm text-loss">Couldn't load this transaction. Refresh to try again.</p>}
       {tx && (
         <>
-          <div>
-            <h1 className="text-2xl font-semibold text-slate-900">{tx.description}</h1>
-            <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-900">{signedAmount(tx)}</p>
+          <div className={`${tintCard} text-center`}>
+            <h1 className="text-lg font-medium text-label">{tx.description}</h1>
+            <p className={`mt-2 text-4xl font-semibold tabular-nums ${tx.direction === 'in' ? 'text-gain' : tx.direction === 'out' ? 'text-loss' : 'text-ink'}`}>
+              {signedAmount(tx)}
+            </p>
+            <p className="mt-3"><Pill tone={tx.status === 'successful' ? 'gain' : tx.status === 'pending' ? 'wait' : 'loss'}>{statusText(tx)}</Pill></p>
           </div>
           {tx.nextStep && <Alert>{tx.nextStep}</Alert>}
           <section aria-label="Details" className={card}>
-            <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-              <Item label="Status">{statusText(tx)}</Item>
+            <dl className="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
               <Item label="Type">{txTypeLabel[tx.type]}</Item>
               <Item label="Date">{formatPaidAt(tx.createdAt)}</Item>
               <Item label="Reference"><span className="break-all">{tx.reference}</span></Item>
@@ -44,7 +51,7 @@ export default function TransactionDetail() {
               <Item label="Send attempts">{tx.attempts > 1 ? String(tx.attempts) : ''}</Item>
               <Item label="Last attempt">{tx.lastAttemptAt && tx.attempts > 1 ? formatPaidAt(tx.lastAttemptAt) : ''}</Item>
             </dl>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-6 flex flex-wrap gap-2 border-t border-line pt-4">
               {tx.receiptAvailable && (
                 <>
                   <a href={receiptUrl(tx.id)} download className={quietButton}>Download receipt</a>
@@ -56,6 +63,7 @@ export default function TransactionDetail() {
           </section>
         </>
       )}
+      </div>
     </AppShell>
   )
 }
@@ -65,8 +73,8 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
   if (children === '' || children === null || children === undefined) return null
   return (
     <div>
-      <dt className="text-slate-500">{label}</dt>
-      <dd className="text-slate-900">{children}</dd>
+      <dt className="text-muted">{label}</dt>
+      <dd className="mt-0.5 font-medium text-ink">{children}</dd>
     </div>
   )
 }

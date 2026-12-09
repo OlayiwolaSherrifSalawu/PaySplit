@@ -41,8 +41,8 @@ export function ProfileForm({ user, withPhone = false }: { user: User; withPhone
   }
 
   return (
-    <section aria-labelledby="profile" className={card}>
-      <h2 id="profile" className="mb-4 text-lg font-semibold text-slate-900">Profile</h2>
+    <section id="profile-section" aria-labelledby="profile" className={card}>
+      <h2 id="profile" className="mb-4 text-lg font-semibold text-ink">Profile</h2>
       {error && <Alert>{error}</Alert>}
       <form noValidate onSubmit={submit} className="sm:grid sm:grid-cols-2 sm:gap-x-4">
         <Field label="First name" name="firstName" autoComplete="given-name" value={first} maxLength={50} error={fields.firstName}
@@ -56,7 +56,7 @@ export function ProfileForm({ user, withPhone = false }: { user: User; withPhone
         )}
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
           <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Saving…' : 'Save profile'}</button>
-          {done && <p role="status" className="text-sm text-emerald-800">Profile saved.</p>}
+          {done && <p role="status" className="text-sm text-brand-800">Profile saved.</p>}
         </div>
       </form>
     </section>
@@ -94,8 +94,8 @@ export function PasswordForm() {
   }
 
   return (
-    <section aria-labelledby="password" className={card}>
-      <h2 id="password" className="mb-4 text-lg font-semibold text-slate-900">Password</h2>
+    <section id="password-section" aria-labelledby="password" className={card}>
+      <h2 id="password" className="mb-4 text-lg font-semibold text-ink">Password</h2>
       {error && <Alert>{error}</Alert>}
       <form noValidate onSubmit={submit} className="max-w-md">
         <Field label="Current password" name="currentPassword" type="password" autoComplete="current-password" value={current}
@@ -105,7 +105,7 @@ export function PasswordForm() {
         <Field label="Confirm new password" name="confirmPassword" type="password" autoComplete="new-password" value={confirm}
           error={fields.confirmPassword} onChange={(e) => setConfirm(e.target.value)} />
         <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Changing…' : 'Change password'}</button>
-        {done && <p role="status" className="mt-3 text-sm text-emerald-800">{done}</p>}
+        {done && <p role="status" className="mt-3 text-sm text-brand-800">{done}</p>}
       </form>
     </section>
   )
@@ -142,16 +142,16 @@ export function CloseAccount() {
   }
 
   return (
-    <section aria-labelledby="close-account" className={`${card} ring-red-200`}>
-      <h2 id="close-account" className="text-lg font-semibold text-slate-900">Close account</h2>
-      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+    <section id="close-account-section" aria-labelledby="close-account" className={card.replace('border-line', 'border-[#f0c9c9]')}>
+      <h2 id="close-account" className="text-lg font-semibold text-ink">Close account</h2>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-label">
         <li>You'll be signed out on every device and won't be able to sign in again.</li>
         <li>Only an empty account can close: move the money out of your wallets and salary account, and wait for transfers in progress to finish.</li>
         <li>We keep your payment and transaction records, as the law requires. Contact support if you want the account reopened.</li>
       </ul>
       {!open ? (
         <button type="button" onClick={() => setOpen(true)}
-          className="mt-4 rounded-md px-3 py-1.5 text-sm font-medium text-red-700 ring-1 ring-red-300 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600">
+          className="mt-4 rounded-xl border border-[#f0c9c9] bg-white px-3 py-2 text-sm font-medium text-loss hover:bg-loss-bg focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600">
           Close my account
         </button>
       ) : (
@@ -159,13 +159,13 @@ export function CloseAccount() {
           {(error || fields.account) && <Alert>{fields.account ?? error}</Alert>}
           <Field label="Password" name="closePassword" type="password" autoComplete="current-password" value={password}
             error={fields.password} onChange={(e) => setPassword(e.target.value)} />
-          <label className="mb-4 flex items-start gap-2 text-sm text-slate-800">
+          <label className="mb-4 flex items-start gap-2 text-sm text-ink">
             <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
             I understand I won't be able to sign in, and support must reopen the account.
           </label>
           <div className="flex gap-3">
             <button type="submit" disabled={busy || !confirmed}
-              className="rounded-md bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 disabled:opacity-60">
+              className="rounded-xl bg-loss px-4 py-2.5 text-sm font-medium text-white hover:bg-red-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:ring-offset-2 disabled:opacity-60">
               {busy ? 'Closing…' : 'Close account'}
             </button>
             <button type="button" onClick={() => setOpen(false)} className={quietButton}>Keep my account</button>

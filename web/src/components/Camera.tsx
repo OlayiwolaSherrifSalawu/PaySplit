@@ -60,7 +60,7 @@ export function Camera({ onCapture }: { onCapture: (base64Jpeg: string) => void 
   return (
     <div className="mb-4">
       {error && (
-        <p role="alert" className="mb-3 rounded-md bg-red-50 p-3 text-sm text-red-800">
+        <p role="alert" className="mb-3 rounded-xl bg-loss-bg p-3 text-sm text-loss">
           {error}
         </p>
       )}
@@ -68,15 +68,15 @@ export function Camera({ onCapture }: { onCapture: (base64Jpeg: string) => void 
         <>
           {/* Mirrored like a mirror, which is what people expect from a selfie preview. */}
           <video ref={videoRef} autoPlay playsInline muted aria-label="Camera preview"
-            className="mb-3 aspect-[4/3] w-full -scale-x-100 rounded-lg bg-slate-900 object-cover" />
+            className="mb-3 aspect-[4/3] w-full -scale-x-100 rounded-2xl bg-ink object-cover" />
           <button type="button" onClick={capture}
-            className="w-full rounded-md bg-emerald-700 px-4 py-2 font-medium text-white hover:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2">
+            className="h-12 w-full rounded-xl bg-brand-700 px-4 font-medium text-white hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2">
             Take photo
           </button>
         </>
       ) : (
         <button type="button" onClick={start} disabled={starting}
-          className="w-full rounded-md border border-emerald-700 px-4 py-2 font-medium text-emerald-800 hover:bg-emerald-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:opacity-60">
+          className="h-12 w-full rounded-xl border border-brand-700 px-4 font-medium text-brand-800 hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:opacity-60">
           {starting ? 'Starting camera…' : 'Turn on camera'}
         </button>
       )}

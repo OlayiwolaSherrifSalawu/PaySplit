@@ -1348,3 +1348,30 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **`docs/TOOL-CHOICES.md`** (required by the brief): each language, library, provider and platform, why it was picked, and what was rejected. For example: Paystack refused virtual accounts; Flutterwave was unproven; Next.js and Supabase were rejected; we have our own auth and our own Postgres job queue.
 - **`docs/DEMO-SCRIPT.md`**: a timed 4½-minute script using the brief's ₦600,000 example, plus a ₦1,000.13 rule that fails and is refunded, leaving ₦190,000 unallocated. It has a prep checklist and fallbacks.
   - Checked against the code: activating a rule and running a split need approved verification (`activate_rule`, `run_split`); amounts ending in 13 kobo fail on purpose (`transfers.go`).
+
+### M6 step 3: the web app restyled to the Figma design
+- **Why:** the user said the UI was "too basic" next to the Figma. The design was read through the Figma connector (a copy in the user's drafts). The gaps and improvements are in `docs/superpowers/specs/2026-12-09-ui-figma-design.md`, approved before building.
+- **Foundation:**
+  - Inter bundled locally (`@fontsource-variable/inter`), because the CSP only allows our own origin;
+  - Figma colour tokens in `index.css` (`brand-*`, `ink`, `label`, `muted`, `line`, `tray`, `gain`, `loss`);
+  - every emerald/slate class mapped onto them.
+- **Shell:** white top bar with four tabs (Dashboard, Transactions, Destinations, Split Rules), a blue underline on the active tab, the notification bell, and a profile menu holding Settings and Sign out. Page headers have breadcrumbs.
+- **Pages:**
+  - **Dashboard:** dark welcome banner, this-month tiles, recent transactions, partition ring, wallet tiles.
+  - **Split rules:** last-split summary with a coloured allocation bar and legend, a rules table with status pills, and Run now and New rule on the right.
+  - **Transactions:** a table with column headers, signed and coloured amounts, an "Export statement" action, and a receipt-style detail page.
+  - **Destinations:** Wallets and Beneficiaries tabs, wallet cards coloured by category with a target bar, beneficiary rows.
+  - **Settings:** two columns, with a profile card, verification status and a section list.
+  - **Onboarding:** a three-step progress list.
+  - **Admin:** the same header style with an "Admin" tag.
+- **Improvements over the Figma** (each explained in the design doc):
+  - filled buttons use `#0a6fbd`, because white on `#33a7f5` fails contrast;
+  - money is never shown by colour alone (always `+₦` / `−₦` and a status word);
+  - no dead controls; truthful labels;
+  - mobile rows stack, with no sideways scroll at 390 px.
+- **Checked:**
+  - `make -s test`: Go all ok, web 88/88;
+  - `npm run build`; oxlint clean;
+  - screenshots of every page;
+  - the production build served with the real CSP header renders the allocation bar with no violations.
+- **One test changed:** Sign out now lives in the profile menu, so the sign-out test opens the menu first.

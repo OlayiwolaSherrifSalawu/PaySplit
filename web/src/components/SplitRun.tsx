@@ -7,7 +7,7 @@ import { lineOutcome, type Execution, type Line } from '../api/splits'
 // RunTotals adds up: available = to wallets + to beneficiaries + left.
 export function RunTotals({ run: e }: { run: Execution }) {
   return (
-    <ul aria-label="Totals" className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+    <ul aria-label="Totals" className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
       <Figure label="Available to split" value={e.available} />
       <Figure label="To wallets" value={e.wallets} />
       <Figure label="To beneficiaries" value={e.beneficiaries} />
@@ -18,9 +18,9 @@ export function RunTotals({ run: e }: { run: Execution }) {
 
 function Figure({ label, value }: { label: string; value: string }) {
   return (
-    <li>
-      <span className="block text-slate-600">{label}</span>
-      <span className="block font-medium tabular-nums text-slate-900">₦{value}</span>
+    <li className="rounded-xl border border-line bg-tray px-3 py-2">
+      <span className="block text-xs text-label">{label}</span>
+      <span className="block font-medium tabular-nums text-ink">₦{value}</span>
     </li>
   )
 }
@@ -35,18 +35,18 @@ export function HistoryLines({ lines, link = true }: { lines: Line[]; link?: boo
       {lines.map((l, i) => {
         const body = (
           <>
-            <span className="text-slate-900">#{l.priority} {l.destinationLabel}</span>
-            <span className={l.outcome === 'allocated' ? 'tabular-nums text-slate-700' : 'tabular-nums text-amber-800'}>
+            <span className="text-ink">#{l.priority} {l.destinationLabel}</span>
+            <span className={l.outcome === 'allocated' ? 'tabular-nums text-label' : 'tabular-nums text-amber-800'}>
               ₦{l.requested} requested → ₦{l.allocated} moved · {lineOutcome(l)}
             </span>
           </>
         )
-        const row = 'flex flex-wrap justify-between gap-x-3 gap-y-0.5 rounded-md px-2 py-1'
+        const row = 'flex flex-wrap justify-between gap-x-3 gap-y-0.5 rounded-lg px-2 py-1.5'
         return (
           <li key={i}>
             {link && l.entryId ? (
               <Link to={`/transactions/${encodeURIComponent(l.entryId)}`}
-                className={`${row} hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600`}>{body}</Link>
+                className={`${row} hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}>{body}</Link>
             ) : <div className={row}>{body}</div>}
           </li>
         )

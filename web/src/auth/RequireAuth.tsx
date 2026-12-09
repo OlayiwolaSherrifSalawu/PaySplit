@@ -8,8 +8,8 @@ export function RequireAuth({ role, children }: { role: 'customer' | 'admin'; ch
   const { data: user, isPending, isError } = useMe()
   const location = useLocation()
 
-  if (isPending) return <p role="status" className="p-8 text-center text-slate-600">Loading…</p>
-  if (isError) return <p role="alert" className="p-8 text-center text-red-700">Couldn't reach PaySplit. Refresh to try again.</p>
+  if (isPending) return <p role="status" className="p-8 text-center text-label">Loading…</p>
+  if (isError) return <p role="alert" className="p-8 text-center text-loss">Couldn't reach PaySplit. Refresh to try again.</p>
   if (!user) {
     const login = role === 'admin' ? '/admin/login' : '/login'
     return <Navigate to={`${login}?next=${encodeURIComponent(location.pathname)}`} replace />

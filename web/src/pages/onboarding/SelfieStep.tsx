@@ -35,7 +35,7 @@ export default function SelfieStep({ step, kyc, idNumber }: { step: number; kyc:
   return (
     <AuthLayout title="Take a selfie">
       <StepLabel step={step} of={3} />
-      <p className="mb-4 text-sm text-slate-600">
+      <p className="mb-4 text-sm text-label">
         We compare a live photo of you with the photo on your {idName} record. Face the camera in good light,
         without glasses or a hat. The photo is checked and then discarded; we don't store it.
       </p>
@@ -50,9 +50,9 @@ export default function SelfieStep({ step, kyc, idNumber }: { step: number; kyc:
         )}
         {image ? (
           <>
-            <img src={`data:image/jpeg;base64,${image}`} alt="Your selfie" className="mb-3 w-full -scale-x-100 rounded-lg" />
+            <img src={`data:image/jpeg;base64,${image}`} alt="Your selfie" className="mb-3 w-full -scale-x-100 rounded-2xl" />
             <button type="button" onClick={() => setImage(null)}
-              className="mb-3 w-full rounded-md border border-slate-300 px-4 py-2 font-medium text-slate-800 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+              className="mb-3 h-12 w-full rounded-xl border border-line bg-white px-4 font-medium text-ink hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
               Retake
             </button>
             <SubmitButton busy={isSubmitting}>Use this photo</SubmitButton>

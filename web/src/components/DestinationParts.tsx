@@ -1,11 +1,28 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, NavLink } from 'react-router'
 import { amountText, useRules, type Rule } from '../api/splits'
 import { useTransactions, type TxFilters } from '../api/transactions'
-import { card, quietButton } from './AppShell'
+import { card, PageHeader, quietButton } from './AppShell'
 import { TxRow } from './TxRow'
 
 // Parts shared by the wallet and beneficiary pages (FR-10, FR-13).
+
+// DestinationsHeader is the Figma "Destinations" header: the two kinds of
+// place a split can send money, as tabs that are real links.
+export function DestinationsHeader({ actions }: { actions?: ReactNode }) {
+  const tab = ({ isActive }: { isActive: boolean }) =>
+    `inline-flex h-full items-center rounded-[10px] px-4 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+      isActive ? 'bg-white font-medium text-ink shadow-sm' : 'text-label hover:text-ink'}`
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Destinations" crumbs={[{ to: '/dashboard', label: 'Dashboard' }, { label: 'Destinations' }]} actions={actions} />
+      <nav aria-label="Destination type" className="inline-flex h-11 items-center rounded-xl border border-line bg-[#e4e4e4]/40 p-1">
+        <NavLink to="/wallets" end className={tab}>Wallets</NavLink>
+        <NavLink to="/beneficiaries" end className={tab}>Beneficiaries</NavLink>
+      </nav>
+    </div>
+  )
+}
 
 // LinkedRule shows the split rule that pays into this destination, or
 // offers to create one with the destination already chosen. A destination
@@ -15,13 +32,13 @@ export function LinkedRule({ type, id }: { type: Rule['destinationType']; id: st
   const rule = rules?.find((r) => r.destinationType === type && r.destinationId === id)
   return (
     <section aria-labelledby="linked-rule" className={card}>
-      <h2 id="linked-rule" className="text-lg font-semibold text-slate-900">Split rule</h2>
-      {isPending && <p role="status" className="mt-2 text-sm text-slate-600">Loading…</p>}
-      {isError && <p role="alert" className="mt-2 text-sm text-red-700">Couldn't load your split rules. Refresh to try again.</p>}
+      <h2 id="linked-rule" className="text-lg font-semibold text-ink">Split rule</h2>
+      {isPending && <p role="status" className="mt-2 text-sm text-label">Loading…</p>}
+      {isError && <p role="alert" className="mt-2 text-sm text-loss">Couldn't load your split rules. Refresh to try again.</p>}
       {rules && rule && (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-slate-700">
-            <span className="font-medium text-slate-900">{rule.name}</span> · {amountText(rule)} · priority {rule.priority} ·{' '}
+          <p className="text-sm text-label">
+            <span className="font-medium text-ink">{rule.name}</span> · {amountText(rule)} · priority {rule.priority} ·{' '}
             {rule.status === 'active' ? 'Active' : rule.status === 'paused' ? 'Paused' : 'Draft'}
           </p>
           <Link to={`/splits/rules/${encodeURIComponent(rule.id)}`} className={quietButton}>View or edit rule</Link>
@@ -29,7 +46,7 @@ export function LinkedRule({ type, id }: { type: Rule['destinationType']; id: st
       )}
       {rules && !rule && (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-slate-700">No split rule sends money here yet.</p>
+          <p className="text-sm text-label">No split rule sends money here yet.</p>
           <Link to={`/splits?destination=${type}:${encodeURIComponent(id)}`} className={quietButton}>Create split rule</Link>
         </div>
       )}
@@ -48,13 +65,13 @@ export function RecentActivity({ title, filters, empty, receipts = false }: {
   return (
     <section aria-labelledby="recent-activity" className={card}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="recent-activity" className="text-lg font-semibold text-slate-900">{title}</h2>
-        <Link to={seeAll} className="text-sm font-medium text-emerald-700 underline-offset-2 hover:underline">See all</Link>
+        <h2 id="recent-activity" className="text-lg font-semibold text-ink">{title}</h2>
+        <Link to={seeAll} className="text-sm font-medium text-brand-700 underline-offset-2 hover:underline">See all</Link>
       </div>
-      {isPending && <p role="status" className="mt-2 text-sm text-slate-600">Loading…</p>}
-      {isError && <p role="alert" className="mt-2 text-sm text-red-700">Couldn't load the activity. Refresh to try again.</p>}
-      {data && items.length === 0 && <p className="mt-2 text-sm text-slate-600">{empty}</p>}
-      <ul aria-label={title} className="mt-2 divide-y divide-slate-100">
+      {isPending && <p role="status" className="mt-2 text-sm text-label">Loading…</p>}
+      {isError && <p role="alert" className="mt-2 text-sm text-loss">Couldn't load the activity. Refresh to try again.</p>}
+      {data && items.length === 0 && <p className="mt-2 text-sm text-label">{empty}</p>}
+      <ul aria-label={title} className="-mx-5 mt-3 border-t border-line sm:-mx-6">
         {items.map((tx) => <TxRow key={tx.id} tx={tx} receipt={receipts} />)}
       </ul>
     </section>

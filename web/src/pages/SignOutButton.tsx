@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { logout } from '../api/auth'
 import { forgetPush } from '../api/push'
 
-export function SignOutButton({ to }: { to: string }) {
+export function SignOutButton({ to, className }: { to: string; className?: string }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const signOut = async () => {
@@ -14,7 +14,7 @@ export function SignOutButton({ to }: { to: string }) {
   }
   return (
     <button type="button" onClick={signOut}
-      className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600">
+      className={className ?? "rounded-xl border border-line bg-white px-3 py-2 text-sm font-medium text-ink hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"}>
       Sign out
     </button>
   )

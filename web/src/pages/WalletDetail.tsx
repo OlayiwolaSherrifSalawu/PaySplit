@@ -4,7 +4,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ApiError, errorText } from '../api/client'
 import { nairaPattern } from '../api/money'
 import { archiveWallet, updateWallet, useWallet, useWalletActivity, walletCategories, type Wallet } from '../api/wallets'
-import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
+import { AppShell, card, PageHeader, primaryButton, quietButton } from '../components/AppShell'
+import { TargetProgress, WalletIcon } from '../components/walletLook'
+import { walletLook } from '../components/walletLooks'
 import { LinkedRule, RecentActivity } from '../components/DestinationParts'
 import { Alert, Field, SelectField } from '../components/ui'
 import { Withdraw } from '../components/Withdraw'
@@ -18,24 +20,28 @@ export default function WalletDetail() {
   const [editing, setEditing] = useState(false)
 
   return (
-    <AppShell>
-      <p className="text-sm">
-        <Link to="/wallets" className="text-slate-700 underline">Back to wallets</Link>
-      </p>
-      {isPending && <p role="status" className="text-sm text-slate-600">Loading…</p>}
-      {notFound && <p className="text-sm text-slate-700">We couldn't find that wallet. It may have been archived.</p>}
-      {error && !notFound && <p role="alert" className="text-sm text-red-700">Couldn't load this wallet. Refresh to try again.</p>}
+    <AppShell width="narrow">
+      <div className="space-y-6">
+      {!w && (
+        <p className="text-sm">
+          <Link to="/wallets" className="font-medium text-brand-700 hover:underline">Back to wallets</Link>
+        </p>
+      )}
+      {isPending && <p role="status" className="text-sm text-label">Loading…</p>}
+      {notFound && <p className="text-sm text-label">We couldn't find that wallet. It may have been archived.</p>}
+      {error && !notFound && <p role="alert" className="text-sm text-loss">Couldn't load this wallet. Refresh to try again.</p>}
       {w && (
         <>
           <div>
-            <h1 className="text-2xl font-semibold text-slate-900">{w.name}</h1>
-            <p className="text-sm text-slate-600">{walletCategories[w.category] ?? 'Other'}{w.description && <> · {w.description}</>}</p>
+            <PageHeader title={w.name} crumbs={[{ to: '/wallets', label: 'Wallets' }, { label: w.name }]} />
+            <p className="mt-2 text-sm text-label">{walletCategories[w.category] ?? 'Other'}{w.description && <> · {w.description}</>}</p>
           </div>
           {editing ? <EditWallet wallet={w} onDone={() => setEditing(false)} /> : <Summary wallet={w} onEdit={() => setEditing(true)} />}
           <LinkedRule type="wallet" id={w.id} />
           <RecentActivity title="Recent activity" filters={{ walletId: w.id }} empty="Nothing has moved in or out of this wallet yet." />
         </>
       )}
+      </div>
     </AppShell>
   )
 }
@@ -43,22 +49,16 @@ export default function WalletDetail() {
 function Summary({ wallet: w, onEdit }: { wallet: Wallet; onEdit: () => void }) {
   const { data: activity, isError } = useWalletActivity(w.id)
   return (
-    <section aria-label="Summary" className={card}>
+    <section aria-label="Summary" className={`rounded-[20px] border border-line bg-gradient-to-b to-white p-5 sm:p-6 ${walletLook(w.category).tint}`}>
+      <WalletIcon category={w.category} className="mb-4 size-12" />
       {/* Balance = allocated − moved back; the totals come from the ledger. */}
       <ul aria-label="Wallet totals" className="grid gap-4 sm:grid-cols-3">
         <Total label="Balance">₦{w.balance}</Total>
         <Total label="Total allocated">{activity ? `₦${activity.allocated}` : '…'}</Total>
         <Total label="Moved back to salary">{activity ? `₦${activity.movedBack}` : '…'}</Total>
       </ul>
-      {isError && <p role="alert" className="mt-2 text-sm text-red-700">Couldn't load this wallet's totals. Refresh to try again.</p>}
-      {w.targetKobo !== null && (
-        <div className="mt-4">
-          {/* A native <progress>: no inline styles, which our CSP forbids. */}
-          <progress value={w.progressPercent} max={100} aria-label={`${w.name} progress towards target`}
-            className="h-2 w-full overflow-hidden rounded-full [&::-moz-progress-bar]:bg-emerald-600 [&::-webkit-progress-bar]:bg-slate-100 [&::-webkit-progress-value]:bg-emerald-600" />
-          <p className="mt-1 text-sm text-slate-600">{w.progressPercent}% of ₦{w.target}</p>
-        </div>
-      )}
+      {isError && <p role="alert" className="mt-2 text-sm text-loss">Couldn't load this wallet's totals. Refresh to try again.</p>}
+      {w.targetKobo !== null && <div className="mt-4"><TargetProgress wallet={w} /></div>}
       {w.balanceKobo > 0 && <Withdraw wallet={w} />}
       <div className="mt-4 flex flex-wrap gap-2">
         <button type="button" onClick={onEdit} className={quietButton}>Edit wallet</button>
@@ -71,8 +71,8 @@ function Summary({ wallet: w, onEdit }: { wallet: Wallet; onEdit: () => void }) 
 function Total({ label, children }: { label: string; children: ReactNode }) {
   return (
     <li>
-      <p className="text-sm text-slate-600">{label}</p>
-      <p className="text-xl font-semibold tabular-nums text-slate-900">{children}</p>
+      <p className="text-sm text-label">{label}</p>
+      <p className="text-xl font-semibold tabular-nums text-ink">{children}</p>
     </li>
   )
 }
@@ -112,7 +112,7 @@ function EditWallet({ wallet: w, onDone }: { wallet: Wallet; onDone: () => void 
 
   return (
     <section aria-labelledby="edit-wallet" className={card}>
-      <h2 id="edit-wallet" className="mb-4 text-lg font-semibold text-slate-900">Edit wallet</h2>
+      <h2 id="edit-wallet" className="mb-4 text-lg font-semibold text-ink">Edit wallet</h2>
       {error && <Alert>{error}</Alert>}
       <form noValidate onSubmit={submit} className="sm:grid sm:grid-cols-2 sm:gap-x-4">
         <Field label="Name" name="walletName" value={name} maxLength={40} error={fields.name} onChange={(e) => setName(e.target.value)} />
@@ -152,7 +152,7 @@ function Archive({ wallet: w }: { wallet: Wallet }) {
   return (
     <>
       <button type="button" onClick={archive} disabled={busy} className={quietButton}>{busy ? 'Archiving…' : `Archive ${w.name}`}</button>
-      {error && <p role="alert" className="w-full text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="w-full text-sm text-loss">{error}</p>}
     </>
   )
 }

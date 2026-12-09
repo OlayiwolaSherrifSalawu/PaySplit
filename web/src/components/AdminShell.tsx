@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router'
 import { SignOutButton } from '../pages/SignOutButton'
-import { quietButton } from './AppShell'
+import { Brand, quietButton } from './AppShell'
 
 const links = [
   { to: '/admin', label: 'Overview', end: true },
@@ -10,38 +10,42 @@ const links = [
   { to: '/admin/settings', label: 'Settings', end: false },
 ]
 
-// AdminShell is the admin area's layout: a dark header so it never looks
-// like the customer app, navigation and sign out.
+// AdminShell is the admin area's layout: the customer app's look, with a
+// dark "Admin" tag and strip so an admin always knows where they are.
 export function AdminShell({ children }: { children: ReactNode }) {
   return (
-    <main className="min-h-screen bg-slate-100">
-      <header className="bg-slate-900 px-4 text-white sm:px-8">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
-          <p className="text-lg font-bold">PaySplit Admin</p>
-          <nav aria-label="Admin" className="order-3 flex w-full gap-4 text-sm sm:order-none sm:w-auto">
+    <div className="min-h-screen bg-page">
+      <header className="sticky top-0 z-30 border-t-4 border-ink border-b border-b-line bg-white">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 px-4 sm:px-8">
+          <div className="flex h-[63px] items-center gap-3">
+            <Brand to="/admin" />
+            <span className="rounded-md bg-ink px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-white">Admin</span>
+          </div>
+          <nav aria-label="Admin" className="order-last -mx-4 flex w-[calc(100%+2rem)] gap-6 overflow-x-auto border-t border-line px-4 text-sm sm:-mx-8 sm:w-[calc(100%+4rem)] sm:px-8 md:order-none md:mx-0 md:w-auto md:border-t-0 md:px-0">
             {links.map((l) => (
               <NavLink key={l.to} to={l.to} end={l.end}
                 className={({ isActive }) =>
-                  `rounded py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${isActive ? 'font-semibold text-white' : 'text-slate-300 hover:text-white'}`}>
+                  `flex h-[52px] items-center whitespace-nowrap border-b-4 px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 md:h-[63px] ${
+                    isActive ? 'border-brand-500 font-semibold text-ink' : 'border-transparent text-label hover:text-ink'}`}>
                 {l.label}
               </NavLink>
             ))}
           </nav>
-          <div className="rounded-md bg-white"><SignOutButton to="/admin/login" /></div>
+          <SignOutButton to="/admin/login" />
         </div>
       </header>
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-8">{children}</div>
-    </main>
+      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-8 sm:px-8">{children}</main>
+    </div>
   )
 }
 
 // A small label, like a KYC status or "Test".
 export function Badge({ tone = 'slate', children }: { tone?: 'slate' | 'green' | 'amber' | 'red'; children: ReactNode }) {
   const tones = {
-    slate: 'bg-slate-100 text-slate-700 ring-slate-300',
-    green: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+    slate: 'bg-tray text-label ring-line',
+    green: 'bg-gain-bg text-gain ring-green-200',
     amber: 'bg-amber-50 text-amber-900 ring-amber-200',
-    red: 'bg-red-50 text-red-800 ring-red-200',
+    red: 'bg-loss-bg text-loss ring-red-200',
   }
   return <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${tones[tone]}`}>{children}</span>
 }
@@ -51,7 +55,7 @@ export function Pager({ page, pages, onPage }: { page: number; pages: number; on
   return (
     <nav aria-label="Pages" className="mt-4 flex items-center justify-between text-sm">
       <button type="button" className={quietButton} disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>
-      <span className="text-slate-600">Page {page} of {pages}</span>
+      <span className="text-label">Page {page} of {pages}</span>
       <button type="button" className={quietButton} disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</button>
     </nav>
   )

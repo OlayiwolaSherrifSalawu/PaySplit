@@ -24,7 +24,7 @@ export default function VerifyEmail() {
 
   return (
     <AuthLayout title="Verify your email">
-      {!state && <p role="status" className="text-slate-600">Verifying…</p>}
+      {!state && <p role="status" className="text-label">Verifying…</p>}
       {state?.ok && <Notice>{state.text}</Notice>}
       {state && !state.ok && <Alert>{state.text}</Alert>}
       {state && <p className="text-sm"><TextLink to="/login">Go to sign in</TextLink></p>}

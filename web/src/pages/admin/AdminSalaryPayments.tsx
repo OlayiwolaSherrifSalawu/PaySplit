@@ -15,16 +15,16 @@ export default function AdminSalaryPayments() {
   const { data, isPending, isError } = useSalaryPayments({ ...filters, page })
   return (
     <AdminShell>
-      <h1 className="text-2xl font-semibold text-slate-900">Salary payments</h1>
+      <h1 className="text-2xl font-normal tracking-tight text-ink">Salary payments</h1>
       <Filters onApply={(f) => { setFilters(f); setPage(1) }} />
       <section aria-label="Results" className={card}>
-        {isPending && <p role="status" className="text-sm text-slate-600">Loading…</p>}
-        {isError && <p role="alert" className="text-sm text-red-700">Couldn't load salary payments. Check the filters and try again.</p>}
-        {data && data.items.length === 0 && <p className="text-sm text-slate-600">No salary payments match.</p>}
+        {isPending && <p role="status" className="text-sm text-label">Loading…</p>}
+        {isError && <p role="alert" className="text-sm text-loss">Couldn't load salary payments. Check the filters and try again.</p>}
+        {data && data.items.length === 0 && <p className="text-sm text-label">No salary payments match.</p>}
         {data && data.items.length > 0 && (
           <div className="overflow-x-auto">
             <table aria-label="Salary payments" className="w-full text-left text-sm">
-              <thead className="text-slate-600">
+              <thead className="text-label">
                 <tr>
                   <th scope="col" className="py-2 pr-4 font-medium">Paid</th>
                   <th scope="col" className="py-2 pr-4 font-medium">Customer</th>
@@ -33,13 +33,13 @@ export default function AdminSalaryPayments() {
                   <th scope="col" className="py-2 font-medium">Reference</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-line">
                 {data.items.map((p) => (
                   <tr key={p.id}>
                     <td className="py-2 pr-4 whitespace-nowrap">{formatPaidAt(p.paidAt)}</td>
                     <td className="py-2 pr-4">
-                      <Link to={`/admin/users/${encodeURIComponent(p.userId)}`} className="text-slate-900 underline-offset-2 hover:underline">{p.customer}</Link>
-                      <span className="block text-slate-500">{p.email}</span>
+                      <Link to={`/admin/users/${encodeURIComponent(p.userId)}`} className="text-ink underline-offset-2 hover:underline">{p.customer}</Link>
+                      <span className="block text-muted">{p.email}</span>
                     </td>
                     <td className="py-2 pr-4 text-right tabular-nums">₦{p.amount}</td>
                     <td className="py-2 pr-4">{splitStatusLabel[p.splitStatus]}</td>

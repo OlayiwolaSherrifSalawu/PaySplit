@@ -33,7 +33,7 @@ export default function IdentityStep({ step, kyc, onVerified }: {
   return (
     <AuthLayout title="Verify your identity">
       <StepLabel step={step} of={3} />
-      <p className="mb-4 text-sm text-slate-600">
+      <p className="mb-4 text-sm text-label">
         We check your details against the national record. Your name must match the one you signed up with.
         We don't store your date of birth or full ID number.
       </p>

@@ -17,14 +17,14 @@ export default function Onboarding() {
   // and the selfie step asks for it again.
   const [idNumber, setIdNumber] = useState<string | undefined>()
 
-  if (isPending) return <p role="status" className="p-8 text-center text-slate-600">Loading…</p>
-  if (isError) return <p role="alert" className="p-8 text-center text-red-700">Couldn't load your verification. Refresh to try again.</p>
+  if (isPending) return <p role="status" className="p-8 text-center text-label">Loading…</p>
+  if (isError) return <p role="alert" className="p-8 text-center text-loss">Couldn't load your verification. Refresh to try again.</p>
 
   if (kyc.nextStep === 'done') return <Navigate to="/dashboard" replace />
   if (kyc.nextStep === 'support') {
     return (
       <AuthLayout title="We couldn't verify you">
-        <p className="mb-4 text-slate-700">
+        <p className="mb-4 text-label">
           You've used all your verification attempts, so we can't verify your identity online.
           Please contact PaySplit support to continue.
         </p>

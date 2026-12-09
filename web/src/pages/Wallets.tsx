@@ -5,6 +5,9 @@ import { ApiError, errorText } from '../api/client'
 import { nairaPattern } from '../api/money'
 import { archiveWallet, createWallet, useWallets, walletCategories, type Wallet } from '../api/wallets'
 import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
+import { DestinationsHeader } from '../components/DestinationParts'
+import { TargetProgress, WalletIcon } from '../components/walletLook'
+import { walletLook } from '../components/walletLooks'
 import { Alert, Field, SelectField } from '../components/ui'
 import { Withdraw } from '../components/Withdraw'
 
@@ -14,17 +17,19 @@ export default function Wallets() {
   const { data: wallets, isPending, isError } = useWallets()
   return (
     <AppShell>
-      <h1 className="text-2xl font-semibold text-slate-900">Wallets</h1>
-      <NewWallet />
-      <section aria-labelledby="your-wallets" className={card}>
-        <h2 id="your-wallets" className="text-lg font-semibold text-slate-900">Your wallets</h2>
-        {isPending && <p role="status" className="mt-2 text-sm text-slate-600">Loading…</p>}
-        {isError && <p role="alert" className="mt-2 text-sm text-red-700">Couldn't load your wallets. Refresh to try again.</p>}
-        {wallets?.length === 0 && <p className="mt-2 text-sm text-slate-600">No wallets yet. Create one above, like "Rent" or "Savings".</p>}
-        <ul className="mt-2 divide-y divide-slate-100">
-          {wallets?.map((w) => <WalletRow key={w.id} wallet={w} />)}
-        </ul>
-      </section>
+      <div className="space-y-6">
+        <DestinationsHeader actions={<a href="#new-wallet-form" className={primaryButton}><span aria-hidden="true">+</span> Create wallet</a>} />
+        <section aria-labelledby="your-wallets">
+          <h2 id="your-wallets" className="text-lg font-semibold text-ink">Your wallets</h2>
+          {isPending && <p role="status" className="mt-2 text-sm text-label">Loading…</p>}
+          {isError && <p role="alert" className="mt-2 text-sm text-loss">Couldn't load your wallets. Refresh to try again.</p>}
+          {wallets?.length === 0 && <p className="mt-2 text-sm text-label">No wallets yet. Create one below, like "Rent" or "Savings".</p>}
+          <ul className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {wallets?.map((w) => <WalletRow key={w.id} wallet={w} />)}
+          </ul>
+        </section>
+        <NewWallet />
+      </div>
     </AppShell>
   )
 }
@@ -73,8 +78,9 @@ function NewWallet() {
   }
 
   return (
-    <section aria-labelledby="new-wallet" className={card}>
-      <h2 id="new-wallet" className="mb-4 text-lg font-semibold text-slate-900">New wallet</h2>
+    <section id="new-wallet-form" aria-labelledby="new-wallet" className={`${card} scroll-mt-24`}>
+      <h2 id="new-wallet" className="text-lg font-semibold text-ink">New wallet</h2>
+      <p className="mb-4 mt-1 text-sm text-label">A wallet is a pot inside PaySplit. Split rules fill it from each salary.</p>
       {error && <Alert>{error}</Alert>}
       <form noValidate onSubmit={submit} className="sm:grid sm:grid-cols-2 sm:gap-x-4">
         <Field label="Name" name="walletName" value={name} maxLength={40} error={fields.name}
@@ -117,27 +123,27 @@ function WalletRow({ wallet: w }: { wallet: Wallet }) {
   }
 
   return (
-    <li className="py-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="font-medium text-slate-900">
-          <Link to={`/wallets/${encodeURIComponent(w.id)}`} className="underline-offset-2 hover:underline">{w.name}</Link> <span className="ml-1 text-sm font-normal text-slate-500">{walletCategories[w.category] ?? 'Other'}</span>
-        </p>
-        <p className="tabular-nums text-slate-900">₦{w.balance}</p>
-      </div>
-      {w.description && <p className="text-sm text-slate-600">{w.description}</p>}
-      {w.targetKobo !== null && (
-        <div className="mt-2">
-          {/* A native <progress>: no inline styles, which our CSP forbids. */}
-          <progress value={w.progressPercent} max={100} aria-label={`${w.name} progress towards target`}
-            className="h-2 w-full overflow-hidden rounded-full [&::-moz-progress-bar]:bg-emerald-600 [&::-webkit-progress-bar]:bg-slate-100 [&::-webkit-progress-value]:bg-emerald-600" />
-          <p className="mt-1 text-sm text-slate-600">{w.progressPercent}% of ₦{w.target}</p>
+    <li className={`flex flex-col rounded-[20px] border border-line bg-gradient-to-b to-white p-5 ${walletLook(w.category).tint}`}>
+      <div className="flex items-start gap-3">
+        <WalletIcon category={w.category} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-semibold text-ink">
+            <Link to={`/wallets/${encodeURIComponent(w.id)}`} className="underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{w.name}</Link>
+          </p>
+          <p className="text-sm text-label">{walletCategories[w.category] ?? 'Other'}</p>
         </div>
-      )}
-      {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
-      {w.balanceKobo > 0 && <Withdraw wallet={w} />}
-      <button type="button" onClick={archive} disabled={busy} className={`mt-3 ${quietButton}`}>
-        {busy ? 'Archiving…' : `Archive ${w.name}`}
-      </button>
+      </div>
+      <p className="mt-4 text-xs text-label">Balance</p>
+      <p className="text-2xl font-semibold tabular-nums text-ink">₦{w.balance}</p>
+      {w.description && <p className="mt-1 text-sm text-label">{w.description}</p>}
+      {w.targetKobo !== null && <div className="mt-3"><TargetProgress wallet={w} /></div>}
+      {error && <p role="alert" className="mt-2 text-sm text-loss">{error}</p>}
+      <div className="mt-auto">
+        {w.balanceKobo > 0 && <Withdraw wallet={w} />}
+        <button type="button" onClick={archive} disabled={busy} aria-label={`Archive ${w.name}`} className={`mt-3 ${quietButton}`}>
+          {busy ? 'Archiving…' : 'Archive'}
+        </button>
+      </div>
     </li>
   )
 }

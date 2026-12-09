@@ -6,7 +6,8 @@ import {
   addBeneficiary, beneficiaryCategories, deleteBeneficiary, displayName, maskAccount, resolveAccount, useBanks, useBeneficiaries,
   type Beneficiary,
 } from '../api/beneficiaries'
-import { AppShell, card, primaryButton, quietButton } from '../components/AppShell'
+import { AppShell, card, primaryButton, quietButton, tray } from '../components/AppShell'
+import { DestinationsHeader } from '../components/DestinationParts'
 import { Alert, Field, SelectField } from '../components/ui'
 
 // Beneficiaries (FR-12/13): bank accounts to pay out to. The customer checks
@@ -15,17 +16,21 @@ export default function Beneficiaries() {
   const { data: list, isPending, isError } = useBeneficiaries()
   return (
     <AppShell>
-      <h1 className="text-2xl font-semibold text-slate-900">Beneficiaries</h1>
-      <NewBeneficiary />
-      <section aria-labelledby="saved" className={card}>
-        <h2 id="saved" className="text-lg font-semibold text-slate-900">Saved accounts</h2>
-        {isPending && <p role="status" className="mt-2 text-sm text-slate-600">Loading…</p>}
-        {isError && <p role="alert" className="mt-2 text-sm text-red-700">Couldn't load your beneficiaries. Refresh to try again.</p>}
-        {list?.length === 0 && <p className="mt-2 text-sm text-slate-600">No saved accounts yet.</p>}
-        <ul className="mt-2 divide-y divide-slate-100">
-          {list?.map((b) => <BeneficiaryRow key={b.id} b={b} />)}
-        </ul>
-      </section>
+      <div className="space-y-6">
+        <DestinationsHeader actions={<a href="#new-beneficiary-form" className={primaryButton}><span aria-hidden="true">+</span> Add beneficiary</a>} />
+        <section aria-labelledby="saved" className={tray}>
+          <h2 id="saved" className="px-3 pb-3 pt-2 text-lg font-semibold text-ink">Saved accounts</h2>
+          <div className="rounded-[20px] border border-line bg-white">
+            {isPending && <p role="status" className="p-5 text-sm text-label">Loading…</p>}
+            {isError && <p role="alert" className="p-5 text-sm text-loss">Couldn't load your beneficiaries. Refresh to try again.</p>}
+            {list?.length === 0 && <p className="p-5 text-sm text-label">No saved accounts yet. Add one below.</p>}
+            <ul>
+              {list?.map((b) => <BeneficiaryRow key={b.id} b={b} />)}
+            </ul>
+          </div>
+        </section>
+        <NewBeneficiary />
+      </div>
     </AppShell>
   )
 }
@@ -101,8 +106,9 @@ function NewBeneficiary() {
   }
 
   return (
-    <section aria-labelledby="new-beneficiary" className={card}>
-      <h2 id="new-beneficiary" className="mb-4 text-lg font-semibold text-slate-900">Add a bank account</h2>
+    <section id="new-beneficiary-form" aria-labelledby="new-beneficiary" className={`${card} scroll-mt-24`}>
+      <h2 id="new-beneficiary" className="text-lg font-semibold text-ink">Add a bank account</h2>
+      <p className="mb-4 mt-1 text-sm text-label">We check the account holder's name with the bank before you save it.</p>
       {error && <Alert>{error}</Alert>}
       {banksError && <Alert>Couldn't load the list of banks. Refresh to try again.</Alert>}
       <form noValidate onSubmit={check} className="sm:grid sm:grid-cols-2 sm:gap-x-4">
@@ -117,9 +123,9 @@ function NewBeneficiary() {
           {checkedName === null ? (
             <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Checking…' : 'Check account'}</button>
           ) : (
-            <div role="status" className="rounded-md bg-emerald-50 p-3">
-              <p className="text-sm text-emerald-900">Account name: <span className="font-semibold">{checkedName}</span></p>
-              <p className="mt-1 text-sm text-emerald-900">Is this who you want to pay?</p>
+            <div role="status" className="rounded-2xl border border-brand-100 bg-brand-50 p-4">
+              <p className="text-sm text-brand-900">Account name: <span className="font-semibold">{checkedName}</span></p>
+              <p className="mt-1 text-sm text-brand-900">Is this who you want to pay?</p>
               <div className="mt-3 sm:grid sm:grid-cols-2 sm:gap-x-4">
                 <SelectField label="Category" name="beneficiaryCategory" value={category} error={fields.category}
                   onChange={(e) => setCategory(e.target.value)}>
@@ -164,23 +170,27 @@ function BeneficiaryRow({ b }: { b: Beneficiary }) {
     }
   }
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 py-4">
-      <div>
-        <p className="font-medium text-slate-900">
-          <Link to={`/beneficiaries/${encodeURIComponent(b.id)}`} className="underline-offset-2 hover:underline">{displayName(b)}</Link> <span className="ml-1 text-sm font-normal text-slate-500">{beneficiaryCategories[b.category] ?? 'Other'}</span>
+    <li className="flex flex-wrap items-center gap-4 border-b border-line px-5 py-4 last:border-b-0">
+      <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-800">
+        {displayName(b).trim().charAt(0).toUpperCase()}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-medium text-ink">
+          <Link to={`/beneficiaries/${encodeURIComponent(b.id)}`} className="underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{displayName(b)}</Link>{' '}
+          <span className="ml-1 rounded-lg border border-line px-2 py-0.5 text-xs font-normal text-label">{beneficiaryCategories[b.category] ?? 'Other'}</span>
         </p>
-        <p className="text-sm text-slate-600">
+        <p className="mt-0.5 text-sm text-label">
           {b.nickname && <>{b.accountName} · </>}{b.bankName} · <span className="tabular-nums">{shown ? b.accountNumber : maskAccount(b.accountNumber)}</span>
           <button type="button" onClick={() => setShown(!shown)} aria-label={`${shown ? 'Hide' : 'Show'} account number for ${displayName(b)}`}
-            className="ml-2 text-sm font-medium text-emerald-700 underline-offset-2 hover:underline">
+            className="ml-2 text-sm font-medium text-brand-700 underline-offset-2 hover:underline">
             {shown ? 'Hide' : 'Show'}
           </button>
         </p>
-        {b.narration && <p className="text-sm text-slate-500">Narration: {b.narration}</p>}
-        {error && <p role="alert" className="mt-1 text-sm text-red-700">{error}</p>}
+        {b.narration && <p className="text-sm text-muted">Narration: {b.narration}</p>}
+        {error && <p role="alert" className="mt-1 text-sm text-loss">{error}</p>}
       </div>
-      <button type="button" onClick={remove} disabled={busy} className={quietButton}>
-        {busy ? 'Removing…' : `Remove ${displayName(b)}`}
+      <button type="button" onClick={remove} disabled={busy} aria-label={`Remove ${displayName(b)}`} className={quietButton.replace('text-ink', 'text-loss')}>
+        {busy ? 'Removing…' : 'Remove'}
       </button>
     </li>
   )

@@ -1,1 +1,40 @@
+@import "@fontsource-variable/inter";
 @import "tailwindcss";
+
+/* PaySplit design tokens, taken from the Figma file (see
+   docs/superpowers/specs/2026-12-09-ui-figma-design.md).
+   brand-500 is the Figma blue (#33a7f5), used for accents, the tab
+   underline, charts and tints. Filled buttons and link text use
+   brand-700 (#0a6fbd), the same hue deep enough for white text to pass
+   WCAG AA (about 5.2:1; the Figma blue gives about 2.6:1). */
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --color-brand-50: #eaf6ff;
+  --color-brand-100: #d6eefe;
+  --color-brand-200: #b3e0fc;
+  --color-brand-300: #7ccaf9;
+  --color-brand-400: #55b8f7;
+  --color-brand-500: #33a7f5;
+  --color-brand-600: #1d93e3;
+  --color-brand-700: #0a6fbd;
+  --color-brand-800: #085a99;
+  --color-brand-900: #064679;
+  --color-brand-950: #04335a;
+
+  --color-ink: #171918;
+  --color-label: #555653;
+  --color-muted: #727a90;
+  --color-line: #e4e4e4;
+  --color-page: #fbfdff;
+  --color-tray: #f9f9f9;
+  --color-gain: #0f7a1f;
+  --color-gain-bg: #eef5f0;
+  --color-loss: #a33b3b;
+  --color-loss-bg: #f7eded;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+}
