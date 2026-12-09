@@ -1417,3 +1417,4 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - oxlint clean;
   - screenshots at 1440, 1024 and 390 px, with no sideways scroll;
   - the production build under the real CSP loads all 8 images with no violations.
+- **Pushed** `309fb57..55125fe` (the UI push log, the UX review fixes and the Figma landing page) to `main`, with the user's approval. CI passed, and Render served the new build within about 20 s. On the live site: `/healthz` returned 200, the landing headline rendered, all 8 images loaded, and there were no CSP violations.
