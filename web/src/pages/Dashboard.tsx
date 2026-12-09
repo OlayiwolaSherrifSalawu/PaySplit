@@ -115,7 +115,7 @@ function SetupChecklist() {
             </p>
             <p className="mt-1 text-sm text-label">{s.hint}</p>
             {!s.done && (
-              <Link to={s.to} className={`mt-3 inline-block text-sm font-medium ${i === next ? 'text-brand-800' : 'text-brand-700'} underline-offset-2 hover:underline`}>
+              <Link to={s.to} className={`mt-3 inline-block text-sm font-medium ${i === next ? 'text-brand-800' : 'text-cta'} underline-offset-2 hover:underline`}>
                 {i === next ? 'Start' : 'Go'}<span className="sr-only">: {s.label}</span> →
               </Link>
             )}
@@ -348,7 +348,7 @@ function RunSplitPrompt() {
   return (
     <p className="rounded-xl bg-brand-50 px-4 py-3 text-sm text-ink">
       ₦{d.unallocated} is waiting in your salary account.{' '}
-      <Link to="/splits" className="font-medium text-brand-700 underline">Run a split now</Link>
+      <Link to="/splits" className="font-medium text-cta underline">Run a split now</Link>
     </p>
   )
 }

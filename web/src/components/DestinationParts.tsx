@@ -66,7 +66,7 @@ export function RecentActivity({ title, filters, empty, receipts = false }: {
     <section aria-labelledby="recent-activity" className={card}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="recent-activity" className="text-lg font-semibold text-ink">{title}</h2>
-        <Link to={seeAll} className="text-sm font-medium text-brand-700 underline-offset-2 hover:underline">See all</Link>
+        <Link to={seeAll} className="text-sm font-medium text-cta underline-offset-2 hover:underline">See all</Link>
       </div>
       {isPending && <p role="status" className="mt-2 text-sm text-label">Loading…</p>}
       {isError && <p role="alert" className="mt-2 text-sm text-loss">Couldn't load the activity. Refresh to try again.</p>}

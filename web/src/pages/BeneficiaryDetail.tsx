@@ -26,7 +26,7 @@ export default function BeneficiaryDetail() {
       <div className="space-y-6">
       {!b && (
         <p className="text-sm">
-          <Link to="/beneficiaries" className="font-medium text-brand-700 hover:underline">Back to beneficiaries</Link>
+          <Link to="/beneficiaries" className="font-medium text-cta hover:underline">Back to beneficiaries</Link>
         </p>
       )}
       {isPending && <p role="status" className="text-sm text-label">Loading…</p>}
@@ -59,7 +59,7 @@ function Details({ b, onEdit }: { b: Beneficiary; onEdit: () => void }) {
         <Item label="Account number">
           <span className="tabular-nums">{shown ? b.accountNumber : maskAccount(b.accountNumber)}</span>
           <button type="button" onClick={() => setShown(!shown)} aria-label={`${shown ? 'Hide' : 'Show'} account number for ${displayName(b)}`}
-            className="ml-2 text-sm font-medium text-brand-700 underline-offset-2 hover:underline">
+            className="ml-2 text-sm font-medium text-cta underline-offset-2 hover:underline">
             {shown ? 'Hide' : 'Show'}
           </button>
         </Item>

@@ -36,7 +36,7 @@ export function PushToggle() {
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
       <button type="button" role="switch" aria-checked={on} aria-label="Browser notifications" onClick={toggle} disabled={busy}
-        className={`relative h-6 w-11 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 disabled:opacity-60 ${on ? 'bg-brand-700' : 'bg-slate-300'}`}>
+        className={`relative h-6 w-11 rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 disabled:opacity-60 ${on ? 'bg-cta' : 'bg-slate-300'}`}>
         <span aria-hidden="true" className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-5' : 'translate-x-0.5'}`} />
       </button>
       <span className="text-ink">Browser notifications on this device</span>

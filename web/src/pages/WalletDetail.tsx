@@ -25,7 +25,7 @@ export default function WalletDetail() {
       <div className="space-y-6">
       {!w && (
         <p className="text-sm">
-          <Link to="/wallets" className="font-medium text-brand-700 hover:underline">Back to wallets</Link>
+          <Link to="/wallets" className="font-medium text-cta hover:underline">Back to wallets</Link>
         </p>
       )}
       {isPending && <p role="status" className="text-sm text-label">Loading…</p>}

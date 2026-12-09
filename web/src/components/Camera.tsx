@@ -70,7 +70,7 @@ export function Camera({ onCapture }: { onCapture: (base64Jpeg: string) => void 
           <video ref={videoRef} autoPlay playsInline muted aria-label="Camera preview"
             className="mb-3 aspect-[4/3] w-full -scale-x-100 rounded-2xl bg-ink object-cover" />
           <button type="button" onClick={capture}
-            className="h-12 w-full rounded-xl bg-brand-700 px-4 font-medium text-white hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2">
+            className="h-12 w-full rounded-xl bg-cta px-4 font-medium text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2">
             Take photo
           </button>
         </>

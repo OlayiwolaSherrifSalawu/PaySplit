@@ -19,7 +19,7 @@ export default function SplitRule() {
       <div className="space-y-6">
       {!rule && (
         <p className="text-sm">
-          <Link to="/splits" className="font-medium text-brand-700 hover:underline">Back to splits</Link>
+          <Link to="/splits" className="font-medium text-cta hover:underline">Back to splits</Link>
         </p>
       )}
       {isPending && <p role="status" className="text-sm text-label">Loading…</p>}

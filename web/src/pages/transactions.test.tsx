@@ -33,12 +33,13 @@ describe('Transactions', () => {
   it('lists transactions with Processing for pending transfers', async () => {
     mockApi({ ...signedIn, ...destinations, 'GET /api/transactions': { status: 200, body: { items: [pending, salary], nextCursor: '' } } })
     renderAt('/transactions')
-    const list = await screen.findByRole('list', { name: 'Transactions' })
-    const row = await within(list).findByRole('link', { name: /Transfer to Ahamad Musa/ })
-    expect(row).toHaveAttribute('href', '/transactions/t1')
+    const table = await screen.findByRole('table', { name: 'Transaction & Splits History' })
+    const row = await within(table).findByRole('row', { name: /Transfer to Ahamad Musa/ })
+    expect(within(row).getByRole('link', { name: 'Transfer to Ahamad Musa' })).toHaveAttribute('href', '/transactions/t1')
+    expect(within(row).getByText('PS-1')).toBeInTheDocument()
     expect(within(row).getByText('Processing')).toBeInTheDocument()
     expect(within(row).getByText('−₦10,000.00')).toBeInTheDocument()
-    expect(within(list).getByText('+₦100,000.00')).toBeInTheDocument()
+    expect(within(table).getByText('+₦100,000.00')).toBeInTheDocument()
   })
 
   it('pending transfer with attempts shows Processing (attempt 2)', async () => {
@@ -50,9 +51,11 @@ describe('Transactions', () => {
   it('filters by status and sends status=failed', async () => {
     const calls = mockApi({ ...signedIn, ...destinations, 'GET /api/transactions': { status: 200, body: { items: [], nextCursor: '' } } })
     const user = renderAt('/transactions')
-    await user.selectOptions(await screen.findByLabelText('Status'), 'failed')
+    await user.click(await screen.findByRole('button', { name: 'Filters' }))
+    await user.selectOptions(screen.getByLabelText('Status'), 'failed')
     await user.selectOptions(screen.getByLabelText('Wallet or beneficiary'), 'wallet:w1')
-    await user.type(screen.getByLabelText('Search'), 'rent')
+    await user.type(screen.getByLabelText('Search Transaction & Splits History'), 'rent')
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/transactions').at(-1)!.url).toContain('q=rent'))
     expect(calls.filter((c) => c.path === '/api/transactions').every((c) => !c.url.includes('status='))).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Apply filters' }))
     expect(await screen.findByText('No transactions match these filters.')).toBeInTheDocument()
@@ -62,7 +65,7 @@ describe('Transactions', () => {
     expect(last.url).toContain('q=rent')
   })
 
-  it('loads more with the cursor', async () => {
+  it('pages with the cursor', async () => {
     const calls = mockApi({
       ...signedIn, ...destinations,
       'GET /api/transactions': () => calls.filter((c) => c.path === '/api/transactions').length === 1
@@ -70,15 +73,22 @@ describe('Transactions', () => {
         : { status: 200, body: { items: [salary], nextCursor: '' } },
     })
     const user = renderAt('/transactions')
-    await user.click(await screen.findByRole('button', { name: 'Load more' }))
+    expect(await screen.findByRole('button', { name: 'Previous page' })).toBeDisabled()
+    await user.click(await screen.findByRole('button', { name: 'Next page' }))
     expect(await screen.findByText('+₦100,000.00')).toBeInTheDocument()
+    expect(screen.queryByText('−₦10,000.00')).toBeNull()
     expect(calls.filter((c) => c.path === '/api/transactions').at(-1)!.url).toContain('cursor=c2')
-    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Previous page' }))
+    expect(await screen.findByText('−₦10,000.00')).toBeInTheDocument()
   })
 
   it('offers statement downloads for the chosen period', async () => {
     mockApi({ ...signedIn, ...destinations, 'GET /api/transactions': { status: 200, body: { items: [], nextCursor: '' } } })
     const user = renderAt('/transactions')
+    const open = await screen.findByRole('button', { name: 'Export Statement CSV' })
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    await user.click(open)
     const section = await screen.findByRole('region', { name: 'Download statement' })
     await user.clear(within(section).getByLabelText('From'))
     await user.type(within(section).getByLabelText('From'), '2026-11-01')

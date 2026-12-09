@@ -37,7 +37,7 @@ export default function Settings() {
                 <div className="mt-3 space-y-2 text-sm">
                   <p><Pill tone={approved ? 'gain' : kyc.status === 'rejected' ? 'loss' : 'wait'}>{statusLabel[kyc.status]}</Pill></p>
                   {!approved && (
-                    <Link to="/onboarding" className="font-medium text-brand-700 underline-offset-2 hover:underline">Continue verification</Link>
+                    <Link to="/onboarding" className="font-medium text-cta underline-offset-2 hover:underline">Continue verification</Link>
                   )}
                 </div>
               )}

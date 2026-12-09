@@ -1,13 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import { displayName, useBeneficiaries } from '../api/beneficiaries'
 import {
-  lagosDate, statementUrl, txStatusLabel, txTypeLabel, useTransactions, type TxFilters, type TxStatus, type TxType,
+  lagosDate, statementUrl, txStatusLabel, txTypeLabel, type TxFilters, type TxStatus, type TxType,
 } from '../api/transactions'
 import { useWallets } from '../api/wallets'
-import { useJumpToHash } from '../components/hooks'
-import { AppShell, JumpButton, card, PageHeader, primaryButton, quietButton, tray } from '../components/AppShell'
-import { TxRow } from '../components/TxRow'
+import { AppShell, card, PageHeader, primaryButton, quietButton } from '../components/AppShell'
+import { ActivityTable } from '../components/ActivityTable'
 import { Field, SelectField } from '../components/ui'
 
 // Transactions (FR-22, FR-23): every movement of the customer's money,
@@ -15,21 +14,34 @@ import { Field, SelectField } from '../components/ui'
 // A wallet or beneficiary page's "See all" opens this page with ?walletId=
 // or ?beneficiaryId=, and the list starts filtered to it.
 export default function Transactions() {
-  useJumpToHash()
   const [params] = useSearchParams()
+  const { hash } = useLocation()
   const [initial] = useState<TxFilters>(() => ({ walletId: params.get('walletId') ?? '', beneficiaryId: params.get('beneficiaryId') ?? '' }))
   const [filters, setFilters] = useState<TxFilters>(initial)
+  const [showFilters, setShowFilters] = useState(() => !!(initial.walletId || initial.beneficiaryId))
+  // The dashboard's Export button links to #statement, which opens it.
+  const [statement, setStatement] = useState(() => hash === '#statement')
   return (
     <AppShell>
-      <div className="space-y-6">
-        <PageHeader title="Transactions" crumbs={[{ to: '/dashboard', label: 'Dashboard' }, { label: 'Transactions' }]}
-          actions={<JumpButton to="statement-panel">Export statement</JumpButton>} />
-        <section aria-labelledby="tx-list" className={tray}>
-          <h2 id="tx-list" className="px-3 pb-1 pt-2 text-lg font-semibold text-ink">History</h2>
-          <Filters initial={initial} onApply={setFilters} />
-          <TxList filters={filters} />
-        </section>
-        <Statement />
+      <PageHeader title="Transactions" crumbs={[{ to: '/dashboard', label: 'Dashboard' }, { label: 'Transactions' }]}
+        actions={
+          <button type="button" aria-expanded={statement} aria-controls="statement-panel" onClick={() => setStatement(!statement)}
+            className="inline-flex h-[60px] items-center gap-2 rounded-xl bg-cta px-4 text-base text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 15V3M8 7l4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            Export Statement CSV
+          </button>
+        } />
+      {statement && <Statement />}
+      <div className="rounded-[30px] border border-line bg-white p-3 sm:p-4">
+        <ActivityTable id="tx-history" title="Transaction & Splits History" limit={10} reference paged filters={filters}
+          kinds={['All', 'Wallet', 'Beneficiary']}
+          tools={
+            <button type="button" aria-expanded={showFilters} aria-controls="tx-filters" onClick={() => setShowFilters(!showFilters)}
+              className={`h-10 rounded-xl border border-line px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${dirty(filters) ? 'bg-brand-50 text-brand-800' : 'bg-white text-ink hover:bg-white/70'}`}>
+              Filters{dirty(filters) && <span className="sr-only"> (some applied)</span>}
+            </button>
+          }
+          panel={showFilters && <Filters initial={initial} onApply={setFilters} />} />
       </div>
     </AppShell>
   )
@@ -48,13 +60,12 @@ function Filters({ initial, onApply }: { initial: TxFilters; onApply: (f: TxFilt
     initial.walletId ? `wallet:${initial.walletId}` : initial.beneficiaryId ? `beneficiary:${initial.beneficiaryId}` : '')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
-  const [q, setQ] = useState('')
 
   const apply = (e: FormEvent) => {
     e.preventDefault()
     const [kind, id] = destination.split(':')
     onApply({
-      type, status, from, to, q: q.trim(),
+      type, status, from, to,
       walletId: kind === 'wallet' ? id : '',
       beneficiaryId: kind === 'beneficiary' ? id : '',
     })
@@ -66,12 +77,11 @@ function Filters({ initial, onApply }: { initial: TxFilters; onApply: (f: TxFilt
     setDestination('')
     setFrom('')
     setTo('')
-    setQ('')
     onApply({})
   }
 
   return (
-    <div className="px-3 pt-2">
+    <div id="tx-filters" className="px-3 pt-2 sm:px-4">
       <form noValidate onSubmit={apply} role="search" aria-label="Filter transactions">
         <div className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
           <SelectField label="Type" name="txType" value={type} onChange={(e) => setType(e.target.value)}>
@@ -89,43 +99,12 @@ function Filters({ initial, onApply }: { initial: TxFilters; onApply: (f: TxFilt
           </SelectField>
           <Field label="From date" name="txFrom" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           <Field label="To date" name="txTo" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-          <Field label="Search" name="txSearch" type="search" value={q} placeholder="Reference or description"
-            onChange={(e) => setQ(e.target.value)} />
         </div>
         <div className="mb-3 flex flex-wrap gap-2">
           <button type="submit" className={primaryButton}>Apply filters</button>
           <button type="button" className={quietButton} onClick={clear}>Clear</button>
         </div>
       </form>
-    </div>
-  )
-}
-
-function TxList({ filters }: { filters: TxFilters }) {
-  const { data, isPending, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useTransactions(filters)
-  const items = data?.pages.flatMap((p) => p.items) ?? []
-  return (
-    <div className="rounded-[20px] border border-line bg-white">
-      <div aria-hidden="true" className="hidden grid-cols-[2rem_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_9rem] gap-x-4 border-b border-line px-4 py-3 text-xs font-medium uppercase tracking-wide text-muted md:grid">
-        <span /><span>Description</span><span>Type</span><span>Date</span><span className="text-right">Amount</span>
-      </div>
-      {isPending && <p role="status" className="p-4 text-sm text-label">Loading…</p>}
-      {isError && <p role="alert" className="p-4 text-sm text-loss">Couldn't load your transactions. Refresh to try again.</p>}
-      {data && items.length === 0 && (
-        <p className="p-4 text-sm text-label">
-          {dirty(filters) ? 'No transactions match these filters.' : 'No transactions yet. They appear here when salary arrives.'}
-        </p>
-      )}
-      <ul aria-label="Transactions">
-        {items.map((tx) => <TxRow key={tx.id} tx={tx} />)}
-      </ul>
-      {hasNextPage && (
-        <div className="border-t border-line p-3 text-center">
-          <button type="button" disabled={isFetchingNextPage} className={quietButton} onClick={() => fetchNextPage()}>
-            {isFetchingNextPage ? 'Loading…' : 'Load more'}
-          </button>
-        </div>
-      )}
     </div>
   )
 }
@@ -138,7 +117,7 @@ function Statement() {
   const [to, setTo] = useState(() => lagosDate(new Date()))
   const ready = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)
   return (
-    <section id="statement-panel" aria-labelledby="statement" className={`${card} scroll-mt-24`}>
+    <section id="statement-panel" aria-labelledby="statement" className={card}>
       <h2 id="statement" className="text-lg font-semibold text-ink">Download statement</h2>
       <p className="mt-1 mb-3 text-sm text-label">Every movement in your salary account and wallets, with opening and closing balances.</p>
       <div className="grid gap-x-4 sm:grid-cols-2 lg:max-w-2xl">

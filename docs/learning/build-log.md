@@ -1469,3 +1469,11 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - `compactKobo` gives axis labels like ₦65k.
   - `wholeNaira` drops ".00" from headline figures, as the Figma does, without rounding anything.
 - **Tests:** dashboard tests rewritten for the new layout (month cards, the chart picking a month, the ring split, hide/show balance, the activity filter), plus unit tests for the three formatters. Web 109/109.
+
+### M6 step 9: Transactions on the Figma table, Figma blue everywhere
+- **Transactions** now follow the Figma frame `6049:27749`:
+  - "Export Statement CSV" at the top right opens the statement panel, which offers CSV and PDF for any dates. The dashboard's Export button links to `#statement`, which opens it.
+  - The history is the shared `ActivityTable`, with a Reference column and Previous / Next paging over the cursor API (the page number is shown; the server doesn't count rows, so there are no numbered pages).
+  - The old filters (type, status, wallet or beneficiary, dates) sit behind a "Filters" button, so the page keeps everything FR-22 asks for while looking like the design.
+- **Colour:** every primary button and text link now uses the Figma blue through the `cta` token, not brand-700.
+- **Tests:** the list, filter, paging and statement tests now use the table, the Filters button, the toolbar search and the Export button. Web 109/109.

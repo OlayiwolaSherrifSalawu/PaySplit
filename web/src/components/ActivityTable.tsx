@@ -97,7 +97,7 @@ function Rows({ query, title, reference, paged, searching, footer }: {
                 // The row is clickable for mouse users; the description is
                 // the real link, so keyboard and screen readers get one stop.
                 <tr key={tx.id} onClick={() => navigate(to)} className="cursor-pointer border-b border-line last:border-b-0 hover:bg-tray">
-                  {reference && <td className="max-w-[14rem] truncate py-3 pl-5 text-ink">{tx.reference}</td>}
+                  {reference && <td title={tx.reference} className="max-w-[14rem] truncate py-3 pl-5 text-ink">{tx.reference}</td>}
                   <td className={`py-3 ${reference ? 'pl-4' : 'pl-5'}`}>
                     <span className="flex items-center gap-3">
                       <KindIcon tx={tx} />

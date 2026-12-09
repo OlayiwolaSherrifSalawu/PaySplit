@@ -19,7 +19,7 @@ export default function TransactionDetail() {
       <div className="space-y-6">
       <nav aria-label="Breadcrumb">
         <ol className="flex items-center gap-2 text-sm">
-          <li><Link to="/transactions" className="font-medium text-brand-700 hover:underline">Transactions</Link></li>
+          <li><Link to="/transactions" className="font-medium text-cta hover:underline">Transactions</Link></li>
           <li aria-hidden="true" className="text-[#bec2cc]">/</li>
           <li aria-current="page" className="text-muted">Details</li>
         </ol>

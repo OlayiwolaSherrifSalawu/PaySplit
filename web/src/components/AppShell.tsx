@@ -140,7 +140,7 @@ export function PageHeader({ title, crumbs = [], actions }: { title: string; cru
                 <li key={c.label} className="flex items-center gap-2">
                   {i > 0 && <span aria-hidden="true" className="text-[#bec2cc]">/</span>}
                   {c.to ? (
-                    <Link to={c.to} className="font-medium text-brand-700 hover:underline">{c.label}</Link>
+                    <Link to={c.to} className="font-medium text-cta hover:underline">{c.label}</Link>
                   ) : (
                     <span aria-current="page" className="text-muted">{c.label}</span>
                   )}
@@ -164,7 +164,7 @@ export const tableCard = 'overflow-hidden rounded-[20px] border border-line bg-w
 export const tintCard = 'rounded-[20px] bg-gradient-to-b from-brand-50 to-white p-5 sm:p-7'
 
 export const primaryButton =
-  'inline-flex items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:opacity-60'
+  'inline-flex items-center justify-center gap-2 rounded-xl bg-cta px-4 py-2.5 text-sm font-medium text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:opacity-60'
 export const quietButton =
   'inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-medium text-ink hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-60'
 

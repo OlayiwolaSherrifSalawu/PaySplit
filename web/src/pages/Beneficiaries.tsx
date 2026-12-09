@@ -185,7 +185,7 @@ function BeneficiaryRow({ b }: { b: Beneficiary }) {
         <p className="mt-0.5 text-sm text-label">
           {b.nickname && <>{b.accountName} · </>}{b.bankName} · <span className="tabular-nums">{shown ? b.accountNumber : maskAccount(b.accountNumber)}</span>
           <button type="button" onClick={() => setShown(!shown)} aria-label={`${shown ? 'Hide' : 'Show'} account number for ${displayName(b)}`}
-            className="ml-2 text-sm font-medium text-brand-700 underline-offset-2 hover:underline">
+            className="ml-2 text-sm font-medium text-cta underline-offset-2 hover:underline">
             {shown ? 'Hide' : 'Show'}
           </button>
         </p>
