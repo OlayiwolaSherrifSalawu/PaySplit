@@ -1375,3 +1375,4 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - screenshots of every page;
   - the production build served with the real CSP header renders the allocation bar with no violations.
 - **One test changed:** Sign out now lives in the profile menu, so the sign-out test opens the menu first.
+- **Pushed** `8131241` to `main` (user approved). CI passed, and Render served the new build about a minute later: the live CSS matched the local build's hash, `/healthz` returned 200, and `/api/auth/me` answered 401 as expected.
