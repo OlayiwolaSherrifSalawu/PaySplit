@@ -1324,3 +1324,27 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Optional before or after the deploy:**
   - **Push notices:** run `go run ./cmd/vapidkeys` yourself and put the two keys in Render's env vars. Without them, push stays off and the toggle is hidden.
   - **SMS:** `SMS_ENABLED` stays `"false"`, because no provider is wired yet.
+
+## M6: deliverables
+
+### M6 step 1: pushed M5, checked the PRD, chose to keep simulated payouts
+- **Pushed `main`.** CI passed, and Render serves M5: `/api/notifications` answers 401 (sign-in required), not 404. `/healthz` returned 200 after a ~13 s cold start.
+- **PRD check:** all 33 FRs are built. Partial:
+  - **FR-04:** only Nigeria. The brief asks Nigerian candidates for Nigerian KYC.
+  - **FR-24:** SMS has no provider.
+  - **Figma:** not compared pixel by pixel.
+- **Decision (user): option A, keep payout outcomes simulated** and explain why in the README.
+  - The rejected option B would send each payout to Monnify for real and simulate only the result. That's still possible later.
+
+### M6 step 2: README, tool-choice write-up, demo script
+- **`README.md`**, for the assessors:
+  - what it does and how to try it live (demo identity, the 13-kobo failure trick);
+  - how it works: a diagram, the money model, a "Never twice" table, security;
+  - how to run it locally with no keys; tests; deployment;
+  - a **"What's real and what's simulated"** table and the known limits.
+- **Every security claim was checked against the code before committing.** Two were corrected:
+  - CSRF uses Go's built-in `http.CrossOriginProtection` plus SameSite, not a hand-written origin check;
+  - webhook replays are blocked by `UNIQUE(provider, provider_reference)` and forward-only statuses, not by a stored-events table.
+- **`docs/TOOL-CHOICES.md`** (required by the brief): each language, library, provider and platform, why it was picked, and what was rejected. For example: Paystack refused virtual accounts; Flutterwave was unproven; Next.js and Supabase were rejected; we have our own auth and our own Postgres job queue.
+- **`docs/DEMO-SCRIPT.md`**: a timed 4½-minute script using the brief's ₦600,000 example, plus a ₦1,000.13 rule that fails and is refunded, leaving ₦190,000 unallocated. It has a prep checklist and fallbacks.
+  - Checked against the code: activating a rule and running a split need approved verification (`activate_rule`, `run_split`); amounts ending in 13 kobo fail on purpose (`transfers.go`).
