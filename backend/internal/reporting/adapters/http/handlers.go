@@ -45,6 +45,7 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Get("/transactions/{id}/receipt.pdf", h.receipt)
 		r.Get("/statements", h.statement)
 		r.Get("/dashboard", h.dashboard)
+		r.Get("/dashboard/cash-flow", h.cashFlow)
 		r.Get("/wallets/{id}/activity", h.walletActivity)
 		r.Get("/beneficiaries/{id}/activity", h.beneficiaryActivity)
 	})
@@ -207,6 +208,19 @@ func (h *Handler) statement(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	d, err := h.svc.Dashboard(r.Context(), userID(r))
 	h.reply(w, r, d, err)
+}
+
+// cashFlow is the dashboard chart: ?months=1..12, default 9.
+func (h *Handler) cashFlow(w http.ResponseWriter, r *http.Request) {
+	n := 9
+	if v := r.URL.Query().Get("months"); v != "" {
+		var err error
+		if n, err = strconv.Atoi(v); err != nil {
+			n = 0 // not a number: let the service reject it with its message
+		}
+	}
+	flow, err := h.svc.CashFlow(r.Context(), userID(r), n)
+	h.reply(w, r, map[string][]app.MonthFlow{"months": flow}, err)
 }
 
 func (h *Handler) walletActivity(w http.ResponseWriter, r *http.Request) {

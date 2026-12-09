@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
@@ -139,14 +139,81 @@ describe('Dashboard', () => {
     })
     renderAt('/dashboard')
     const month = await screen.findByRole('region', { name: 'This month (December 2026)' })
-    for (const [label, value] of [['Salary received', '₦100,000.00'], ['Allocated', '₦30,000.00'], ['In wallets', '₦25,000.00'], ['Still in salary', '₦65,000.00']]) {
-      expect(within(month).getByText(label).nextElementSibling).toHaveTextContent(value)
-    }
-    expect(within(month).getByRole('link', { name: 'Run a split now' })).toHaveAttribute('href', '/splits')
-    const recent = await screen.findByRole('region', { name: 'Recent transactions' })
+    const split = within(month).getByRole('link', { name: 'Split Allocation' })
+    expect(split).toHaveAttribute('href', '/splits')
+    expect(within(month).getByText('₦30,000')).toBeInTheDocument()
+    expect(within(month).getByText('30% of salary')).toBeInTheDocument()
+    expect(within(month).getByText('2 rules running')).toBeInTheDocument()
+    expect(within(month).getByRole('link', { name: 'Total in Wallets' })).toHaveAttribute('href', '/wallets')
+    expect(within(month).getByText('₦25,000')).toBeInTheDocument()
+    expect(within(month).getByRole('link', { name: 'Expected Next Split Run' })).toHaveAttribute('href', '/settings')
+    expect(within(month).getByText('Fri 25 Dec 2026')).toBeInTheDocument()
+    expect(within(month).getByText('Ready')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Run a split now' })).toHaveAttribute('href', '/splits')
+    const recent = await screen.findByRole('region', { name: 'Recent Activity & Splits' })
     expect(await within(recent).findByRole('link', { name: /Transfer to Ahamad Musa/ })).toHaveAttribute('href', '/transactions/t1')
+    expect(within(recent).getByRole('link', { name: 'View Full Ledger' })).toHaveAttribute('href', '/transactions')
     const wallets = screen.getByRole('region', { name: 'Wallets' })
-    expect(await within(wallets).findByText('₦25,000.00')).toBeInTheDocument()
+    expect(await within(wallets).findByText('₦25,000')).toBeInTheDocument()
+  })
+
+  it('filters recent activity to wallets or beneficiaries', async () => {
+    const calls = mockApi({
+      ...signedIn, ...destinations,
+      'GET /api/kyc': { status: 200, body: { status: 'approved', nextStep: 'done', idType: 'nin', idMasked: '*******8901' } },
+      'GET /api/transactions': { status: 200, body: { items: [pending], nextCursor: '' } },
+    })
+    const user = renderAt('/dashboard')
+    const recent = await screen.findByRole('region', { name: 'Recent Activity & Splits' })
+    await user.click(within(recent).getByRole('button', { name: 'Beneficiaries' }))
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/transactions').at(-1)!.url).toContain('type=transfer'))
+    await user.click(within(recent).getByRole('button', { name: 'Wallets' }))
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/transactions').at(-1)!.url).toContain('type=wallet_allocation'))
+  })
+
+  it('charts money to wallets and beneficiaries by month, and splits the partition ring', async () => {
+    const flow = (month: string, label: string, w: number, b: number) => ({
+      month, label, toWalletsKobo: w, toWallets: (w / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 }),
+      toBeneficiariesKobo: b, toBeneficiaries: (b / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 }),
+    })
+    const user = (mockApi({
+      ...signedIn, ...destinations,
+      'GET /api/kyc': { status: 200, body: { status: 'approved', nextStep: 'done', idType: 'nin', idMasked: '*******8901' } },
+      'GET /api/dashboard': { status: 200, body: {
+        month: 'December 2026', salaryReceivedKobo: 10000000, salaryReceived: '100,000.00', allocatedKobo: 4000000, allocated: '40,000.00',
+        walletTotalKobo: 3000000, walletTotal: '30,000.00', unallocatedKobo: 6000000, unallocated: '60,000.00', activeRules: 2, canRunSplit: true,
+      } },
+      'GET /api/dashboard/cash-flow': { status: 200, body: { months: [flow('2026-11', 'Nov 26', 2000000, 500000), flow('2026-12', 'Dec 26', 3000000, 1000000)] } },
+    }), renderAt('/dashboard'))
+    const chart = await screen.findByRole('region', { name: 'Salary Allocation & Split Cash Flow' })
+    const dec = await within(chart).findByRole('button', { name: 'Dec 26: ₦30,000.00 to wallets, ₦10,000.00 to beneficiaries' })
+    expect(dec).toHaveAttribute('aria-pressed', 'true')
+    expect(within(chart).getByText('₦40,000')).toBeInTheDocument()
+    expect(within(chart).getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '+60% from last month')).toBeInTheDocument()
+    await user.click(within(chart).getByRole('button', { name: /^Nov 26/ }))
+    expect(within(chart).getByText('₦25,000')).toBeInTheDocument()
+
+    const ring = screen.getByRole('region', { name: 'Salary Partition' })
+    expect(within(ring).getByText('₦60,000')).toBeInTheDocument()
+    expect(within(ring).getByText('60% left')).toBeInTheDocument()
+    expect(within(ring).getByRole('link', { name: /₦30,000 Wallets/ })).toHaveAttribute('href', '/wallets')
+    expect(within(ring).getByRole('link', { name: /₦10,000 Beneficiaries/ })).toHaveAttribute('href', '/beneficiaries')
+  })
+
+  it('hides and shows the balance', async () => {
+    mockApi({
+      ...signedIn, ...destinations,
+      'GET /api/kyc': { status: 200, body: { status: 'approved', nextStep: 'done', idType: 'nin', idMasked: '*******8901' } },
+      'GET /api/salary-account': { status: 200, body: { status: 'ready', bankName: 'Wema', accountNumber: '7012345678', accountName: 'Ada Obi', balanceKobo: 6500000, balance: '65,000.00', recentPayments: [] } },
+    })
+    const user = renderAt('/dashboard')
+    const acct = await screen.findByRole('region', { name: 'Salary Account Balance' })
+    expect(await within(acct).findByText('₦65,000')).toBeInTheDocument()
+    expect(within(acct).getByText('******5678 Ada Obi')).toBeInTheDocument()
+    await user.click(within(acct).getByRole('button', { name: 'Hide balance' }))
+    expect(within(acct).queryByText('₦65,000')).toBeNull()
+    await user.click(within(acct).getByRole('button', { name: 'Show balance' }))
+    expect(within(acct).getByText('₦65,000')).toBeInTheDocument()
   })
 
   it('copies the salary account number', async () => {
@@ -158,6 +225,7 @@ describe('Dashboard', () => {
     })
     const user = renderAt('/dashboard')
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await user.click(await screen.findByRole('button', { name: 'View Account Details' }))
     await user.click(await screen.findByRole('button', { name: 'Copy account number' }))
     expect(writeText).toHaveBeenCalledWith('7012345678')
     expect(await screen.findByRole('button', { name: 'Copy account number' })).toHaveTextContent('Copied')
@@ -177,6 +245,7 @@ describe('Share and salary awaited', () => {
     const user = renderAt('/dashboard')
     Object.defineProperty(navigator, 'share', { value: undefined, configurable: true })
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await user.click(await screen.findByRole('button', { name: 'View Account Details' }))
     await user.click(await screen.findByRole('button', { name: 'Share account details' }))
     expect(writeText).toHaveBeenCalledWith('Pay my salary into: Wema, 7012345678, Ada Obi')
     expect(await screen.findByRole('button', { name: 'Share account details' })).toHaveTextContent('Copied')
@@ -187,6 +256,7 @@ describe('Share and salary awaited', () => {
     mockApi(approved)
     const user = renderAt('/dashboard')
     Object.defineProperty(navigator, 'share', { value: share, configurable: true })
+    await user.click(await screen.findByRole('button', { name: 'View Account Details' }))
     await user.click(await screen.findByRole('button', { name: 'Share account details' }))
     expect(share).toHaveBeenCalledWith({ title: 'My salary account', text: 'Pay my salary into: Wema, 7012345678, Ada Obi' })
     Object.defineProperty(navigator, 'share', { value: undefined, configurable: true })

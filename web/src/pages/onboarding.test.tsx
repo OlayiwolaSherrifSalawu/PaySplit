@@ -171,8 +171,6 @@ describe('Dashboard cards', () => {
     })
     renderAt('/dashboard')
     expect(await screen.findByText('Salary account: being set up')).toBeInTheDocument()
-    expect(screen.getByText('Verified')).toBeInTheDocument()
-    expect(screen.getByText(/\*{7}6789/)).toBeInTheDocument()
   })
 
   it('links an unverified customer to the next step', async () => {

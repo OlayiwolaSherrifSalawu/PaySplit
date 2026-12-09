@@ -189,7 +189,7 @@ describe('Login', () => {
     await fill(user, 'Email', 'ada@x.com')
     await fill(user, 'Password', 'Salary2026')
     await user.click(screen.getByRole('button', { name: 'Confirm' }))
-    expect(await screen.findByRole('heading', { name: 'Welcome, Ada' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /, Ada!$/ })).toBeInTheDocument()
     expect(screen.getByText('Finish setting up your account')).toBeInTheDocument()
   })
 })
@@ -226,7 +226,7 @@ describe('RequireAuth', () => {
   it('sends a customer away from the admin area', async () => {
     mockApi({ 'GET /api/auth/me': { status: 200, body: { user: customer } } })
     renderAt('/admin')
-    expect(await screen.findByRole('heading', { name: 'Welcome, Ada' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /, Ada!$/ })).toBeInTheDocument()
   })
 })
 

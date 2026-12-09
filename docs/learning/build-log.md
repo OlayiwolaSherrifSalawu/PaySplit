@@ -1450,3 +1450,22 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - New: the KYC page shows the steps with the current one marked, and "Do this later" goes to `/dashboard`.
   - New: "803 456 7890" is sent as "+234803 456 7890".
   - Both new tests failed first. The web suite passes, 103/103.
+
+### M6 step 8: the dashboard rebuilt to the Figma
+- **What:** the dashboard now follows the Figma frame `6003:23263`:
+  - an edge-to-edge dark banner, with the greeting, the notification card (dots switch between the latest three), and Export and Create Wallet;
+  - "Salary Account Balance" with an eye to hide it, and the account details behind "View Account Details";
+  - three month cards: Split Allocation, Total in Wallets, Expected Next Split Run with fund status;
+  - one panel holding the cash-flow chart, the Recent Activity table, the Salary Partition ring and the tinted wallet list.
+- **New endpoint `GET /api/dashboard/cash-flow?months=1..12`** (default 9):
+  - For each Lagos month, oldest first, it returns what splits put in wallets and what the bank confirmed paying to beneficiaries.
+  - It reuses `MonthlyFigures`, the query behind the monthly summary email, so the chart and the email can't disagree.
+  - It runs one query per month (at most 12).
+  - Tests: `TestCashFlow` (integration: the months in order, a beneficiary payment counts only once the bank confirms it, and 0 or 13 months are rejected) and the handler test (400 on a bad `months`). Both failed first.
+- **The partition ring now has the Figma's two colours:** blue for wallets and black for beneficiaries, sized from this month's cash flow. The amounts shown are the server's strings; the ratios only size the arcs.
+- **New shared `ActivityTable`:** the Figma table, with search sent 300 ms after typing stops, the All / Wallets / Beneficiaries switch (`type=wallet_allocation` / `type=transfer`), and Category, Date, Status and Amount columns. The Figma row checkboxes are left out, because nothing acts on a selection.
+- **Money display:**
+  - `formatKobo` is integer-only, used for the chart total (wallets + beneficiaries).
+  - `compactKobo` gives axis labels like ₦65k.
+  - `wholeNaira` drops ".00" from headline figures, as the Figma does, without rounding anything.
+- **Tests:** dashboard tests rewritten for the new layout (month cards, the chart picking a month, the ring split, hide/show balance, the activity filter), plus unit tests for the three formatters. Web 109/109.

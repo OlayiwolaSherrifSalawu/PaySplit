@@ -170,6 +170,14 @@ func TestTransactionsBadFilter(t *testing.T) {
 	if rec := do("GET", "/api/dashboard", c); rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(`"canRunSplit":false`)) {
 		t.Fatalf("dashboard = %d %s", rec.Code, rec.Body)
 	}
+	if rec := do("GET", "/api/dashboard/cash-flow?months=3", c); rec.Code != 200 || bytes.Count(rec.Body.Bytes(), []byte(`"toWalletsKobo":0`)) != 3 {
+		t.Fatalf("cash flow = %d %s", rec.Code, rec.Body)
+	}
+	for _, q := range []string{"months=0", "months=13", "months=x"} {
+		if rec := do("GET", "/api/dashboard/cash-flow?"+q, c); rec.Code != 400 || !bytes.Contains(rec.Body.Bytes(), []byte(`"months"`)) {
+			t.Errorf("cash flow %s = %d %s", q, rec.Code, rec.Body)
+		}
+	}
 }
 
 // FR-31: an admin sees a customer's salary account with the number masked.

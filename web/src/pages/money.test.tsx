@@ -31,9 +31,10 @@ describe('Salary account', () => {
         recentPayments: [{ reference: 'SIM-1', amountKobo: 35000050, amount: '350,000.50', paidAt: '2026-12-08T09:00:00Z' }],
       } },
     })
-    renderAt('/dashboard')
-    const card = await screen.findByRole('region', { name: 'Salary account' })
+    const user = renderAt('/dashboard')
+    const card = await screen.findByRole('region', { name: 'Salary Account Balance' })
     expect(await within(card).findByText('₦350,000.50')).toBeInTheDocument()
+    await user.click(within(card).getByRole('button', { name: 'View Account Details' }))
     expect(within(card).getByText('0010867116')).toBeInTheDocument()
     expect(within(card).getByText('Wema bank')).toBeInTheDocument()
     expect(within(card).getByText('+₦350,000.50')).toBeInTheDocument()
@@ -191,7 +192,7 @@ describe('Get set up checklist', () => {
   it('disappears once every step is done', async () => {
     mockApi({ ...signedIn, ...approved, ...lists([{ id: 'r1', name: 'Rent', status: 'active' }]) })
     renderAt('/dashboard')
-    await screen.findByRole('heading', { name: /Welcome/ })
+    await screen.findByRole('heading', { name: /, Ada!$/ })
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.queryByRole('region', { name: 'Get set up' })).toBeNull()
   })

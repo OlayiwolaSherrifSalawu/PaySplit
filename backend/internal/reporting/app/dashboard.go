@@ -54,3 +54,37 @@ func (s *Service) Dashboard(ctx context.Context, userID uuid.UUID) (DashboardVie
 		CanRunSplit: f.Unallocated > 0 && f.ActiveRules > 0,
 	}, nil
 }
+
+// MonthFlow is one Lagos month of the dashboard's cash-flow chart.
+type MonthFlow struct {
+	Month               string `json:"month"` // "2026-12"
+	Label               string `json:"label"` // "Dec 26"
+	ToWalletsKobo       int64  `json:"toWalletsKobo"`
+	ToWallets           string `json:"toWallets"`
+	ToBeneficiariesKobo int64  `json:"toBeneficiariesKobo"` // paid by the bank
+	ToBeneficiaries     string `json:"toBeneficiaries"`
+}
+
+// CashFlow is the last n Lagos months (this one included), oldest first:
+// what splits put in wallets and what the bank confirmed paying out to
+// beneficiaries. It reads the same figures as the monthly summary email.
+func (s *Service) CashFlow(ctx context.Context, userID uuid.UUID, n int) ([]MonthFlow, error) {
+	if n < 1 || n > 12 {
+		return nil, invalid("months", "Choose between 1 and 12 months")
+	}
+	thisMonth, _ := MonthOf(s.Now())
+	out := make([]MonthFlow, 0, n)
+	for i := n - 1; i >= 0; i-- {
+		start := thisMonth.AddDate(0, -i, 0)
+		f, err := s.Store.MonthlyFigures(ctx, userID, start, start.AddDate(0, 1, 0))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, MonthFlow{
+			Month: start.Format("2006-01"), Label: start.Format("Jan 06"),
+			ToWalletsKobo: f.ToWallets, ToWallets: money.FormatNaira(f.ToWallets),
+			ToBeneficiariesKobo: f.ToBeneficiaries, ToBeneficiaries: money.FormatNaira(f.ToBeneficiaries),
+		})
+	}
+	return out, nil
+}

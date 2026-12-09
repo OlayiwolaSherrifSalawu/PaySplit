@@ -36,3 +36,24 @@ export function nairaPreview(typed: string): string | null {
 
 const dateFmt = new Intl.DateTimeFormat('en-NG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' })
 export const formatPaidAt = (iso: string) => dateFmt.format(new Date(iso))
+
+// formatKobo turns integer kobo into "40,000.00" with integer maths only,
+// for the few figures the browser adds up itself (a chart month's total).
+export function formatKobo(kobo: number): string {
+  const sign = kobo < 0 ? '-' : ''
+  const abs = Math.abs(Math.trunc(kobo))
+  const naira = Math.floor(abs / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return `${sign}${naira}.${String(abs % 100).padStart(2, '0')}`
+}
+
+// compactKobo is a short axis label: ₦999, ₦65k, ₦1.5m.
+export function compactKobo(kobo: number): string {
+  const naira = Math.round(kobo / 100)
+  if (naira >= 1_000_000) return `₦${+(naira / 1_000_000).toFixed(1)}m`
+  if (naira >= 1_000) return `₦${+(naira / 1_000).toFixed(1)}k`
+  return `₦${naira}`
+}
+
+// wholeNaira shows a headline figure as the Figma does: "190,000" when
+// there are no kobo, "1,000.13" when there are. Nothing is rounded.
+export const wholeNaira = (s: string) => (s.endsWith('.00') ? s.slice(0, -3) : s)

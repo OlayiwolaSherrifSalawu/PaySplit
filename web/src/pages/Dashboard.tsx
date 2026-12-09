@@ -3,20 +3,24 @@ import { Link } from 'react-router'
 import { useMe } from '../auth/useMe'
 import { statusLabel, useKyc, type KycView } from '../api/kyc'
 import { formatDate, useSalarySchedule } from '../api/salary'
-import { AppShell, card, primaryButton, tableCard, tintCard, tray } from '../components/AppShell'
-import { formatPaidAt, useSalaryAccount } from '../api/money'
-import { useDashboard } from '../api/dashboard'
-import { statusLabel as runStatus, useRules, useSplitHistory } from '../api/splits'
+import { AppShell, card, Pill, primaryButton } from '../components/AppShell'
+import { compactKobo, formatKobo, formatPaidAt, useSalaryAccount, wholeNaira } from '../api/money'
+import { useCashFlow, useDashboard, type MonthFlow } from '../api/dashboard'
+import { useRules } from '../api/splits'
 import { useBeneficiaries } from '../api/beneficiaries'
 import { useTitle } from '../components/hooks'
-import { useTransactions } from '../api/transactions'
-import { useWallets } from '../api/wallets'
+import { useWallets, walletCategories } from '../api/wallets'
+import { ActivityTable } from '../components/ActivityTable'
 import { CopyButton } from '../components/CopyButton'
 import { ShareButton } from '../components/ShareButton'
-import { TxRow } from '../components/TxRow'
 import { WalletIcon } from '../components/walletLook'
-import { useInbox } from '../api/notifications'
+import { walletLook } from '../components/walletLooks'
+import { useInbox, type Notice } from '../api/notifications'
 
+// Dashboard is the Figma "Dashboard" frame (node 6003:23263): the dark
+// welcome banner, the balance and three month cards, then one panel with
+// the cash-flow chart and recent activity on the left, and the salary
+// partition ring and wallets on the right.
 export default function Dashboard() {
   const { data: user } = useMe()
   const { data: kyc } = useKyc()
@@ -28,22 +32,46 @@ export default function Dashboard() {
       <Hero firstName={user.firstName} approved={approved} />
       <SetupChecklist />
       <SalaryAwaited />
-      {approved && <MonthCard />}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
-          {approved && <RecentTransactions />}
-          {approved && <SalaryAccountCard />}
-          {approved && <RecentSplits />}
-          {!approved && <KycCard />}
-        </div>
-        <div className="space-y-6">
-          {approved && <Partition />}
-          {approved && <WalletsCard />}
+      {approved ? (
+        <>
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,293px))] lg:items-stretch">
+            <Balance />
+            <MonthCards />
+          </div>
+          <RunSplitPrompt />
+          <div className="grid gap-4 rounded-[30px] border border-line bg-white p-3 sm:p-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+            <div className="min-w-0 space-y-4">
+              <CashFlow />
+              <ActivityTable id="dash-activity" title="Recent Activity & Splits" limit={5}
+                kinds={['All Transactions', 'Wallets', 'Beneficiaries']}
+                footer={<>
+                  <p>Showing the latest activity entries</p>
+                  <Link to="/transactions" className="flex items-center gap-1 text-cta hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                    View Full Ledger <Chevron />
+                  </Link>
+                </>} />
+            </div>
+            <div className="min-w-0 space-y-4">
+              <Partition />
+              <WalletsCard />
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <KycCard />
           <SalaryDaySummary />
-          {approved && <KycCard />}
         </div>
-      </div>
+      )}
     </AppShell>
+  )
+}
+
+function Chevron({ className = 'size-4' }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.6">
+      <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   )
 }
 
@@ -98,40 +126,70 @@ function SetupChecklist() {
   )
 }
 
-// Hero is the dark Figma welcome banner: greeting, today's date, the
-// newest notice, and the two main actions.
+// Hero is the Figma welcome banner, edge to edge: the greeting and date
+// bottom left, the newest notifications in the middle (dots switch between
+// the latest three), and Export and Create Wallet bottom right.
 function Hero({ firstName, approved }: { firstName: string; approved: boolean }) {
   const { data: inbox } = useInbox()
-  const latest = inbox?.items[0]
+  const latest = inbox?.items.slice(0, 3) ?? []
+  const [shown, setShown] = useState(0)
   // Read the clock once per mount, not on every render.
-  const [{ today, hello }] = useState(() => ({
-    today: new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' }).format(new Date()),
-    hello: greeting(),
-  }))
+  const [{ weekday, date, hello }] = useState(() => {
+    const now = new Date()
+    const part = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { ...o, timeZone: 'Africa/Lagos' }).format(now)
+    const day = Number(part({ day: 'numeric' }))
+    return { weekday: part({ weekday: 'long' }), date: `${part({ month: 'long' })} ${day}${ordinal(day)}, ${part({ year: 'numeric' })}`, hello: greeting() }
+  })
+  const note = latest[Math.min(shown, latest.length - 1)]
   return (
-    <section aria-label="Welcome" className="relative overflow-hidden rounded-[32px] bg-[radial-gradient(ellipse_at_top_right,#0c3a5e_0%,#0b0f14_60%,#050607_100%)] p-6 text-white sm:p-9">
-      <div className="flex flex-wrap items-end justify-between gap-6">
-        <div>
-          <p className="text-sm text-white/70">{hello}</p>
-          <h1 className="mt-1 text-3xl font-normal tracking-tight sm:text-4xl">Welcome, {firstName}</h1>
-          <p className="mt-2 text-sm text-white/80">{today}</p>
+    <section aria-label="Welcome"
+      className="relative -mx-4 -mt-6 overflow-hidden bg-[radial-gradient(60%_90%_at_50%_0%,#0d2a40_0%,rgba(13,42,64,0)_70%),linear-gradient(90deg,#000_0%,#1b1b1b_100%)] px-4 pb-6 pt-8 text-white sm:-mx-9 sm:px-9 lg:h-[340px] lg:pb-5 lg:pt-0">
+      <div className="flex h-full flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <div className="lg:pb-1">
+          <h1 className="text-3xl font-normal tracking-tight sm:text-4xl">{hello}, {firstName}!</h1>
+          <p className="mt-2 text-lg text-white/80"><span className="font-semibold text-white">{weekday},</span> {date}</p>
         </div>
-        {latest && (
-          <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur sm:w-auto">
-            <p className="flex items-center gap-2 text-xs text-white/70">
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
-              Latest notification
-            </p>
-            <p className="mt-2 text-sm font-medium">{latest.title}</p>
-            <p className="mt-1 text-sm text-white/80">{latest.body}</p>
+        {note && (
+          <div className="relative w-full max-w-[328px] self-center lg:absolute lg:bottom-0 lg:left-1/2 lg:h-[244px] lg:-translate-x-1/2">
+            {/* The two cards peeking out behind, as in the design. */}
+            <div aria-hidden="true" className="absolute inset-y-6 -right-12 hidden w-full rounded-t-[20px] border border-white/5 bg-white/[0.03] lg:block" />
+            <div aria-hidden="true" className="absolute inset-y-14 -right-6 hidden w-full rounded-t-[20px] border border-white/5 bg-white/[0.04] lg:block" />
+            <div role="status" className="relative flex h-full flex-col rounded-[20px] bg-gradient-to-b from-[#0c2335] to-[#07131d] p-5 lg:rounded-b-none">
+              <div className="flex items-center justify-between text-sm">
+                <p className="flex items-center gap-2">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
+                  Notification
+                </p>
+                {noticeLink(note) && (
+                  <Link to={noticeLink(note)!} className="flex items-center gap-1 text-cta hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
+                    View<span className="sr-only">: {note.title}</span> <Chevron />
+                  </Link>
+                )}
+              </div>
+              <p className="mt-6 text-lg leading-snug"><span className="sr-only">{note.title}. </span>{note.body}</p>
+              {latest.length > 1 && (
+                <div className="mt-auto flex justify-center gap-1 pt-4">
+                  {latest.map((n, i) => (
+                    <button key={n.id} type="button" aria-label={`Show notification ${i + 1} of ${latest.length}`} aria-pressed={i === shown}
+                      onClick={() => setShown(i)}
+                      className={`h-1 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${i === shown ? 'w-7 bg-cta' : 'w-2 bg-white/30'}`} />
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
         {approved && (
           <div className="flex flex-wrap gap-3">
-            <Link to="/transactions" className="inline-flex items-center gap-2 rounded-xl border border-white/30 px-4 py-2.5 text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
-              Statements
+            <Link to="/transactions#statement"
+              className="inline-flex h-[60px] items-center gap-2 rounded-xl border border-white/30 px-5 text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
+              Export
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 15V3M8 7l4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </Link>
-            <Link to="/wallets" className={primaryButton}>+ Create wallet</Link>
+            <Link to="/wallets#new-wallet-form"
+              className="inline-flex h-[60px] items-center gap-2 rounded-xl bg-cta px-6 text-sm font-medium text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-white">
+              <span aria-hidden="true" className="text-lg">+</span> Create Wallet
+            </Link>
           </div>
         )}
       </div>
@@ -139,18 +197,40 @@ function Hero({ firstName, approved }: { firstName: string; approved: boolean })
   )
 }
 
-function greeting(): string {
-  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Africa/Lagos' }).format(new Date()))
-  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
+// noticeLink is where a notification's "View" goes, when it has a place.
+function noticeLink(n: Notice): string | null {
+  if (n.event.includes('split')) return '/splits'
+  if (n.event.includes('transfer') || n.event.includes('salary')) return '/transactions'
+  return null
 }
 
-// SalaryAccountCard shows where the employer pays salary in, and the
-// balance the ledger holds for it (FR-07, FR-21).
-function SalaryAccountCard() {
-  const { data: acct, isPending, isError } = useSalaryAccount()
+function greeting(): string {
+  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: 'Africa/Lagos' }).format(new Date()))
+  return h < 12 ? 'Good Morning' : h < 17 ? 'Good Afternoon' : 'Good Evening'
+}
+
+// SalaryAwaited says plainly when this cycle's salary is late, so the
+// customer isn't left wondering why nothing was split (FR-08, FR-21).
+function SalaryAwaited() {
+  const { data: schedule } = useSalarySchedule()
+  if (!schedule?.awaiting || !schedule.awaitingDate) return null
   return (
-    <section aria-labelledby="salary-account" className={card}>
-      <h2 id="salary-account" className="text-lg text-ink">Salary account</h2>
+    <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+      Salary expected {formatDate(schedule.awaitingDate)} hasn’t arrived yet.
+    </p>
+  )
+}
+
+// Balance is the Figma "Salary Account Balance": the balance with an eye
+// to hide it (for people checking their phone in public), and the account
+// details behind "View Account Details".
+function Balance() {
+  const { data: acct, isPending, isError } = useSalaryAccount()
+  const [hidden, setHidden] = useState(false)
+  const [open, setOpen] = useState(false)
+  return (
+    <section aria-labelledby="balance-label" className="flex flex-col justify-center py-2 lg:py-4">
+      <p id="balance-label" className="text-lg text-ink">Salary Account Balance</p>
       {isPending && <p role="status" className="mt-2 text-sm text-label">Loading…</p>}
       {isError && <p role="alert" className="mt-2 text-sm text-loss">Couldn't load your salary account. Refresh to try again.</p>}
       {acct?.status === 'pending' && (
@@ -161,35 +241,56 @@ function SalaryAccountCard() {
       )}
       {acct?.status === 'ready' && (
         <>
-          <p className="mt-3 text-sm text-label">Balance</p>
-          <p className="text-4xl font-medium tracking-tight tabular-nums text-ink">₦{acct.balance}</p>
-          <dl className="mt-4 grid gap-x-6 gap-y-3 rounded-2xl bg-gradient-to-b from-brand-50 to-white p-4 text-sm sm:grid-cols-3">
-            <div><dt className="text-muted">Bank</dt><dd className="font-medium text-ink">{acct.bankName}</dd></div>
-            <div>
-              <dt className="text-muted">Account number</dt>
-              <dd className="flex items-center gap-2 font-medium tabular-nums text-ink">
-                {acct.accountNumber} <CopyButton text={acct.accountNumber} label="Copy account number" />
-              </dd>
-            </div>
-            <div><dt className="text-muted">Account name</dt><dd className="font-medium text-ink">{acct.accountName}</dd></div>
-          </dl>
-          <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-label">
-            Give your employer these details to have your salary paid into PaySplit.
-            <ShareButton label="Share account details" title="My salary account"
-              text={`Pay my salary into: ${acct.bankName}, ${acct.accountNumber}, ${acct.accountName}`} />
+          <div className="mt-3 flex items-center gap-4">
+            <p className="text-[40px] font-semibold leading-none tracking-tight tabular-nums text-ink sm:text-5xl">
+              {hidden ? <span aria-label="Balance hidden">₦••••••</span> : `₦${wholeNaira(acct.balance)}`}
+            </p>
+            <button type="button" onClick={() => setHidden(!hidden)} aria-label={hidden ? 'Show balance' : 'Hide balance'}
+              className="grid size-10 place-items-center rounded-full text-ink hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <path d="M15.6 12a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 0 1 7.2 0Z" /><path d="M12 20.3c3.5 0 6.8-2.1 9.1-5.7.9-1.4.9-3.8 0-5.2C18.8 5.8 15.5 3.7 12 3.7S5.2 5.8 2.9 9.4c-.9 1.4-.9 3.8 0 5.2 2.3 3.6 5.6 5.7 9.1 5.7Z" />
+                {hidden && <path d="M3 3l18 18" strokeLinecap="round" />}
+              </svg>
+            </button>
+          </div>
+          <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="text-ink">******{acct.accountNumber.slice(-4)} {acct.accountName}</span>
+            <button type="button" aria-expanded={open} aria-controls="account-details" onClick={() => setOpen(!open)}
+              className="text-cta underline underline-offset-2 hover:text-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+              {open ? 'Hide Account Details' : 'View Account Details'}
+            </button>
           </p>
-          <h3 className="mt-5 text-sm font-semibold text-ink">Recent salary payments</h3>
-          {acct.recentPayments.length === 0 ? (
-            <p className="mt-1 text-sm text-label">No salary received yet.</p>
-          ) : (
-            <ul className="mt-2 divide-y divide-line text-sm">
-              {acct.recentPayments.map((p) => (
-                <li key={p.reference} className="flex justify-between py-2">
-                  <span className="text-label">{formatPaidAt(p.paidAt)}</span>
-                  <span className="font-medium tabular-nums text-ink">+₦{p.amount}</span>
-                </li>
-              ))}
-            </ul>
+          {open && (
+            <div id="account-details" className="mt-3 rounded-2xl border border-line bg-white p-4 text-sm">
+              <dl className="grid gap-3 sm:grid-cols-3">
+                <div><dt className="text-muted">Bank</dt><dd className="font-medium text-ink">{acct.bankName}</dd></div>
+                <div>
+                  <dt className="text-muted">Account number</dt>
+                  <dd className="flex items-center gap-2 font-medium tabular-nums text-ink">
+                    {acct.accountNumber} <CopyButton text={acct.accountNumber} label="Copy account number" />
+                  </dd>
+                </div>
+                <div><dt className="text-muted">Account name</dt><dd className="font-medium text-ink">{acct.accountName}</dd></div>
+              </dl>
+              <p className="mt-3 flex flex-wrap items-center gap-2 text-label">
+                Give your employer these details to have your salary paid into PaySplit.
+                <ShareButton label="Share account details" title="My salary account"
+                  text={`Pay my salary into: ${acct.bankName}, ${acct.accountNumber}, ${acct.accountName}`} />
+              </p>
+              <h3 className="mt-4 font-semibold text-ink">Recent salary payments</h3>
+              {acct.recentPayments.length === 0 ? (
+                <p className="mt-1 text-label">No salary received yet.</p>
+              ) : (
+                <ul className="mt-1 divide-y divide-line">
+                  {acct.recentPayments.map((p) => (
+                    <li key={p.reference} className="flex justify-between py-2">
+                      <span className="text-label">{formatPaidAt(p.paidAt)}</span>
+                      <span className="font-medium tabular-nums text-ink">+₦{p.amount}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </>
       )}
@@ -197,170 +298,258 @@ function SalaryAccountCard() {
   )
 }
 
-// SalaryAwaited says plainly when this cycle's salary is late, so the
-// customer isn't left wondering why nothing was split (FR-08, FR-21).
-function SalaryAwaited() {
+// MonthCards are the three Figma cards: this month's split allocation,
+// what's in wallets, and when the next split should run.
+function MonthCards() {
+  const { data: d, isError } = useDashboard()
+  const { data: wallets } = useWallets()
   const { data: schedule } = useSalarySchedule()
-  if (!schedule?.awaiting || !schedule.awaitingDate) return null
+  if (isError) return <p role="alert" className="text-sm text-loss lg:col-span-3">Couldn't load this month's figures. Refresh to try again.</p>
+  if (!d) return null
+  const share = d.salaryReceivedKobo > 0 ? Math.round((d.allocatedKobo / d.salaryReceivedKobo) * 100) : null
+  const targets = wallets?.filter((w) => w.targetKobo !== null).length ?? 0
+  const box = 'flex flex-col rounded-[20px] bg-gradient-to-b from-[#eaf6ff] to-white/0 p-5'
+  const title = 'flex items-center justify-between rounded-lg text-lg text-ink hover:text-cta focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500'
   return (
-    <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
-      Salary expected {formatDate(schedule.awaitingDate)} hasn’t arrived yet.
+    <section aria-label={`This month (${d.month})`} className="contents">
+      <div className={box}>
+        <Link to="/splits" className={title}>Split Allocation <Chevron className="size-5" /></Link>
+        <p className="mt-6 text-[28px] font-medium tabular-nums text-ink xl:text-[32px]">₦{wholeNaira(d.allocated)}</p>
+        <div className="mt-1 flex flex-wrap justify-between gap-x-3 text-sm">
+          <span className="text-label">{d.activeRules} {d.activeRules === 1 ? 'rule' : 'rules'} running</span>
+          {share !== null && <span className="text-gain"><span aria-hidden="true">↑ </span>{share}% of salary</span>}
+        </div>
+      </div>
+      <div className={box}>
+        <Link to="/wallets" className={title}>Total in Wallets <Chevron className="size-5" /></Link>
+        <p className="mt-6 text-[28px] font-medium tabular-nums text-ink xl:text-[32px]">₦{wholeNaira(d.walletTotal)}</p>
+        <div className="mt-1 flex flex-wrap justify-between gap-x-3 text-sm">
+          <span className="text-label">{wallets?.length ?? 0} active {wallets?.length === 1 ? 'wallet' : 'wallets'}</span>
+          <span className="text-ink">{targets} target {targets === 1 ? 'wallet' : 'wallets'}</span>
+        </div>
+      </div>
+      <div className={box}>
+        <Link to="/settings" className={title}>Expected Next Split Run <Chevron className="size-5" /></Link>
+        <p className="mt-6 text-[28px] font-medium text-ink xl:text-[32px]">
+          {schedule?.nextExpectedDate ? formatDate(schedule.nextExpectedDate) : 'Not set'}
+        </p>
+        <div className="mt-1 flex items-center justify-between gap-3 text-sm">
+          <span className="text-label">Fund Status:</span>
+          <Pill tone={d.canRunSplit ? 'gain' : 'loss'}>{d.canRunSplit ? 'Ready' : 'Unavailable'}</Pill>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function RunSplitPrompt() {
+  const { data: d } = useDashboard()
+  if (!d?.canRunSplit) return null
+  return (
+    <p className="rounded-xl bg-brand-50 px-4 py-3 text-sm text-ink">
+      ₦{d.unallocated} is waiting in your salary account.{' '}
+      <Link to="/splits" className="font-medium text-brand-700 underline">Run a split now</Link>
     </p>
   )
 }
 
-// MonthCard is this Lagos month at a glance (FR-21). "Allocated" counts a
-// transfer only once the bank has paid it.
-function MonthCard() {
-  const { data: d, isError } = useDashboard()
-  if (isError) return <p role="alert" className="text-sm text-loss">Couldn't load this month's figures. Refresh to try again.</p>
-  if (!d) return null
-  const figures: [string, string, string][] = [
-    ['Salary received', d.salaryReceived, 'Paid into your salary account'],
-    ['Allocated', d.allocated, `${d.activeRules} active rule${d.activeRules === 1 ? '' : 's'}`],
-    ['In wallets', d.walletTotal, 'Across all your wallets'],
-    ['Still in salary', d.unallocated, 'Not split yet'],
-  ]
+const monthName = (m: string) => {
+  const [y, mo] = m.split('-').map(Number)
+  return new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
+// CashFlow is the Figma "Salary Allocation & Split Cash Flow" chart: per
+// month, money put in wallets rises above the line (blue) and money paid
+// to beneficiaries hangs below it (black). Pointing at, tapping or tabbing
+// to a month picks it; its totals show in the heading and a tooltip.
+function CashFlow() {
+  const [months, setMonths] = useState(9)
+  const [picked, setPicked] = useState<number | null>(null)
+  const { data, isPending, isError } = useCashFlow(months)
+  const flow = data?.months ?? []
+  const sel = picked !== null && picked < flow.length ? picked : flow.length - 1
+  const m: MonthFlow | undefined = flow[sel]
+  const prev: MonthFlow | undefined = flow[sel - 1]
+  const total = m ? m.toWalletsKobo + m.toBeneficiariesKobo : 0
+  const prevTotal = prev ? prev.toWalletsKobo + prev.toBeneficiariesKobo : 0
+  const change = prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 100) : null
+  const max = Math.max(1, ...flow.flatMap((f) => [f.toWalletsKobo, f.toBeneficiariesKobo]))
+  const ticks = [1, 2 / 3, 1 / 3]
+  const tipLeft = flow.length > 0 && sel >= flow.length * 0.6
+
   return (
-    <section aria-labelledby="month">
-      <h2 id="month" className="mb-3 text-sm font-medium text-label">This month ({d.month})</h2>
-      <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {figures.map(([label, value, note], i) => (
-          <div key={label} className={i === 0 ? `${card} flex flex-col justify-between` : `${tintCard} border border-line`}>
-            <dt className="text-sm text-ink">{label}</dt>
-            <dd className={`mt-3 font-medium tabular-nums text-ink ${i === 0 ? 'text-3xl' : 'text-2xl'}`}>₦{value}</dd>
-            <p className="mt-2 text-xs text-label">{note}</p>
+    <section aria-labelledby="cash-flow" className="rounded-[20px] p-3 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 id="cash-flow" className="text-lg text-ink">Salary Allocation & Split Cash Flow</h2>
+          {m && (
+            <p className="mt-3 flex flex-wrap items-baseline gap-x-3">
+              <span className="text-[32px] font-medium tabular-nums text-ink sm:text-4xl">₦{wholeNaira(formatKobo(total))}</span>
+              {change !== null && (
+                <span className="text-xs">
+                  <span className={change >= 0 ? 'text-gain' : 'text-loss'}>{change >= 0 ? '+' : ''}{change}%</span>
+                  <span className="text-label"> from last month</span>
+                </span>
+              )}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-5 text-sm text-ink">
+          <span className="flex items-center gap-2"><span aria-hidden="true" className="size-2 rounded-full bg-cta" />Wallets</span>
+          <span className="flex items-center gap-2"><span aria-hidden="true" className="size-2 rounded-full bg-ink" />Beneficiaries</span>
+          <label className="relative">
+            <span className="sr-only">Period</span>
+            <select value={months} onChange={(e) => { setMonths(Number(e.target.value)); setPicked(null) }}
+              className="h-10 appearance-none rounded-xl border border-line bg-[#f9f7f2] pl-4 pr-10 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+              {[3, 6, 9, 12].map((n) => <option key={n} value={n}>Last {n} months</option>)}
+            </select>
+            <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"><Chevron className="size-4 rotate-90" /></span>
+          </label>
+        </div>
+      </div>
+
+      {isPending && <p role="status" className="mt-6 text-sm text-label">Loading…</p>}
+      {isError && <p role="alert" className="mt-6 text-sm text-loss">Couldn't load the cash flow. Refresh to try again.</p>}
+      {flow.length > 0 && (
+        <div className="mt-6 grid grid-cols-[3.75rem_minmax(0,1fr)] gap-x-2">
+          <div aria-hidden="true" className="relative h-[300px] whitespace-nowrap text-right text-[11px] text-label">
+            {ticks.map((t) => <span key={t} className="absolute right-0 -translate-y-1/2" style={{ top: `${(1 - t) * 50}%` }}>{compactKobo(max * t)}</span>)}
+            <span className="absolute right-0 top-1/2 -translate-y-1/2">₦0</span>
+            {ticks.map((t) => <span key={-t} className="absolute right-0 -translate-y-1/2" style={{ top: `${50 + t * 50}%` }}>-{compactKobo(max * t)}</span>)}
           </div>
-        ))}
-      </dl>
-      {d.canRunSplit && (
-        <p className="mt-3 rounded-xl bg-brand-50 px-4 py-3 text-sm text-ink">
-          ₦{d.unallocated} is waiting in your salary account.{' '}
-          <Link to="/splits" className="font-medium text-brand-700 underline">Run a split now</Link>
-        </p>
+          <div className="relative h-[300px] border-b border-l border-line">
+            <span aria-hidden="true" className="absolute inset-x-0 top-1/2 border-t border-dashed border-[#6b6b6b]" />
+            <div role="group" aria-label="Months" className="absolute inset-0 flex">
+              {flow.map((f, i) => {
+                const on = i === sel
+                const up = (f.toWalletsKobo / max) * 50
+                const down = (f.toBeneficiariesKobo / max) * 50
+                return (
+                  <button key={f.month} type="button" aria-pressed={on}
+                    aria-label={`${f.label}: ₦${f.toWallets} to wallets, ₦${f.toBeneficiaries} to beneficiaries`}
+                    onClick={() => setPicked(i)} onMouseEnter={() => setPicked(i)} onFocus={() => setPicked(i)}
+                    className="relative flex-1 border-r border-dashed border-line last:border-r-0 focus:outline-none focus-visible:bg-brand-50/60">
+                    {up > 0 && (
+                      <span aria-hidden="true" style={{ height: `${up}%` }}
+                        className={`absolute inset-x-[10%] bottom-1/2 ${on ? 'rounded-t-xl bg-cta' : 'border-t-2 border-cta bg-gradient-to-b from-[#e1f1fd] to-transparent'}`} />
+                    )}
+                    {down > 0 && (
+                      <span aria-hidden="true" style={{ height: `${down}%` }}
+                        className={`absolute inset-x-[10%] top-1/2 ${on ? 'rounded-b-xl bg-[#1b1b1b]' : 'border-b-2 border-ink bg-gradient-to-t from-[#ececec] to-transparent'}`} />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+            {m && (
+              <>
+                <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 border-l border-dashed border-[#6b6b6b]"
+                  style={{ left: `${((sel + 1) / flow.length) * 100}%` }} />
+                <span aria-hidden="true" className="pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-cta bg-white"
+                  style={{ left: `${((sel + 1) / flow.length) * 100}%` }} />
+                <div aria-hidden="true" className="pointer-events-none absolute top-[12%] z-10 w-max rounded-xl border border-line bg-white px-3 py-2.5 text-sm shadow-sm"
+                  style={tipLeft ? { right: `${(1 - sel / flow.length) * 100 + 1}%` } : { left: `${((sel + 1) / flow.length) * 100 + 1}%` }}>
+                  <p className="text-xs text-label">{monthName(m.month)}</p>
+                  <p className="mt-2 flex items-center gap-2 font-medium tabular-nums text-ink"><span className="size-2 rounded-full bg-cta" />+₦{wholeNaira(m.toWallets)}</p>
+                  <p className="mt-1.5 flex items-center gap-2 font-medium tabular-nums text-ink"><span className="size-2 rounded-full bg-ink" />-₦{wholeNaira(m.toBeneficiaries)}</p>
+                </div>
+              </>
+            )}
+          </div>
+          <span />
+          <div aria-hidden="true" className="flex pt-3 text-sm text-label">
+            {flow.map((f) => <span key={f.month} className="flex-1 text-center">{f.label}</span>)}
+          </div>
+        </div>
       )}
     </section>
   )
 }
 
-// Partition is the Figma "Salary partition" ring: how much of this month's
-// salary the rules have allocated. The ratio only sizes the ring; the
-// amounts shown are the server's.
+// Partition is the Figma "Salary Partition" ring for this month's salary:
+// blue for what went to wallets, black for what the bank paid to
+// beneficiaries, grey for the rest. The amounts are the server's; the
+// ratios only size the arcs.
 function Partition() {
   const { data: d } = useDashboard()
-  if (!d || d.salaryReceivedKobo <= 0) return null
-  const share = Math.min(1, d.allocatedKobo / d.salaryReceivedKobo)
-  const r = 52
+  const { data: cf } = useCashFlow(9)
+  const now = cf?.months.at(-1)
+  if (!d) return null
+  const received = d.salaryReceivedKobo
+  const w = now?.toWalletsKobo ?? 0
+  const b = now?.toBeneficiariesKobo ?? 0
+  const r = 80
   const len = 2 * Math.PI * r
-  const leftPct = Math.round((1 - share) * 100)
+  const wl = received > 0 ? Math.min(1, w / received) * len : 0
+  const bl = received > 0 ? Math.min(1 - wl / len, b / received) * len : 0
+  const left = received > 0 ? Math.max(0, Math.min(100, Math.round((d.unallocatedKobo / received) * 100))) : null
   return (
-    <section aria-labelledby="partition" className={tray}>
-      <div className="flex items-center justify-between px-3 py-2">
-        <h2 id="partition" className="text-lg text-ink">Salary partition</h2>
-        <Link to="/splits" className="text-sm font-medium text-brand-700 hover:underline">See rules</Link>
+    <section aria-labelledby="partition" className="rounded-3xl border border-line bg-tray p-2">
+      <div className="flex items-center justify-between px-4 py-3">
+        <h2 id="partition" className="text-xl text-ink">Salary Partition</h2>
+        <Link to="/splits" className="flex items-center gap-1 text-lg text-cta hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+          See rules <Chevron className="size-5" />
+        </Link>
       </div>
-      <div className={`${tableCard} p-5`}>
-        <div className="relative mx-auto size-48">
-          <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden="true">
-            <circle cx="60" cy="60" r={r} fill="none" stroke="#e4e4e4" strokeWidth="10" />
-            <circle cx="60" cy="60" r={r} fill="none" stroke="#33a7f5" strokeWidth="10" strokeLinecap="round"
-              strokeDasharray={`${share * len} ${len}`} />
+      <div className="rounded-[20px] border border-line bg-white px-5 pb-5 pt-10">
+        <div className="relative mx-auto size-[200px]">
+          <svg viewBox="0 0 200 200" className="size-full -rotate-90" aria-hidden="true">
+            <circle cx="100" cy="100" r={r} fill="none" stroke="#e4e4e4" strokeWidth="10" />
+            <circle cx="100" cy="100" r="66" fill="none" stroke="#d0d5dd" strokeWidth="1" strokeDasharray="4 4" />
+            {wl > 0 && <circle cx="100" cy="100" r={r} fill="none" stroke="#33a7f5" strokeWidth="10" strokeLinecap="round" strokeDasharray={`${wl} ${len}`} />}
+            {bl > 0 && <circle cx="100" cy="100" r={r} fill="none" stroke="#1b1b1b" strokeWidth="10" strokeLinecap="round"
+              strokeDasharray={`${bl} ${len}`} strokeDashoffset={-wl} />}
           </svg>
           <div className="absolute inset-0 grid place-content-center text-center">
-            <p className="text-xs text-label">Salary remaining</p>
-            <p className="text-lg font-medium tabular-nums text-ink">₦{d.unallocated}</p>
-            <p className="text-xs text-gain">{leftPct}% left</p>
+            <p className="text-xs text-ink">Salary Remaining</p>
+            <p className="text-2xl font-medium tabular-nums text-ink">₦{wholeNaira(d.unallocated)}</p>
+            {left !== null ? <p className="text-xs text-gain">{left}% left</p> : <p className="text-xs text-label">No salary yet this month</p>}
           </div>
         </div>
-        <dl className="mt-5 grid grid-cols-2 gap-4 text-sm">
-          <div className="border-l-4 border-brand-500 pl-3">
-            <dt className="text-xs text-label">Allocated</dt>
-            <dd className="font-medium tabular-nums text-ink">₦{d.allocated}</dd>
-          </div>
-          <div className="border-l-4 border-line pl-3">
-            <dt className="text-xs text-label">Received</dt>
-            <dd className="font-medium tabular-nums text-ink">₦{d.salaryReceived}</dd>
-          </div>
-        </dl>
+        <div className="mt-8 grid grid-cols-2 gap-4">
+          <Link to="/wallets" className="flex items-center justify-between gap-2 rounded-lg border-l-4 border-cta pl-3 hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+            <span><span className="block text-lg font-medium tabular-nums text-ink">₦{wholeNaira(now?.toWallets ?? '0')}</span> <span className="block text-sm text-label">Wallets</span></span>
+            <Chevron className="size-5 shrink-0" />
+          </Link>
+          <Link to="/beneficiaries" className="flex items-center justify-between gap-2 rounded-lg border-l-4 border-ink pl-3 hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+            <span><span className="block text-lg font-medium tabular-nums text-ink">₦{wholeNaira(now?.toBeneficiaries ?? '0')}</span> <span className="block text-sm text-label">Beneficiaries</span></span>
+            <Chevron className="size-5 shrink-0" />
+          </Link>
+        </div>
       </div>
     </section>
   )
 }
 
+// WalletsCard is the Figma wallet list: each row tinted in its category's
+// colour, with the icon tile, name, category and balance.
 function WalletsCard() {
   const { data: wallets, isError } = useWallets()
   return (
-    <section aria-labelledby="dash-wallets" className={tray}>
-      <div className="flex items-center justify-between px-3 py-2">
-        <h2 id="dash-wallets" className="text-lg text-ink">Wallets</h2>
-        <Link to="/wallets" className="text-sm font-medium text-brand-700 hover:underline">Manage</Link>
+    <section aria-labelledby="dash-wallets" className="rounded-3xl border border-line bg-tray p-2">
+      <div className="flex items-center justify-between px-4 py-3">
+        <h2 id="dash-wallets" className="text-xl text-ink">Wallets</h2>
+        <Link to="/wallets" aria-label="Manage wallets" className="rounded-lg p-1 text-ink hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+          <Chevron className="size-5" />
+        </Link>
       </div>
-      <div className={`${tableCard} p-2`}>
-        {isError && <p role="alert" className="p-3 text-sm text-loss">Couldn't load your wallets.</p>}
-        {wallets?.length === 0 && <p className="p-3 text-sm text-label">No wallets yet.</p>}
-        <ul className="space-y-1.5">
-          {wallets?.map((w) => (
-            <li key={w.id}>
-              <Link to={`/wallets/${encodeURIComponent(w.id)}`}
-                className="flex items-center gap-3 rounded-2xl p-3 hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-                <WalletIcon category={w.category} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-ink">{w.name}</span>
-                  {w.targetKobo !== null && <span className="block text-xs text-label">{w.progressPercent}% of ₦{w.target}</span>}
-                </span>
-                <span className="text-sm font-medium tabular-nums text-ink">₦{w.balance}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  )
-}
-
-function RecentTransactions() {
-  const { data, isError } = useTransactions({})
-  const items = data?.pages[0]?.items.slice(0, 5) ?? []
-  return (
-    <section aria-labelledby="dash-tx" className={tray}>
-      <div className="flex items-center justify-between px-3 py-2">
-        <h2 id="dash-tx" className="text-lg text-ink">Recent transactions</h2>
-        <Link to="/transactions" className="text-sm font-medium text-brand-700 hover:underline">See all</Link>
-      </div>
-      <div className={tableCard}>
-        {isError && <p role="alert" className="p-4 text-sm text-loss">Couldn't load your transactions.</p>}
-        {data && items.length === 0 && <p className="p-4 text-sm text-label">No transactions yet.</p>}
-        <ul aria-label="Recent transactions">
-          {items.map((tx) => <TxRow key={tx.id} tx={tx} />)}
-        </ul>
-      </div>
-    </section>
-  )
-}
-
-function RecentSplits() {
-  const { data: runs, isError } = useSplitHistory()
-  const recent = runs?.slice(0, 3) ?? []
-  return (
-    <section aria-labelledby="dash-splits" className={tray}>
-      <div className="flex items-center justify-between px-3 py-2">
-        <h2 id="dash-splits" className="text-lg text-ink">Recent splits</h2>
-        <Link to="/splits" className="text-sm font-medium text-brand-700 hover:underline">See all</Link>
-      </div>
-      <div className={tableCard}>
-        {isError && <p role="alert" className="p-4 text-sm text-loss">Couldn't load your splits.</p>}
-        {runs && recent.length === 0 && <p className="p-4 text-sm text-label">No splits yet. One runs automatically when salary arrives.</p>}
-        <ul className="text-sm">
-          {recent.map((e) => (
-            <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 last:border-b-0">
-              <span className="text-ink">
-                {formatPaidAt(e.createdAt)} · {e.trigger === 'auto' ? 'Automatic' : 'Run now'} · {runStatus[e.status]}
+      {isError && <p role="alert" className="p-3 text-sm text-loss">Couldn't load your wallets.</p>}
+      {wallets?.length === 0 && <p className="rounded-[20px] bg-white p-4 text-sm text-label">No wallets yet. <Link to="/wallets#new-wallet-form" className="text-cta underline">Create one</Link></p>}
+      <ul className="space-y-1">
+        {wallets?.slice(0, 4).map((w) => (
+          <li key={w.id}>
+            <Link to={`/wallets/${encodeURIComponent(w.id)}`}
+              className={`flex items-center gap-3 rounded-[20px] bg-gradient-to-r ${walletLook(w.category).tint} to-white px-4 py-4 hover:brightness-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}>
+              <WalletIcon category={w.category} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-base text-ink">{w.name}</span>
+                <span className="block text-sm text-label">{walletCategories[w.category] ?? 'Other'}</span>
               </span>
-              <span className="font-medium tabular-nums text-ink">₦{e.allocated}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+              <span className="text-xl tabular-nums text-ink">₦{wholeNaira(w.balance)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }
@@ -425,11 +614,11 @@ function SalaryDaySummary() {
         <p className="mt-1 text-sm text-label">
           The {schedule.day}{ordinal(schedule.day)} of each month
           {schedule.nextExpectedDate && <>. Next expected salary: {formatDate(schedule.nextExpectedDate)} (estimate)</>}.{' '}
-          <Link to="/settings" className="font-medium text-brand-700 underline-offset-2 hover:underline">Change</Link>
+          <Link to="/settings" className="font-medium text-cta underline-offset-2 hover:underline">Change</Link>
         </p>
       ) : (
         <p className="mt-1 text-sm text-label">
-          Not set yet. <Link to="/settings" className="font-medium text-brand-700 underline-offset-2 hover:underline">Set your salary day</Link>
+          Not set yet. <Link to="/settings" className="font-medium text-cta underline-offset-2 hover:underline">Set your salary day</Link>
         </p>
       )}
     </section>

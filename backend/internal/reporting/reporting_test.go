@@ -1069,3 +1069,55 @@ func TestMonthlyFigures(t *testing.T) {
 		t.Fatalf("last month's list has this customer: %v", err)
 	}
 }
+
+// The dashboard's cash-flow chart: per Lagos month, oldest first, money put
+// in wallets and money the bank confirmed paid to beneficiaries.
+func TestCashFlow(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	s := scene{user: e.user(t)}
+	s.rent = e.wallet(t, s.user, "Rent")
+	s.ben = e.beneficiary(t, s.user)
+	e.salary(t, s.user, 10000000)
+	e.rule(t, s.user, splitapp.RuleInput{Name: "Rent", DestinationType: "wallet", DestinationID: s.rent, AmountKind: "fixed", Amount: "30000", Priority: 1})
+	e.rule(t, s.user, splitapp.RuleInput{Name: "Mum", DestinationType: "beneficiary", DestinationID: s.ben, AmountKind: "fixed", Amount: "10000", Priority: 2})
+	if _, err := e.split.RunNow(ctx, s.user, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT id, reference FROM transfers WHERE user_id = $1`, s.user).Scan(&s.transfer, &s.ref); err != nil {
+		t.Fatal(err)
+	}
+
+	flow, err := e.svc.CashFlow(ctx, s.user, 6)
+	if err != nil || len(flow) != 6 {
+		t.Fatalf("cash flow = %+v, %v", flow, err)
+	}
+	this := flow[5]
+	if want := time.Now().In(app.Lagos).Format("2006-01"); this.Month != want {
+		t.Fatalf("last month = %q; want this month %q", this.Month, want)
+	}
+	if this.ToWalletsKobo != 3000000 || this.ToWallets != "30,000.00" || this.ToBeneficiariesKobo != 0 {
+		t.Fatalf("before the bank confirms the transfer: %+v", this)
+	}
+	for i, m := range flow[:5] {
+		if m.ToWalletsKobo != 0 || m.ToBeneficiariesKobo != 0 || m.Month >= flow[i+1].Month {
+			t.Fatalf("month %d = %+v (want empty, oldest first)", i, m)
+		}
+	}
+
+	payload, _ := json.Marshal(map[string]string{"transferId": s.transfer.String()})
+	if err := e.pay.HandleSendTransfer(ctx, payload); err != nil {
+		t.Fatal(err)
+	}
+	e.event(t, s, payapp.PayoutSuccess)
+	if flow, _ = e.svc.CashFlow(ctx, s.user, 6); flow[5].ToBeneficiariesKobo != 1000000 {
+		t.Fatalf("after the transfer is paid: %+v", flow[5])
+	}
+
+	for _, n := range []int{0, 13} {
+		var v app.ValidationError
+		if _, err := e.svc.CashFlow(ctx, s.user, n); !errors.As(err, &v) {
+			t.Fatalf("CashFlow(%d) err = %v; want a validation error", n, err)
+		}
+	}
+}
