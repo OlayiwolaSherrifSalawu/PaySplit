@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { changePassword, closeAccount, updateProfile, type User } from '../api/auth'
 import { ApiError, errorText } from '../api/client'
+import { forgetPush } from '../api/push'
 import { card, primaryButton, quietButton } from './AppShell'
 import { Alert, Field } from './ui'
 
@@ -129,6 +130,7 @@ export function CloseAccount() {
     setError(null)
     try {
       await closeAccount(password)
+      await forgetPush({ server: false }) // the session is gone; unsubscribe here only
       queryClient.setQueryData(['me'], null)
       navigate('/login', { replace: true })
     } catch (err) {

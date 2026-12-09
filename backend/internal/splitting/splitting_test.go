@@ -492,3 +492,23 @@ func TestHistoryBreakdown(t *testing.T) {
 		t.Fatalf("allocated line = %+v", h.Lines[0])
 	}
 }
+
+// A rule saved before M5 could have any priority up to 999 (the API now
+// takes 1-10). It must keep running, and its line records that priority.
+func TestOldRuleAbovePriorityTenStillSplits(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	rent := e.wallet(t, u, "Rent")
+	r := e.rule(t, u, app.RuleInput{Name: "Old rule", DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "1000", Priority: 1}, true)
+	e.exec(t, `UPDATE split_rules SET priority = 50 WHERE id = $1`, r.ID)
+	pay := e.salary(t, u, 500000)
+	if err := e.svc.HandleAutoSplit(context.Background(), autoPayload(u, pay, 500000)); err != nil {
+		t.Fatalf("split with a priority-50 rule: %v", err)
+	}
+	if got := e.balance(t, ledger.KindWallet, rent); got != 100000 {
+		t.Fatalf("rent = %d; want ₦1,000", got)
+	}
+	if n := e.count(t, `SELECT count(*) FROM split_lines WHERE rule_id = $1 AND priority = 50`, r.ID); n != 1 {
+		t.Fatalf("lines with priority 50 = %d", n)
+	}
+}

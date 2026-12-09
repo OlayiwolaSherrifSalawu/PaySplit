@@ -49,3 +49,21 @@ export async function disablePush(): Promise<void> {
   await api<void>('DELETE', '/push/subscriptions', { endpoint: sub.endpoint })
   await sub.unsubscribe()
 }
+
+// forgetPush is the best-effort cleanup when a session ends, so the next
+// person on a shared browser doesn't get this customer's notices. With a
+// session (sign-out) it also tells the server; without one (the account
+// was just closed) it only unsubscribes here, and the server drops the
+// endpoint the next time the push service answers that it's gone.
+export async function forgetPush({ server }: { server: boolean }): Promise<void> {
+  if (!pushSupported()) return
+  try {
+    if (server) {
+      await disablePush()
+      return
+    }
+    await (await currentSubscription())?.unsubscribe()
+  } catch {
+    // never block signing out on this
+  }
+}

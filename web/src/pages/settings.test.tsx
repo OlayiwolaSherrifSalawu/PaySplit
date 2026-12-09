@@ -170,4 +170,47 @@ describe('Settings', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'false')
     Reflect.deleteProperty(navigator, 'serviceWorker')
   })
+
+  // A shared browser: the next person to sign in mustn't get this
+  // customer's money notices.
+  function stubSubscription() {
+    const unsubscribe = vi.fn(async () => true)
+    const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', unsubscribe }
+    vi.stubGlobal('PushManager', function PushManager() {})
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ pushManager: { getSubscription: async () => sub } }) } })
+    return unsubscribe
+  }
+
+  it('sign out removes this browser from push before ending the session', async () => {
+    const unsubscribe = stubSubscription()
+    const calls = mockApi({
+      ...signedIn, ...kyc('in_progress'), ...unsetSalary,
+      'DELETE /api/push/subscriptions': { status: 204 },
+      'POST /api/auth/logout': { status: 204 },
+    })
+    const user = renderAt('/settings')
+    await user.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/login'))
+    const del = calls.findIndex((c) => c.method === 'DELETE' && c.path === '/api/push/subscriptions')
+    const out = calls.findIndex((c) => c.path === '/api/auth/logout')
+    expect(del).toBeGreaterThanOrEqual(0)
+    expect(calls[del].body).toEqual({ endpoint: 'https://fcm.googleapis.com/fcm/send/abc' })
+    expect(del).toBeLessThan(out)
+    expect(unsubscribe).toHaveBeenCalled()
+    Reflect.deleteProperty(navigator, 'serviceWorker')
+  })
+
+  it('closing the account unsubscribes this browser from push', async () => {
+    const unsubscribe = stubSubscription()
+    mockApi({ ...signedIn, ...kyc('approved'), ...unsetSalary, 'GET /api/salary-account': { status: 200, body: { status: 'pending' } }, 'POST /api/auth/me/close': { status: 204 } })
+    const user = renderAt('/settings')
+    const zone = await screen.findByRole('region', { name: 'Close account' })
+    await user.click(within(zone).getByRole('button', { name: 'Close my account' }))
+    await user.type(within(zone).getByLabelText('Password'), 'Salary2026')
+    await user.click(within(zone).getByLabelText(/I understand/))
+    await user.click(within(zone).getByRole('button', { name: 'Close account' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/login'))
+    expect(unsubscribe).toHaveBeenCalled()
+    Reflect.deleteProperty(navigator, 'serviceWorker')
+  })
 })

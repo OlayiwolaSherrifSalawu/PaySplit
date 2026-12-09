@@ -1303,3 +1303,17 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Why a fresh database:** the first run stalled. A leftover container from 7 Dec (`ps-local`, pre-M5 code) is still connected to the dev database and was taking its jobs; it sent the smoke user's verification email from its own logs. A fresh database sidesteps it. The container should be stopped (`docker stop ps-local`); it probably also caused the dead "no sealed ID" provision job seen in the dev DB.
 - **Self-review** against the plan's Review Focus: all five risks have passing tests. Two minors deferred (push to a closed account's browser; a Run Now racing a closure).
 - **Notes:** `docs/learning/M5-notes.md`.
+
+### M5 final review: fresh reviewer on the whole branch, two fixes
+- **Who reviewed:** a separate reviewer agent (most capable model) read all 28 M5 commits against the plan and spec. Verdict: "ready to merge with fixes".
+- **Fix 1, critical: old rules with priority above 10 stopped splitting.** Migration 00015 gave `split_lines.priority` a `CHECK (1–10)`, the range the API takes now. But `split_rules` still allows 1–999, and rules saved before M5 can have any of those values. Every split for such a customer hit the CHECK, the transaction rolled back (no money lost), and the job retried until it died. Run Now returned 500. **Fix:** migration `00020_split_line_priority_range.sql` widens the line's CHECK to 1–999, matching the rule. We don't edit 00015 because migrations that have already run never re-run. **Test:** `TestOldRuleAbovePriorityTenStillSplits` sets a rule to priority 50 in SQL, runs a split, and expects the money moved and the line saved with priority 50. It failed with `split_lines_priority_check` before the fix.
+- **Fix 2, important: push notices outlived sign-out.** On a shared browser, user A turns on push and signs out. User B signs in on the same browser and keeps getting A's salary and transfer notices, with amounts and payee names. (The earlier "the upsert moves it to the new user" only helps if B toggles push.) **Fix:** `forgetPush` in `api/push.ts`.
+  - Sign-out first deletes the endpoint on the server, while the session can still say whose it is, then unsubscribes the browser, then logs out.
+  - Closing an account only unsubscribes in the browser, because the server has already ended the session. The push service then answers "gone", and the server deletes the row the next time it sends.
+  - Both steps are best effort: signing out never waits on push.
+  - **Tests:** `sign out removes this browser from push before ending the session` (the DELETE comes before the logout) and `closing the account unsubscribes this browser from push`. Both failed first.
+- **Re-graded to minor:**
+  - **Withdrawal labels use the wallet's current name.** Wallets are archived, never deleted, so the label never disappears. A rename shows the current nickname, the way banks show account nicknames.
+  - **The history queries scan whole tables.** That's invisible at this data size; an index on `split_lines(entry_id)` is the follow-up.
+  - The other nine minors and every "declined to judge" item are recorded with a ruling.
+- **Suite:** `make -s test`: 37 Go packages ok, 88/88 web tests. Lint 0, build 0, vet clean.
