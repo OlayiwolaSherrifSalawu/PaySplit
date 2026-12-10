@@ -13,7 +13,7 @@ import (
 // go out as integer kobo plus a formatted string, so the browser never does
 // money arithmetic with floats.
 type AccountView struct {
-	Status         string        `json:"status"` // "pending" until the provider has made it
+	Status         string        `json:"status"` // "pending" until the provider has made it, "failed" when it gave up
 	BankName       string        `json:"bankName"`
 	AccountNumber  string        `json:"accountNumber"`
 	AccountName    string        `json:"accountName"`
@@ -33,7 +33,11 @@ func (s *Service) SalaryAccount(ctx context.Context, userID uuid.UUID) (AccountV
 	v := AccountView{Status: "pending", Balance: money.FormatNaira(0), RecentPayments: []PaymentView{}}
 	va, err := s.Store.VirtualAccount(ctx, userID)
 	if errors.Is(err, ErrNotFound) {
-		return v, nil
+		failed, err := s.Store.ProvisionFailed(ctx, userID)
+		if failed {
+			v.Status = "failed"
+		}
+		return v, err
 	}
 	if err != nil {
 		return AccountView{}, err
@@ -52,4 +56,12 @@ func (s *Service) SalaryAccount(ctx context.Context, userID uuid.UUID) (AccountV
 			Amount: money.FormatNaira(p.AmountKobo), PaidAt: p.PaidAt.UTC().Format("2006-01-02T15:04:05Z07:00")})
 	}
 	return v, nil
+}
+
+// RetryProvision tries again to create a salary account that failed (FR-07).
+func (s *Service) RetryProvision(ctx context.Context, userID uuid.UUID) (AccountView, error) {
+	if err := s.Store.RetryProvision(ctx, userID); err != nil {
+		return AccountView{}, err
+	}
+	return s.SalaryAccount(ctx, userID)
 }

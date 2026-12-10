@@ -7,7 +7,7 @@ import { api } from './client'
 
 // Mirrors paymentsapp.AccountView.
 export type SalaryAccount = {
-  status: 'pending' | 'ready'
+  status: 'pending' | 'ready' | 'failed' // failed: the provider couldn't make it
   bankName: string
   accountNumber: string
   accountName: string
@@ -18,6 +18,8 @@ export type SalaryAccount = {
 
 export const useSalaryAccount = (enabled = true) =>
   useQuery({ queryKey: ['salary-account'], queryFn: () => api<SalaryAccount>('GET', '/salary-account'), enabled })
+
+export const retrySalaryAccount = () => api<SalaryAccount>('POST', '/salary-account/retry')
 
 // Same rule as the server's money.ParseNaira: digits, at most 2 decimals.
 // Only used to catch typos early; the server re-checks.

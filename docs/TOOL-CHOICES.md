@@ -132,7 +132,7 @@ Three rules guided every choice:
   - The free web service runs a **Docker image as a long-lived process**, which the in-process job worker needs.
   - It has automatic HTTPS and deploys on every push to `main`.
   - It's configured in `render.yaml`.
-- **Trade-off:** free instances sleep after ~15 minutes of inactivity. A GitHub Actions job pings `/healthz` every 10 minutes, so webhooks and the demo don't hit a cold start.
+- **Trade-off:** free instances sleep after ~15 minutes of inactivity. A GitHub Actions job is scheduled to ping `/healthz` every 10 minutes, but GitHub runs it far less often, so the first request can still be a cold start (~15 s).
 - **Considered:**
   - Vercel: serverless, which makes background jobs awkward.
   - Fly.io and Railway: they need a card or trial credit.
@@ -157,7 +157,7 @@ Three rules guided every choice:
 ### GitHub and GitHub Actions
 - **Why:** the code lives there, and Actions is free for this use.
   - **CI** on every push runs `go vet`, the sqlc drift check, all Go tests (with a real Postgres service), the web tests and the web build.
-  - A **keep-alive** cron pings the server every 10 minutes.
+  - A **keep-alive** cron pings the server (best effort: GitHub delays scheduled runs).
 
 ---
 

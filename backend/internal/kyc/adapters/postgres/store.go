@@ -99,12 +99,20 @@ func (t *tx) Audit(ctx context.Context, e app.AuditEvent) error {
 	if err != nil {
 		return err
 	}
-	uid := e.UserID
+	actor, role := e.UserID, "customer"
+	if e.AdminID != uuid.Nil {
+		actor, role = e.AdminID, "admin"
+	}
 	return t.q.InsertAudit(ctx, kycdb.InsertAuditParams{
-		ActorUserID: &uid, ActorRole: strPtr("customer"), Action: e.Action,
-		TargetType: strPtr("user"), TargetID: strPtr(uid.String()),
+		ActorUserID: &actor, ActorRole: &role, Action: e.Action,
+		TargetType: strPtr("user"), TargetID: strPtr(e.UserID.String()),
 		Ip: strPtr(e.Meta.IP), UserAgent: strPtr(e.Meta.UserAgent), Metadata: b, CreatedAt: e.At,
 	})
+}
+
+func (t *tx) Contact(ctx context.Context, userID uuid.UUID) (string, string, error) {
+	c, err := t.q.Contact(ctx, userID)
+	return c.FirstName, c.Email, notFound(err)
 }
 
 func (t *tx) Enqueue(ctx context.Context, kind string, payload any) error {

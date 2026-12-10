@@ -534,3 +534,123 @@ func TestOldRuleAbovePriorityTenStillSplits(t *testing.T) {
 		t.Fatalf("lines with priority 50 = %d", n)
 	}
 }
+
+// FR-18: a salary is split once, whichever run gets to it first. Run Now
+// after the automatic split must not pay the same rules again out of what's
+// left, and an automatic job that runs after Run Now must not either.
+func TestSalaryIsSplitOnceByAutoOrRunNow(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	u := e.user(t)
+	ben := e.beneficiary(t, u)
+	e.rule(t, u, app.RuleInput{Name: "Mum", DestinationType: "beneficiary", DestinationID: ben, AmountKind: "fixed", Amount: "10000", Priority: 1}, true)
+	transfers := func() int { return e.count(t, `SELECT count(*) FROM transfers WHERE user_id = $1`, u) }
+
+	first := e.salary(t, u, 10000000)
+	if err := e.svc.HandleAutoSplit(ctx, autoPayload(u, first, 10000000)); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := e.svc.Preview(ctx, u); err != nil || p.AvailableKobo != 0 || p.AllocatedKobo != 0 {
+		t.Fatalf("preview after the automatic split = %+v, %v; want nothing to split", p, err)
+	}
+	if _, err := e.svc.RunNow(ctx, u, uuid.New()); !errors.Is(err, app.ErrNothingToSplit) {
+		t.Fatalf("Run Now after the automatic split: %v; want ErrNothingToSplit", err)
+	}
+	if n := transfers(); n != 1 {
+		t.Fatalf("transfers = %d; Mum must be paid once", n)
+	}
+
+	// The next salary: Run Now gets there before the automatic job, and
+	// splits that salary only, not the first one's leftover.
+	second := e.salary(t, u, 5000000)
+	if p, err := e.svc.Preview(ctx, u); err != nil || p.AvailableKobo != 5000000 {
+		t.Fatalf("preview of the new salary = %+v, %v", p, err)
+	}
+	run, err := e.svc.RunNow(ctx, u, uuid.New())
+	if err != nil || run.BaseKobo != 5000000 || run.AvailableKobo != 5000000 {
+		t.Fatalf("run = %+v, %v; want only the new ₦50,000", run, err)
+	}
+	if err := e.svc.HandleAutoSplit(ctx, autoPayload(u, second, 5000000)); err != nil {
+		t.Fatal(err)
+	}
+	if n := transfers(); n != 2 {
+		t.Fatalf("transfers = %d; want one per salary", n)
+	}
+}
+
+// A run that allocated nothing didn't split the salary: after fixing the
+// rule, Run Now can still split it.
+func TestRunThatAllocatedNothingCanBeRunAgain(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	u := e.user(t)
+	rent := e.wallet(t, u, "Rent")
+	r := e.rule(t, u, app.RuleInput{Name: "Rent", DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "999999", Priority: 1}, true)
+	pay := e.salary(t, u, 10000000)
+	if err := e.svc.HandleAutoSplit(ctx, autoPayload(u, pay, 10000000)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.UpdateRule(ctx, u, r.ID, app.RuleInput{Name: "Rent", AmountKind: "fixed", Amount: "30000", Priority: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if run, err := e.svc.RunNow(ctx, u, uuid.New()); err != nil || run.AllocatedKobo != 3000000 {
+		t.Fatalf("run = %+v, %v", run, err)
+	}
+	if err := e.svc.HandleAutoSplit(ctx, autoPayload(u, pay, 10000000)); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.balance(t, ledger.KindWallet, rent); got != 3000000 {
+		t.Fatalf("rent = %d", got)
+	}
+}
+
+// FR-06: saved rules don't run while the customer must verify again; the
+// salary waits, and Run Now can split it once they're approved.
+func TestRulesWaitWhileReverificationRequired(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	u := e.user(t)
+	rent := e.wallet(t, u, "Rent")
+	e.rule(t, u, app.RuleInput{Name: "Rent", DestinationType: "wallet", DestinationID: rent, AmountKind: "fixed", Amount: "100", Priority: 1}, true)
+	e.exec(t, `INSERT INTO kyc_cases (user_id, status) VALUES ($1, 'reverification_required')`, u)
+	pay := e.salary(t, u, 100000)
+	if err := e.svc.HandleAutoSplit(ctx, autoPayload(u, pay, 100000)); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.balance(t, ledger.KindWallet, rent); got != 0 {
+		t.Fatalf("rent = %d; nothing may move", got)
+	}
+	e.exec(t, `UPDATE kyc_cases SET status = 'approved' WHERE user_id = $1`, u)
+	if run, err := e.svc.RunNow(ctx, u, uuid.New()); err != nil || run.AllocatedKobo != 10000 {
+		t.Fatalf("after approval: %+v, %v", run, err)
+	}
+}
+
+// FR-26: who changed a rule, and when, is in the audit log.
+func TestRuleChangesAreAudited(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	u := e.user(t)
+	r := e.rule(t, u, app.RuleInput{Name: "Rent", DestinationType: "wallet", DestinationID: e.wallet(t, u, "Rent"), AmountKind: "fixed", Amount: "100", Priority: 1}, true)
+	if _, err := e.svc.UpdateRule(ctx, u, r.ID, app.RuleInput{Name: "Rent", AmountKind: "fixed", Amount: "200", Priority: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SetStatus(ctx, u, r.ID, "paused"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.DeleteRule(ctx, u, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"rule.created", "rule.activated", "rule.updated", "rule.paused", "rule.deleted"} {
+		if n := e.count(t, `SELECT count(*) FROM audit_events WHERE actor_user_id = $1 AND action = $2 AND target_id = $3`, u, action, r.ID.String()); n != 1 {
+			t.Errorf("%s: %d audit rows; want 1", action, n)
+		}
+	}
+	// A refused change leaves no row.
+	if err := e.svc.DeleteRule(ctx, u, r.ID); !errors.Is(err, app.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM audit_events WHERE actor_user_id = $1 AND action = 'rule.deleted'`, u); n != 1 {
+		t.Errorf("refused delete was audited: %d rows", n)
+	}
+}

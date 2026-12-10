@@ -172,6 +172,14 @@ func (t *tx) EnqueueAt(ctx context.Context, kind string, payload any, runAt time
 	return jobs.EnqueueAt(ctx, t.db, kind, payload, runAt)
 }
 
+func (s *Store) ProvisionFailed(ctx context.Context, userID uuid.UUID) (bool, error) {
+	return jobs.UserJobDead(ctx, s.db, app.KindProvisionAccount, userID.String())
+}
+
+func (s *Store) RetryProvision(ctx context.Context, userID uuid.UUID) error {
+	return jobs.ReviveUserJob(ctx, s.db, app.KindProvisionAccount, userID.String())
+}
+
 func (s *Store) RecordAttempt(ctx context.Context, id uuid.UUID, at time.Time) error {
 	return s.q.RecordAttempt(ctx, paymentsdb.RecordAttemptParams{ID: id, LastAttemptAt: &at})
 }

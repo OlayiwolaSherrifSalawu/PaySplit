@@ -4,12 +4,14 @@ package kychttp
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	identityhttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/http"
 	identitydomain "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/domain"
@@ -36,7 +38,8 @@ func NewHandler(svc *kycapp.Service, hops int, log *slog.Logger) *Handler {
 	return &Handler{svc: svc, hops: hops, log: log}
 }
 
-// Mount adds the customer-only KYC routes. It must not call api.Use: the
+// Mount adds the customer's KYC routes and the admin's two review actions
+// (FR-05). It must not call api.Use: the
 // identity handler has already added routes to api, and chi panics on Use
 // after routes. A Group gets its own middleware stack instead.
 func (h *Handler) Mount(api chi.Router) {
@@ -46,6 +49,12 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Put("/kyc/profile", h.profile)
 		r.Post("/kyc/identity", h.identity)
 		r.Post("/kyc/selfie", h.selfie)
+		r.Post("/kyc/review", h.requestReview)
+	})
+	api.Group(func(r chi.Router) {
+		r.Use(identityhttp.RequireRole(identitydomain.RoleAdmin))
+		r.Post("/admin/users/{id}/kyc/reverify", h.adminReview(h.svc.Reverify))
+		r.Post("/admin/users/{id}/kyc/decline-review", h.adminReview(h.svc.DeclineReview))
 	})
 }
 
@@ -110,6 +119,25 @@ func (h *Handler) selfie(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, r, v, err)
 }
 
+func (h *Handler) requestReview(w http.ResponseWriter, r *http.Request) {
+	a, meta := h.applicant(r)
+	v, err := h.svc.RequestReview(r.Context(), a, meta)
+	h.reply(w, r, v, err)
+}
+
+func (h *Handler) adminReview(do func(ctx context.Context, adminID, userID uuid.UUID, meta kycapp.RequestMeta) (kycapp.View, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			h.writeErr(w, r, kycapp.ErrNotFound)
+			return
+		}
+		admin, meta := h.applicant(r)
+		v, err := do(r.Context(), admin.UserID, id, meta)
+		h.reply(w, r, v, err)
+	}
+}
+
 // decodeSelfie checks the image before it costs a provider call or an
 // attempt. The magic-bytes check is cheap insurance, not image validation:
 // the provider does the real analysis.
@@ -142,6 +170,10 @@ func (h *Handler) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.As(err, &ve):
 		httpserver.WriteError(w, http.StatusBadRequest, "validation_failed", "Please fix the highlighted fields.", ve.Fields)
+	case errors.Is(err, kycapp.ErrNotFound):
+		httpserver.WriteError(w, http.StatusNotFound, "not_found", "Not found.", nil)
+	case errors.Is(err, domain.ErrNotReviewable):
+		httpserver.WriteError(w, http.StatusConflict, "kyc_not_reviewable", "That can't be done from the current verification status.", nil)
 	case errors.Is(err, domain.ErrWrongStep):
 		httpserver.WriteError(w, http.StatusConflict, "wrong_step", "Finish the earlier verification steps first.", nil)
 	case errors.Is(err, domain.ErrCaseClosed):

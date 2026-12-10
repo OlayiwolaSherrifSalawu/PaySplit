@@ -42,3 +42,15 @@ func Backoff(attempt int) time.Duration {
 	}
 	return min(time.Duration(1<<attempt)*time.Second, time.Hour)
 }
+
+// UserJobDead says whether a customer's job of this kind ran out of tries
+// and nothing is queued to replace it.
+func UserJobDead(ctx context.Context, db DBTX, kind string, userID string) (bool, error) {
+	return jobsdb.New(db).UserJobDead(ctx, jobsdb.UserJobDeadParams{Kind: kind, UserID: userID})
+}
+
+// ReviveUserJob queues a customer's dead job again, with fresh tries. It
+// does nothing when no such job is dead.
+func ReviveUserJob(ctx context.Context, db DBTX, kind string, userID string) error {
+	return jobsdb.New(db).ReviveUserJob(ctx, jobsdb.ReviveUserJobParams{Kind: kind, UserID: userID, RunAt: time.Now()})
+}

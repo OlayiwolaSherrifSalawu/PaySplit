@@ -64,6 +64,7 @@ type Tx interface {
 	RecordCheck(ctx context.Context, c Check) error
 	Audit(ctx context.Context, e AuditEvent) error
 	Enqueue(ctx context.Context, kind string, payload any) error
+	Contact(ctx context.Context, userID uuid.UUID) (firstName, email string, err error)
 	// FingerprintInUse: is this ID already bound to another user's case?
 	FingerprintInUse(ctx context.Context, fingerprint []byte, except uuid.UUID) (bool, error)
 	// CountChecksSince counts this user's provider calls (all outcomes).
@@ -82,7 +83,8 @@ type Check struct {
 }
 
 type AuditEvent struct {
-	UserID   uuid.UUID
+	UserID   uuid.UUID // the customer it's about
+	AdminID  uuid.UUID // the admin who did it; zero when the customer did
 	Action   string
 	Meta     RequestMeta
 	Metadata map[string]any

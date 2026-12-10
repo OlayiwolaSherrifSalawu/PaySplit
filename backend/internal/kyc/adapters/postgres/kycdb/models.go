@@ -197,6 +197,11 @@ type SplitExecution struct {
 	RequestID       *uuid.UUID
 }
 
+type SplitExecutionPayment struct {
+	SalaryPaymentID uuid.UUID
+	ExecutionID     uuid.UUID
+}
+
 type SplitLine struct {
 	ID               uuid.UUID
 	ExecutionID      uuid.UUID

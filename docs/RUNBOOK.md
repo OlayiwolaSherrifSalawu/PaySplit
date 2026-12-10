@@ -132,7 +132,7 @@ The admin is created verified and audited as `admin.created` (`via: cli`). They 
 
 ### Keep-alive
 
-Render's free plan sleeps after about 15 minutes idle and takes about a minute to wake. [keepalive.yml](../.github/workflows/keepalive.yml) pings `/healthz` every 10 minutes. It needs the repository **variable** `APP_URL` set to the Render URL. While the instance sleeps, the job worker sleeps too, so queued jobs (and the monthly summary) run when it wakes.
+Render's free plan sleeps after about 15 minutes idle and takes about a minute to wake. [keepalive.yml](../.github/workflows/keepalive.yml) is scheduled to ping `/healthz` every 10 minutes, but GitHub delays and drops scheduled runs (often to once or twice a day), so don't rely on it: open the site yourself before a demo. It needs the repository **variable** `APP_URL` set to the Render URL. While the instance sleeps, the job worker sleeps too, so queued jobs (and the monthly summary) run when it wakes.
 
 ---
 

@@ -4,6 +4,7 @@ import { statusLabel, useKyc } from '../api/kyc'
 import { useSalaryAccount, wholeNaira } from '../api/money'
 import { useWallets, walletCategories } from '../api/wallets'
 import { AppShell, PageHeader, Pill } from '../components/AppShell'
+import { AccountFailed } from '../components/AccountFailed'
 import { CopyButton } from '../components/CopyButton'
 import { NotificationPrefs } from '../components/NotificationPrefs'
 import { CloseAccount, PasswordForm, ProfileForm } from '../components/ProfileForms'
@@ -83,6 +84,7 @@ function AccountDetails({ approved }: { approved: boolean }) {
       <div className="rounded-[20px] border border-line bg-white p-4">
         {!approved && <p className="text-sm text-label">Your salary account appears here once your identity is verified.</p>}
         {approved && acct?.status === 'pending' && <p className="text-sm text-label">Your salary account is being set up.</p>}
+        {approved && acct?.status === 'failed' && <AccountFailed />}
         {approved && acct?.status === 'ready' && (
           <dl className="space-y-4">
             <div>

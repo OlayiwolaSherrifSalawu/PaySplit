@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Assessment documents (confidential)
+Copy of *.pdf
+
 # Built frontend (embedded into the Go binary at build time)
 backend/internal/platform/webui/dist/*
 !backend/internal/platform/webui/dist/.gitkeep

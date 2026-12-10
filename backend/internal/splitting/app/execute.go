@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -154,7 +155,18 @@ func executionView(e Execution) ExecutionView {
 	return v
 }
 
-// Preview shows what Run Now would do with the current salary balance. It
+// unsplit is the salary Run Now may split: the payments no run has split
+// yet (FR-18), never more than the balance. What an earlier split left
+// over is not in it: that salary has had its run.
+func unsplit(payments []SalaryPayment, balance int64) (ids []uuid.UUID, kobo int64) {
+	for _, p := range payments {
+		ids = append(ids, p.ID)
+		kobo += p.AmountKobo
+	}
+	return ids, max(min(kobo, balance), 0)
+}
+
+// Preview shows what Run Now would do with the salary not split yet. It
 // takes no lock: Run Now re-plans under the lock, so a preview can only be
 // out of date, never cause a double allocation.
 func (s *Service) Preview(ctx context.Context, userID uuid.UUID) (PreviewView, error) {
@@ -166,8 +178,13 @@ func (s *Service) Preview(ctx context.Context, userID uuid.UUID) (PreviewView, e
 	if err != nil {
 		return PreviewView{}, err
 	}
-	lines, total := plan(balance, balance, rules)
-	v := PreviewView{AvailableKobo: balance, Available: money.FormatNaira(balance), AllocatedKobo: total,
+	payments, err := s.Store.UnsplitPayments(ctx, userID)
+	if err != nil {
+		return PreviewView{}, err
+	}
+	_, available := unsplit(payments, balance)
+	lines, total := plan(available, available, rules)
+	v := PreviewView{AvailableKobo: available, Available: money.FormatNaira(available), AllocatedKobo: total,
 		Allocated: money.FormatNaira(total), Lines: make([]LineView, 0, len(lines))}
 	for _, p := range lines {
 		v.Lines = append(v.Lines, lineView(record(p, 0)))
@@ -175,7 +192,8 @@ func (s *Service) Preview(ctx context.Context, userID uuid.UUID) (PreviewView, e
 	return v, nil
 }
 
-// RunNow splits the whole current salary balance (base = available).
+// RunNow splits every salary payment no run has split yet (base =
+// available = their total). Salary already split is never split again.
 func (s *Service) RunNow(ctx context.Context, userID, requestID uuid.UUID) (ExecutionView, error) {
 	e, err := s.execute(ctx, userID, TriggerManual, nil, &requestID, 0)
 	return executionView(e), err
@@ -197,7 +215,7 @@ func (s *Service) HandleAutoSplit(ctx context.Context, payload json.RawMessage) 
 		return fmt.Errorf("splitting: decode auto split job: %w", err)
 	}
 	_, err := s.execute(ctx, job.UserID, TriggerAuto, &job.SalaryPaymentID, nil, job.AmountKobo)
-	if errors.Is(err, ErrAlreadySplit) || errors.Is(err, ErrNoActiveRules) || errors.Is(err, ErrAccountClosed) {
+	if errors.Is(err, ErrAlreadySplit) || errors.Is(err, ErrNoActiveRules) || errors.Is(err, ErrAccountClosed) || errors.Is(err, ErrNotVerified) {
 		return nil
 	}
 	return err
@@ -214,8 +232,8 @@ func record(p planned, pos int) LineRecord {
 
 // execute runs the active rules in one transaction, under the salary
 // account lock, so two runs for the same customer (auto and Run Now, or
-// two Run Now clicks) go one after the other and the second sees what the
-// first left. base 0 means "the whole balance" (Run Now).
+// two Run Now clicks) go one after the other. Each salary payment is split
+// by one run only, whichever comes first (FR-18). base is ignored for Run Now.
 //
 // A Run Now request ID that already made a run returns that run. The check
 // is under the lock and before the balance check, so a retry after a
@@ -237,6 +255,15 @@ func (s *Service) execute(ctx context.Context, userID uuid.UUID, trigger string,
 		if closed {
 			return ErrAccountClosed
 		}
+		// Rules saved while verified don't run while the customer must
+		// verify again (FR-06). The salary waits; Run Now can split it later.
+		held, err := tx.NotVerified(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if held {
+			return ErrNotVerified
+		}
 		if request != nil {
 			prev, err := tx.ExecutionByRequest(ctx, userID, *request)
 			if err == nil {
@@ -247,11 +274,21 @@ func (s *Service) execute(ctx context.Context, userID uuid.UUID, trigger string,
 				return err
 			}
 		}
+		payments, err := tx.UnsplitPayments(ctx, userID)
+		if err != nil {
+			return err
+		}
+		var splitting []uuid.UUID
 		if trigger == TriggerManual {
-			if available <= 0 {
+			if splitting, available = unsplit(payments, available); available == 0 {
 				return ErrNothingToSplit
 			}
 			base = available
+		} else {
+			if !slices.ContainsFunc(payments, func(p SalaryPayment) bool { return p.ID == *payment }) {
+				return ErrAlreadySplit
+			}
+			splitting = []uuid.UUID{*payment}
 		}
 		rules, err := tx.Rules(ctx, userID, true)
 		if err != nil {
@@ -267,6 +304,13 @@ func (s *Service) execute(ctx context.Context, userID uuid.UUID, trigger string,
 		// salary payment stops a repeat before any money moves.
 		if e.ID, e.CreatedAt, err = tx.InsertExecution(ctx, e); err != nil {
 			return err
+		}
+		// A run that moved nothing leaves the salary unsplit, so Run Now can
+		// still split it once the rules are fixed.
+		if total > 0 {
+			if err := tx.MarkSplit(ctx, e.ID, splitting); err != nil {
+				return err
+			}
 		}
 		for i, p := range lines {
 			l := record(p, i+1)

@@ -342,9 +342,9 @@
 
 **Hold:** 1 s
 
-## Scene 18 — Split Rules: allocation, split history and the skip rule
+## Scene 18 — Split Rules: allocation, split history and Run Now
 
-**Narration:** Split history shows each rule's turn, in priority order. Rules are paid in full or skipped, never part paid. A preview of another run shows it: Rent fits, but Savings and Mum are skipped for insufficient funds instead of overdrawing. Nothing moves until confirmed, so John cancels.
+**Narration:** Split history shows each rule's turn, in priority order. Rules are paid in full or skipped, never part paid. And each salary is split once: pressing Run Now again finds no new salary, so nobody is paid twice.
 
 **Screen:** `customer` · http://localhost:8081/splits
 
@@ -353,8 +353,7 @@
 2. Wait for the allocation panel: "Monthly Salary Baseline" ₦350,000, "Total Allocated" ₦222,500, "Spend Account Remainder" ₦127,500, and "Allocation Progress: 64% of Salary". Hold 1.5 s.
 3. Scroll to "Split history": "Automatic · Successful", the totals "Available to split", "To wallets", "To beneficiaries" and "Left in salary", and the lines "#1 Rent", "#2 Savings" and "#3 Mum" ("₦50,000.00 requested → ₦50,000.00 moved · Sent").
 4. In the "Run now" card, click button "Preview split".
-5. Wait for "₦120,000.00 of ₦127,500.00 will move." and the lines "Skipped: not enough money (needed ₦19,125.00)" for Savings and "Skipped: not enough money (needed ₦50,000.00)" for Mum. Hold 2 s.
-6. Click button "Cancel" (**exact**) in the Run now card.
+5. Wait for "There is no new salary to split." Hold 2 s.
 
 **Hold:** 0.5 s
 

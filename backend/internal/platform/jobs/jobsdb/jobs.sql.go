@@ -108,3 +108,40 @@ func (q *Queries) RetryJob(ctx context.Context, arg RetryJobParams) error {
 	)
 	return err
 }
+
+const reviveUserJob = `-- name: ReviveUserJob :exec
+UPDATE jobs SET status = 'pending', attempts = 0, run_at = $2, last_error = NULL
+WHERE id = (SELECT max(d.id) FROM jobs d WHERE d.kind = $1 AND d.payload->>'userId' = $3::text AND d.status = 'dead')
+  AND NOT EXISTS (SELECT 1 FROM jobs p WHERE p.kind = $1 AND p.payload->>'userId' = $3::text AND p.status = 'pending')
+`
+
+type ReviveUserJobParams struct {
+	Kind   string
+	RunAt  time.Time
+	UserID string
+}
+
+// Gives a customer's dead job of this kind a fresh set of tries: the
+// newest one, and only while none is waiting.
+func (q *Queries) ReviveUserJob(ctx context.Context, arg ReviveUserJobParams) error {
+	_, err := q.db.Exec(ctx, reviveUserJob, arg.Kind, arg.RunAt, arg.UserID)
+	return err
+}
+
+const userJobDead = `-- name: UserJobDead :one
+SELECT (EXISTS (SELECT 1 FROM jobs j WHERE j.kind = $1 AND j.payload->>'userId' = $2::text AND j.status = 'dead')
+    AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = $1 AND j.payload->>'userId' = $2::text AND j.status = 'pending'))::boolean AS dead
+`
+
+type UserJobDeadParams struct {
+	Kind   string
+	UserID string
+}
+
+// Has this customer's job of this kind run out of tries, with none waiting?
+func (q *Queries) UserJobDead(ctx context.Context, arg UserJobDeadParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userJobDead, arg.Kind, arg.UserID)
+	var dead bool
+	err := row.Scan(&dead)
+	return dead, err
+}

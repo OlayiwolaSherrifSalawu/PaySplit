@@ -16,7 +16,7 @@ const (
 	maxLimit     = 100
 	salaryLabel  = "Salary account"
 	// FailedNextStep tells the customer what happens after a failed transfer.
-	FailedNextStep = "The money is back in your salary account. It will be included in your next split, or you can run a split now."
+	FailedNextStep = "The money is back in your salary account. It stays there and is available to your next split."
 )
 
 // TxFilter narrows the transaction list (FR-22). Zero values mean "any".

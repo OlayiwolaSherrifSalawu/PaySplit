@@ -75,8 +75,8 @@ Every success returns the KYC view:
  "idMasked": "…6789", "attemptsLeft": 3, "lastFailure": ""}
 ```
 
-- `status`: `not_started`, `in_progress`, `action_required`, `approved`, `rejected` (`pending_review` and `reverification_required` are defined but never set).
-- `nextStep`: `profile`, `identity`, `selfie`, `done`, `support`.
+- `status`: `not_started`, `in_progress`, `action_required`, `approved`, `rejected`, `pending_review`, `reverification_required`.
+- `nextStep`: `profile`, `identity`, `selfie`, `done`, `support`, `wait` (under review).
 - `lastFailure`: `not_found`, `name_mismatch`, `dob_mismatch`, `id_in_use`, `not_live`, `face_mismatch`, or `""`.
 
 | Method | Path | Body | Notable errors |
@@ -85,6 +85,7 @@ Every success returns the KYC view:
 | PUT | `/kyc/profile` | `{country, phone}` (country `NG`, Nigerian mobile) | 400, 409 `kyc_closed`, 409 `verification_in_progress` |
 | POST | `/kyc/identity` | `{idType: "bvn"\|"nin", number: 11 digits, dob: "YYYY-MM-DD"}` | 400, 409 `wrong_step`, 409 `kyc_closed`, 409 `id_in_use`, 409 `verification_in_progress`, 429 `rate_limited`, 503 `provider_unavailable` |
 | POST | `/kyc/selfie` | `{idType, number, image}` (`image` is base64 JPEG, no `data:` prefix, ≤ 700 KB decoded; `number` must be the ID that passed) | same as identity |
+| POST | `/kyc/review` | none: a rejected customer asks for a review | 409 `kyc_not_reviewable` |
 
 A failed identity or selfie check is still a 200. Read `status`, `attemptsLeft` and `lastFailure`. Provider errors (503) don't use an attempt.
 
@@ -98,7 +99,8 @@ Source: [payments/adapters/http](../backend/internal/payments/adapters/http).
 |---|---|---|---|---|---|
 | GET | `/salary-schedule` | customer | none | 200 `{day, nextExpectedDate, awaiting, awaitingDate?}` (`day: 0` and empty date when unset) | none |
 | PUT | `/salary-schedule` | customer | `{day}` (1 to 31) | 200 same shape | 400 |
-| GET | `/salary-account` | customer | none | 200 `{status: "pending"\|"ready", bankName, accountNumber, accountName, balanceKobo, balance, recentPayments: [{reference, amountKobo, amount, paidAt}]}` (last 5) | none |
+| GET | `/salary-account` | customer | none | 200 `{status: "pending"\|"ready"\|"failed", bankName, accountNumber, accountName, balanceKobo, balance, recentPayments: [{reference, amountKobo, amount, paidAt}]}` (last 5) | none |
+| POST | `/salary-account/retry` | customer | none | 200 same shape. Tries a `failed` account again | none |
 
 The salary day is display only. Nothing is triggered by it. `awaiting` is true once this month's expected date has passed with no salary since.
 
@@ -201,7 +203,7 @@ Execution shape: `{id, trigger: "auto"|"manual", status: "successful"|"partial"|
 
 Line shape: `{priority, ruleId, destinationType, destinationLabel, requestedKobo, requested, allocatedKobo, allocated, outcome, reason, transferStatus?, entryId}`. `outcome` is `allocated`, `skipped_insufficient_funds`, `skipped_nothing_to_allocate` or `skipped_destination_unavailable`.
 
-**Run Now idempotency:** the browser makes `requestId` when the preview opens. A retry with the same ID returns the first run (unique `(user_id, request_id)`). Concurrent runs for one customer are serialized by a lock on their salary account.
+**Run Now idempotency:** the browser makes `requestId` when the preview opens. A retry with the same ID returns the first run (unique `(user_id, request_id)`). Concurrent runs for one customer are serialized by a lock on their salary account. A run splits only salary payments that no run has split yet, so Run Now after an automatic split answers 409 `nothing_to_split`; the preview then has `availableKobo: 0`.
 
 ---
 
@@ -262,7 +264,7 @@ Events: `salary_received`, `split_summary`, `transfer_receipt`, `monthly_summary
 
 ## Admin
 
-All routes need role `admin`. Every one is read-only except the pay-in.
+All routes need role `admin`. Every one is read-only except the pay-in and the two KYC review actions.
 
 | Method | Path | Query / body | Success | Notable errors |
 |---|---|---|---|---|
@@ -276,11 +278,13 @@ All routes need role `admin`. Every one is read-only except the pay-in.
 | GET | `/admin/users/{id}/splits` | none | 200 `{executions}` | none |
 | GET | `/admin/salary-payments` | `?q=&from=&to=&splitStatus=successful\|partial\|pending\|failed\|not_split&page=` | 200 `{items: [{id, userId, customer, email, amountKobo, amount, providerReference, paidAt, splitStatus, test}], page, pages, total}` | 400 |
 | GET | `/admin/pay-ins` | none | 200 `{runs: [...]}` (latest 20) | none |
-| GET | `/admin/pay-ins/{id}` | none | 200 `{id, admin, userId, customer, amountKobo, amount, reference, outcome, createdAt, salaryConfirmed, split}` (`split` is `null` until the auto split has run) | 404 |
+| GET | `/admin/pay-ins/{id}` | none | 200 `{id, admin, userId, customer, amountKobo, amount, reference, outcome, createdAt, salaryConfirmed, split}` (`split` is `null` until the salary has been split) | 404 |
+| POST | `/admin/users/{id}/kyc/reverify` | none | 200 KYC view. The customer must verify again | 404, 409 `kyc_not_reviewable` |
+| POST | `/admin/users/{id}/kyc/decline-review` | none | 200 KYC view. A review stays rejected | 404, 409 `kyc_not_reviewable` |
 | POST | `/admin/pay-ins` | `{userId, amount}` | 200 `{id, outcome, reference}` | 400 (`userId` not a UUID, bad amount, over ₦10,000,000), 403 `kyc_required` (not approved, closed, unknown, or not a customer), 409 `no_salary_account` |
 
 User row: `{id, name, email, kycStatus, closed, eligible, ineligibleReason, createdAt, country, idType, salaryAccount: {bankName, accountNumber (masked), accountName} | null, totalPaidKobo, totalPaid, salaryDay, lastSalaryKobo, lastSalary, paidThisMonth}`.
 
 **Pay-in idempotency:** each call makes a new `SIM-<uuid>` reference, so two clicks are two pay-ins. The salary itself goes through the webhook path, so the reference can only be credited once.
 
-**Audit:** `GET /admin/users/{id}` writes `admin_viewed_user` to `audit_events` before it answers. The other per-user admin routes don't write an audit row; the admin web app opens them from the audited detail page.
+**Audit:** `GET /admin/users/{id}` writes `admin_viewed_user` to `audit_events` before it answers. Reading any other part of a customer's data writes `admin_viewed_user_<what>`.

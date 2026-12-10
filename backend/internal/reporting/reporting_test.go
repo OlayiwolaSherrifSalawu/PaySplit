@@ -667,6 +667,7 @@ func TestWalletActivityTotals(t *testing.T) {
 	if _, err := e.split.UpdateRule(ctx, u, r.ID, splitapp.RuleInput{Name: "Rent", AmountKind: "fixed", Amount: "10000", Priority: 1}); err != nil {
 		t.Fatal(err)
 	}
+	e.salary(t, u, 10000000) // Run Now splits a new salary, never the same one again (FR-18)
 	if _, err := e.split.RunNow(ctx, u, uuid.New()); err != nil {
 		t.Fatal(err)
 	}

@@ -1705,3 +1705,22 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - `TestCloseAccountWaitsForMoneyArriving`: a credit holds the lock, Close is pressed, and Close must still be waiting 300 ms later. Before the fix it closed at once with no error. Once the credit commits, Close refuses with "Move the money out…".
   - `TestClosedAccountCreditsNobody`: a webhook for a closed account posts nothing and queues no job.
 - **The auto-split on a closed account (review item 12):** a split now checks, under the same salary-account lock, whether the account is closed. If it is, nothing moves and the job finishes without retrying. With credits already refusing closed accounts this is a second line of defence: it covers a split queued just before the close. Test (failed first): `TestAutoSplitSkipsClosedAccount`. Before the fix, the Rent wallet got ₦30,000 from a closed account.
+
+### M6 step 21: Run Now can't split a salary twice, and the last PRD gaps
+- **Run Now (FR-18):** after the automatic split, Run Now used to split what was left again, so a fixed beneficiary could be paid twice from one salary.
+  - **Now each salary payment is split once**, by whichever run gets to it first. A new table, `split_execution_payments`, has the salary payment as its primary key, so the database refuses a second run.
+  - Run Now adds up the salary payments no run has split and splits only that. None left: "There is no new salary to split."
+  - An automatic job that runs after Run Now finds its salary taken and stops.
+  - A run that moved nothing (every rule skipped) doesn't use the salary up: fix the rule, then Run Now.
+  - The migration fills the table in for old runs.
+  - **Cost:** leftovers, and money back from a failed transfer, wait for the next salary. The failed-transfer message now says that.
+- **Verification (FR-05):** the two statuses nothing ever set are real now.
+  - A rejected customer can press "Ask for a review" (Pending review).
+  - An admin can press "Ask to verify again" (Re-verification required) or "Decline review", on the customer's Profile & Verification tab. Both are audited and the customer is told.
+  - While someone must verify again, their rules don't run, not even automatically. The salary waits, and Run Now splits it after approval.
+  - The ID stays linked to them meanwhile, so nobody else can claim it.
+- **Salary account failed (FR-07):** if the provider couldn't make the account after every try, the customer is told and gets a "Try again" button. Before, it said "being set up" for ever.
+- **Audit log (FR-26):** adding, editing or removing a beneficiary, and creating, editing, activating, pausing or deleting a rule, writes an audit row in the same transaction. Account numbers are masked.
+- **Docs:** README counts and claims, the two review reports (a "Status since this review" table on top), API, architecture and data model. The confidential PDFs are in `.gitignore`.
+- **Tests (failed first):** `TestSalaryIsSplitOnceByAutoOrRunNow`, `TestRunThatAllocatedNothingCanBeRunAgain`, `TestRulesWaitWhileReverificationRequired`, `TestRuleChangesAreAudited`, `TestBeneficiaryChangesAreAudited`, `TestProvisionFailedIsShownAndCanBeRetried`, `TestReviewThenReverify` and friends. Go 397 test functions, web 148/148.
+- **Demo video:** scene 18 was recorded before this fix. It previews a second run after the automatic split, which the app no longer offers.

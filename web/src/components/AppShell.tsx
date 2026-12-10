@@ -168,7 +168,8 @@ function SalaryAccountLines() {
   if (acct.status !== 'ready') {
     return (
       <p className="px-5 py-4 text-sm text-label">
-        {kyc.status === 'approved' ? 'Your account number is being set up' : 'Your account number comes after verification'}
+        {acct.status === 'failed' ? "We couldn't set up your account number. Try again from your dashboard."
+          : kyc.status === 'approved' ? 'Your account number is being set up' : 'Your account number comes after verification'}
       </p>
     )
   }

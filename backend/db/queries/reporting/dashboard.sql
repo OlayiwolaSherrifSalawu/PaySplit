@@ -23,9 +23,9 @@ SELECT
      WHERE la.kind = 'salary' AND la.owner_id = @user_id::uuid)::bigint AS unallocated,
     (SELECT count(*) FROM split_rules r
      WHERE r.user_id = @user_id::uuid AND r.status = 'active' AND r.deleted_at IS NULL)::int AS active_rules,
-    -- a salary that no split has run on since it arrived: only then does
-    -- the dashboard offer Run Now, so leftovers aren't split twice
+    -- a salary no run has split yet: only then does the dashboard offer
+    -- Run Now, which splits exactly those payments (FR-18)
     EXISTS (SELECT 1 FROM salary_payments sp
             WHERE sp.user_id = @user_id::uuid
-              AND NOT EXISTS (SELECT 1 FROM split_executions e
-                              WHERE e.user_id = @user_id::uuid AND e.created_at >= sp.created_at))::bool AS unsplit_salary;
+              AND NOT EXISTS (SELECT 1 FROM split_execution_payments x
+                              WHERE x.salary_payment_id = sp.id))::bool AS unsplit_salary;

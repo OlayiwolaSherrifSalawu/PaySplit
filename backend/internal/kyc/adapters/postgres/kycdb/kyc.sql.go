@@ -12,6 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
+const contact = `-- name: Contact :one
+SELECT first_name, email FROM users WHERE id = $1
+`
+
+type ContactRow struct {
+	FirstName string
+	Email     string
+}
+
+func (q *Queries) Contact(ctx context.Context, id uuid.UUID) (ContactRow, error) {
+	row := q.db.QueryRow(ctx, contact, id)
+	var i ContactRow
+	err := row.Scan(&i.FirstName, &i.Email)
+	return i, err
+}
+
 const countChecksSince = `-- name: CountChecksSince :one
 SELECT count(*) FROM kyc_checks WHERE user_id = $1 AND created_at > $2
 `

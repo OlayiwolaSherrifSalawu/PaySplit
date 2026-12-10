@@ -6,6 +6,7 @@ import { formatDate, useSalarySchedule } from '../api/salary'
 import { AppShell, Pill } from '../components/AppShell'
 import { Modal } from '../components/Modal'
 import { SetupChecklist } from './SetupChecklist'
+import { AccountFailed } from '../components/AccountFailed'
 import { compactKobo, formatKobo, formatPaidAt, useSalaryAccount, wholeNaira } from '../api/money'
 import { useCashFlow, useDashboard, type MonthFlow } from '../api/dashboard'
 import { useRules } from '../api/splits'
@@ -143,7 +144,7 @@ function OnboardingChecklist({ steps, onClose }: { steps: NonNullable<ReturnType
   const pct = Math.round((steps.done / 3) * 100)
   const { kyc } = steps
   const kycAction = steps.verified ? <DoneTag />
-    : kyc.nextStep === 'support' ? null
+    : kyc.nextStep === 'support' ? <Link to="/onboarding" onClick={onClose} className="shrink-0 text-sm font-medium text-cta underline">Ask for a review</Link>
     : kyc.status === 'pending_review' ? <span className="rounded-full bg-sky-50 px-3 py-1 text-sm text-sky-800">In review</span>
     : <StartLink to="/onboarding" label="Complete KYC" />
   return (
@@ -159,7 +160,7 @@ function OnboardingChecklist({ steps, onClose }: { steps: NonNullable<ReturnType
           </div>
           <ul aria-label="Setup steps" className="space-y-3 p-4">
             <Step title="Signup Account" text="Create your PaySplit account" action={<DoneTag />} />
-            <Step title="Complete KYC" text={kyc.nextStep === 'support' && !steps.verified ? 'We couldn’t verify you online. Please contact PaySplit support.' : 'Verify using a government-issued ID'} action={kycAction} />
+            <Step title="Complete KYC" text={kyc.nextStep === 'support' && !steps.verified ? 'We couldn’t verify you online. You can ask us to review it.' : kyc.status === 'reverification_required' ? 'We need you to verify your identity again' : 'Verify using a government-issued ID'} action={kycAction} />
             <Step title="Setup Checklist" text="Add salary source and set your first rule." action={steps.configured ? <DoneTag /> : <StartLink to="/dashboard?setup=1" label="Setup Checklist" onClick={onClose} />} />
           </ul>
         </div>
@@ -340,6 +341,7 @@ function Balance() {
           )}
         </>
       )}
+      {acct?.status === 'failed' && <AccountFailed />}
       {acct?.status === 'ready' && (
         <>
           <div className="mt-3 flex items-center gap-4">
@@ -457,7 +459,7 @@ function RunSplitPrompt() {
   if (!d?.canRunSplit) return null
   return (
     <p className="rounded-xl bg-brand-50 px-4 py-3 text-sm text-ink">
-      ₦{d.unallocated} is waiting in your salary account.{' '}
+      You have a salary that hasn't been split yet.{' '}
       <Link to="/splits" className="font-medium text-cta underline">Run a split now</Link>
     </p>
   )

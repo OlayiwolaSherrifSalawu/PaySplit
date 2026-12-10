@@ -104,7 +104,7 @@ describe('Transaction detail', () => {
     const failed = { ...pending, status: 'failed' }
     mockApi({ ...signedIn, 'GET /api/transactions/t1': { status: 200, body: detail(failed, {
       failureReason: 'Account closed', executionId: 'e1', trigger: 'manual',
-      nextStep: 'The money is back in your salary account. It will be included in your next split, or you can run a split now.',
+      nextStep: 'The money is back in your salary account. It stays there and is available to your next split.',
     }) } })
     renderAt('/transactions/t1')
     expect(await screen.findByRole('heading', { name: 'Transfer to Ahamad Musa' })).toBeInTheDocument()

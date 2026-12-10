@@ -215,7 +215,9 @@ func (h *Handler) reply(w http.ResponseWriter, r *http.Request, status int, v an
 	case errors.Is(err, app.ErrDestinationUnavailable):
 		httpserver.WriteError(w, http.StatusConflict, "destination_unavailable", "This rule's wallet or beneficiary was removed. Delete the rule instead.", nil)
 	case errors.Is(err, app.ErrNothingToSplit):
-		httpserver.WriteError(w, http.StatusConflict, "nothing_to_split", "Your salary account is empty, so there is nothing to split.", nil)
+		httpserver.WriteError(w, http.StatusConflict, "nothing_to_split", "There is no new salary to split. A salary is split once, and what's left stays in your salary account.", nil)
+	case errors.Is(err, app.ErrNotVerified): // the route's guard normally answers first
+		httpserver.WriteError(w, http.StatusForbidden, "kyc_required", "Verify your identity to use this feature.", nil)
 	case errors.Is(err, app.ErrNoActiveRules):
 		httpserver.WriteError(w, http.StatusConflict, "no_active_rules", "Activate at least one split rule first.", nil)
 	default:

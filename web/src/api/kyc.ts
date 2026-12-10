@@ -5,7 +5,7 @@ import { api } from './client'
 export type KycStatus =
   | 'not_started' | 'in_progress' | 'action_required' | 'pending_review'
   | 'approved' | 'rejected' | 'reverification_required'
-export type NextStep = 'profile' | 'identity' | 'selfie' | 'done' | 'support'
+export type NextStep = 'profile' | 'identity' | 'selfie' | 'done' | 'support' | 'wait'
 export type IdType = 'nin' | 'bvn'
 
 export type KycView = {
@@ -26,6 +26,9 @@ export const submitIdentity = (idType: IdType, number: string, dob: string) =>
 // image: base64 JPEG without the "data:image/jpeg;base64," prefix.
 export const submitSelfie = (idType: IdType, number: string, image: string) =>
   api<KycView>('POST', '/kyc/selfie', { idType, number, image })
+
+// A rejected customer asks a person to look again (FR-05).
+export const requestReview = () => api<KycView>('POST', '/kyc/review')
 
 // useKyc is the one cache of the customer's KYC state. Every KYC mutation
 // returns the new view, and callers put it straight into this cache

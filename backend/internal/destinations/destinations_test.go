@@ -419,3 +419,31 @@ func TestGetWalletAndBeneficiary(t *testing.T) {
 		t.Fatalf("unknown beneficiary: %v", err)
 	}
 }
+
+// FR-26: adding, editing and removing a beneficiary is in the audit log,
+// with the account number masked.
+func TestBeneficiaryChangesAreAudited(t *testing.T) {
+	e := newEnv(t)
+	u := e.user(t)
+	ctx := context.Background()
+	b, err := e.svc.AddBeneficiary(ctx, u, app.BeneficiaryInput{BankCode: "044", AccountNumber: "1234567890", Category: "family"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.UpdateBeneficiary(ctx, u, b.ID, "Mum", "family", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.DeleteBeneficiary(ctx, u, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"beneficiary.added", "beneficiary.updated", "beneficiary.removed"} {
+		var n, leaks int
+		if err := e.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE metadata::text LIKE '%1234567890%') FROM audit_events
+			WHERE actor_user_id = $1 AND action = $2 AND target_id = $3`, u, action, b.ID.String()).Scan(&n, &leaks); err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 || leaks != 0 {
+			t.Errorf("%s: %d audit rows, %d with the full account number", action, n, leaks)
+		}
+	}
+}

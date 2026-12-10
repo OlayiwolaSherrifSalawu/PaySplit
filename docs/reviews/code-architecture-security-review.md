@@ -12,6 +12,24 @@ Checks run (2026-12-10):
 
 ---
 
+## Status since this review
+
+This is the review as written, before its findings were fixed. What changed afterwards, all on 2026-12-10:
+
+| Finding | Now |
+|---|---|
+| A panicking job crashed the server (M4-2) | **Fixed** |
+| Transfers stuck pending (M4-1) | **Fixed.** A send that gives up is checked with the provider and refunded if it never arrived |
+| Simulated pay-ins with real payouts (M5-1) | **Fixed.** Refused when payouts are real. No daily cap or password re-check was added |
+| Unthrottled password reset hashing (M1-1) | **Fixed.** The token is checked first |
+| Unlimited account-name lookups (M4-3) | **Fixed.** 10 a minute and 60 a day per customer |
+| Admin reads not audited (M5-2) | **Fixed** |
+| `safeNext` and a backslash (M1-3) | **Fixed** |
+| Provider status that contradicts a finished transfer | **Fixed.** Logged as needing attention |
+| Closure race (M3-2) and auto-split on a closed account | **Fixed.** Both run under the salary account lock |
+| No unit tests for the payments and splitting app code | **Fixed** |
+| KYC provider call inside a transaction; same-ID race answers 500; sealed ID kept in a dead job; admin MFA (M1-2); HKDF; balance snapshots; `govulncheck` | **Open.** Reasons are in the build log, M6 step 19 |
+
 ## Summary
 
 The architecture is strong for a take-home. It is closer to a production fintech backend than most submissions:

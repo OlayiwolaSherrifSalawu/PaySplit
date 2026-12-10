@@ -1,15 +1,16 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import {
-  adminTransactionsPath, countryName, kycLabel, useAdminBeneficiaries, useAdminRules, useAdminSplits, useAdminUser, useAdminWallets,
+  adminTransactionsPath, countryName, declineReview, kycLabel, reverify, useAdminBeneficiaries, useAdminRules, useAdminSplits, useAdminUser, useAdminWallets,
   type AdminUser as User,
 } from '../../api/admin'
 import { beneficiaryCategories } from '../../api/beneficiaries'
-import { ApiError } from '../../api/client'
+import { ApiError, errorText } from '../../api/client'
 import { formatKobo, formatPaidAt, nextPayday, ordinal, wholeNaira } from '../../api/money'
 import { categoryLabel, statusLabel, thisMonthByRule, type Rule } from '../../api/splits'
 import { lagosDate, tableDate } from '../../api/transactions'
-import { PageHeader, panel, Pill, Segmented } from '../../components/AppShell'
+import { PageHeader, panel, Pill, primaryButton, quietButton, Segmented } from '../../components/AppShell'
 import { AdminShell, StatCard } from '../../components/AdminShell'
 import { ActivityTable } from '../../components/ActivityTable'
 import { HistoryLines, RunTotals } from '../../components/SplitRun'
@@ -27,8 +28,9 @@ type Tab = (typeof tabs)[number]['id']
 
 // AdminUser is the Figma user-detail frames (FR-31): who the customer is,
 // four figures, and tabs for their transactions, split rules, wallets,
-// beneficiaries, and profile and verification. Everything is read-only;
-// the one action is Pay salary (FR-32) for an eligible customer. Opening
+// beneficiaries, and profile and verification. The only actions are Pay
+// salary (FR-32) for an eligible customer and the verification review
+// (FR-05); the rest is read-only. Opening
 // this page is written to the audit log by the server (FR-29).
 export default function AdminUser() {
   const { id = '' } = useParams()
@@ -385,8 +387,57 @@ function Profile({ u }: { u: User }) {
           <p className="mt-4 border-t border-line pt-4 text-sm text-label">
             Overall status: <span className="text-ink">{kycLabel[u.kycStatus] ?? u.kycStatus}</span>
           </p>
+          {!u.closed && <Review u={u} />}
         </div>
       </section>
+    </div>
+  )
+}
+
+// Review is what an admin can do about a finished verification (FR-05):
+// ask the customer to verify again, or decline the review they asked for.
+function Review({ u }: { u: User }) {
+  const queryClient = useQueryClient()
+  const [choice, setChoice] = useState<'reverify' | 'decline' | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const waiting = u.kycStatus === 'pending_review'
+  if (!waiting && u.kycStatus !== 'approved' && u.kycStatus !== 'rejected') return null
+
+  const confirm = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await (choice === 'decline' ? declineReview(u.id) : reverify(u.id))
+      setChoice(null)
+      await queryClient.invalidateQueries({ queryKey: ['admin'] })
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-4 border-t border-line pt-4">
+      {error && <p role="alert" className="mb-2 text-sm text-loss">{error}</p>}
+      {choice ? (
+        <div role="group" aria-label="Confirm">
+          <p className="text-sm text-ink">
+            {choice === 'decline' ? 'The verification stays rejected, and the customer is told.'
+              : `${u.name} must pass the ID and selfie checks again. Until then their rules don't run and no money can be moved.`}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={confirm} className={primaryButton}>{choice === 'decline' ? 'Yes, decline' : 'Yes, ask to verify again'}</button>
+            <button type="button" disabled={busy} onClick={() => setChoice(null)} className={quietButton}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setChoice('reverify')} className={quietButton}>Ask to verify again</button>
+          {waiting && <button type="button" onClick={() => setChoice('decline')} className={quietButton}>Decline review</button>}
+        </div>
+      )}
     </div>
   )
 }

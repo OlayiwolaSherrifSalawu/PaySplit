@@ -137,6 +137,32 @@ describe('Admin', () => {
     expect(screen.getByText('Split successful')).toBeInTheDocument()
   })
 
+  it('asks a customer to verify again, after confirming', async () => {
+    const calls = mockApi({ ...userRoutes(ada), 'POST /api/admin/users/u1/kyc/reverify': { status: 200, body: {} }, ...signedIn })
+    const user = renderAt('/admin/users/u1?tab=profile')
+    await user.click(await screen.findByRole('button', { name: 'Ask to verify again' }))
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Yes, ask to verify again' }))
+    expect(await screen.findByRole('button', { name: 'Ask to verify again' })).toBeInTheDocument()
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/api/admin/users/u1/kyc/reverify'])
+  })
+
+  it('a review can be declined', async () => {
+    const calls = mockApi({ ...userRoutes({ ...ada, kycStatus: 'pending_review', eligible: false }), 'POST /api/admin/users/u1/kyc/decline-review': { status: 200, body: {} }, ...signedIn })
+    const user = renderAt('/admin/users/u1?tab=profile')
+    await user.click(await screen.findByRole('button', { name: 'Decline review' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, decline' }))
+    await screen.findByRole('button', { name: 'Decline review' })
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/api/admin/users/u1/kyc/decline-review'])
+  })
+
+  it('an unfinished verification has no review actions', async () => {
+    mockApi({ ...userRoutes(bayo), ...signedIn })
+    renderAt('/admin/users/u2?tab=profile')
+    await screen.findByText('KYC Verification Checklist:')
+    expect(screen.queryByRole('button', { name: 'Ask to verify again' })).not.toBeInTheDocument()
+  })
+
   it('user detail: header, figures and the tabs', async () => {
     mockApi({
       ...signedIn,

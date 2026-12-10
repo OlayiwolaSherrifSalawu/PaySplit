@@ -28,9 +28,10 @@ var (
 	ErrNotFound               = errors.New("splitting: rule not found")
 	ErrRuleExists             = errors.New("splitting: that destination already has a rule")
 	ErrDestinationUnavailable = errors.New("splitting: the destination was archived or removed")
-	ErrNothingToSplit         = errors.New("splitting: the salary balance is empty")
+	ErrNothingToSplit         = errors.New("splitting: no salary left to split")
 	ErrNoActiveRules          = errors.New("splitting: no active rules")
 	ErrAccountClosed          = errors.New("splitting: account closed")
+	ErrNotVerified            = errors.New("splitting: identity not verified")
 	ErrAlreadySplit           = errors.New("splitting: this salary payment was already split")
 )
 
@@ -108,6 +109,12 @@ type LineRecord struct {
 	TransferStatus  string // beneficiaries: pending, success, failed, reversed
 }
 
+// SalaryPayment is a salary that arrived and hasn't been split.
+type SalaryPayment struct {
+	ID         uuid.UUID
+	AmountKobo int64
+}
+
 // Transfer is money leaving for a beneficiary (a payments-owned row).
 type Transfer struct {
 	ID, UserID, LineID uuid.UUID
@@ -121,6 +128,8 @@ type Reader interface {
 	Rules(ctx context.Context, userID uuid.UUID, activeOnly bool) ([]Rule, error)
 	Rule(ctx context.Context, userID, id uuid.UUID) (Rule, error) // ErrNotFound
 	SalaryBalance(ctx context.Context, userID uuid.UUID) (int64, error)
+	// UnsplitPayments is the salary payments no run has split yet (FR-18).
+	UnsplitPayments(ctx context.Context, userID uuid.UUID) ([]SalaryPayment, error)
 	RecentExecutions(ctx context.Context, userID uuid.UUID, limit int) ([]Execution, error)
 	// RuleRuns is the rule's lines across executions, newest first (max 20).
 	RuleRuns(ctx context.Context, userID, ruleID uuid.UUID) ([]RuleRunRecord, error)
@@ -160,7 +169,15 @@ type Tx interface {
 	LockSalary(ctx context.Context, userID uuid.UUID) (int64, error)
 	// UserClosed says whether the customer closed their account.
 	UserClosed(ctx context.Context, userID uuid.UUID) (bool, error)
+	// NotVerified says whether the customer has a verification that isn't
+	// approved, e.g. one asked to verify again (FR-06).
+	NotVerified(ctx context.Context, userID uuid.UUID) (bool, error)
+	// Audit records the customer's change to a rule in the audit log (FR-26).
+	Audit(ctx context.Context, userID uuid.UUID, action string, ruleID uuid.UUID, metadata map[string]any) error
 	InsertExecution(ctx context.Context, e Execution) (uuid.UUID, time.Time, error) // ErrAlreadySplit
+	// MarkSplit records which salary payments a run split. A payment can be
+	// marked once, ever: the database refuses a second run for it.
+	MarkSplit(ctx context.Context, executionID uuid.UUID, payments []uuid.UUID) error
 	// ExecutionByRequest is the run a Run Now request ID already made, with
 	// its lines. ErrNotFound when the request is new.
 	ExecutionByRequest(ctx context.Context, userID, requestID uuid.UUID) (Execution, error)

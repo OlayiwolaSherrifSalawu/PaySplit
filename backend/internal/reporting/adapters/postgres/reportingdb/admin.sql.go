@@ -21,7 +21,9 @@ FROM admin_pay_ins p
 JOIN users a ON a.id = p.admin_id
 JOIN users u ON u.id = p.user_id
 LEFT JOIN salary_payments sp ON sp.provider_reference = p.reference
-LEFT JOIN split_executions x ON x.salary_payment_id = sp.id AND x.trigger = 'auto'
+LEFT JOIN split_executions x ON x.id = COALESCE(
+        (SELECT d.execution_id FROM split_execution_payments d WHERE d.salary_payment_id = sp.id), -- whichever run split it
+        (SELECT n.id FROM split_executions n WHERE n.salary_payment_id = sp.id AND n.trigger = 'auto'))
 WHERE p.id = $1::uuid
 `
 
@@ -41,7 +43,7 @@ type AdminPayInRow struct {
 	AllocatedKobo   int64
 }
 
-// One pay-in with the automatic split its salary triggered, if it ran.
+// One pay-in with the split its salary went through, if one ran.
 func (q *Queries) AdminPayIn(ctx context.Context, id uuid.UUID) (AdminPayInRow, error) {
 	row := q.db.QueryRow(ctx, adminPayIn, id)
 	var i AdminPayInRow
@@ -131,7 +133,9 @@ WITH rows AS (
            END)::text AS split_status
     FROM salary_payments sp
     JOIN users u ON u.id = sp.user_id
-    LEFT JOIN split_executions x ON x.salary_payment_id = sp.id AND x.trigger = 'auto'
+    LEFT JOIN split_executions x ON x.id = COALESCE(
+        (SELECT d.execution_id FROM split_execution_payments d WHERE d.salary_payment_id = sp.id), -- whichever run split it
+        (SELECT n.id FROM split_executions n WHERE n.salary_payment_id = sp.id AND n.trigger = 'auto'))
     LEFT JOIN LATERAL (
         SELECT bool_or(t.status = 'pending') AS any_pending,
                bool_or(l.outcome = 'allocated' AND COALESCE(t.status, '') NOT IN ('failed', 'reversed')) AS landed,

@@ -96,3 +96,19 @@ LIMIT 20;
 -- name: UserClosed :one
 -- Read under the salary account lock, which closing takes too (FR-25).
 SELECT (closed_at IS NOT NULL)::boolean AS closed FROM users WHERE id = $1;
+
+-- name: UnsplitPayments :many
+-- Salary payments no run has split yet (FR-18), oldest first.
+SELECT sp.id, sp.amount_kobo FROM salary_payments sp
+WHERE sp.user_id = $1
+  AND NOT EXISTS (SELECT 1 FROM split_execution_payments x WHERE x.salary_payment_id = sp.id)
+ORDER BY sp.created_at, sp.id;
+
+-- name: MarkPaymentsSplit :exec
+INSERT INTO split_execution_payments (salary_payment_id, execution_id)
+SELECT unnest(sqlc.arg(payment_ids)::uuid[]), sqlc.arg(execution_id)::uuid;
+
+-- name: NotVerified :one
+-- A customer with a verification that isn't approved (FR-06), such as one
+-- asked to verify again. No case at all can't have received a salary.
+SELECT EXISTS (SELECT 1 FROM kyc_cases WHERE user_id = $1 AND status <> 'approved')::boolean AS not_verified;

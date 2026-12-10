@@ -6,6 +6,24 @@ Reviewed on 2026-12-10 against PRD v1.2 (FR-01 to FR-33 and section 11, the non-
 - **Web:** `npx vitest run` passes 137 of 137 tests in 12 files.
 - **Live site:** `https://paysplit-5kze.onrender.com/healthz` answered `200 {"status":"ok","db":"ok"}`.
 
+## Status since this review
+
+This is the review as written, before its findings were fixed. What changed afterwards, all on 2026-12-10:
+
+| Gap below | Now |
+|---|---|
+| 1. Run Now could split a salary twice (FR-18) | **Fixed.** Each salary payment is split once, by the automatic split or Run Now, and the database enforces it |
+| 2. No demo video | **Done.** Provided with the submission |
+| 3. Payouts and pay-ins simulated on the live site | **Unchanged, on purpose.** The reasons are in the README |
+| 4. Two KYC statuses never reached (FR-05) | **Fixed.** A rejected customer can ask for a review; an admin can ask a customer to verify again or decline the review |
+| 5. No "provisioning failed" state (FR-07) | **Fixed.** The customer is told, and can try again |
+| 6. Audit log missed customer changes (FR-26) | **Fixed.** Beneficiary and rule changes are audited |
+| 7. Confidential PDFs not in `.gitignore` | **Fixed** |
+| 8. README counts out of date | **Fixed** |
+| 9–11. Link to the existing rule, admin salary payment page, fees not in the ledger | **Open**, low cost |
+
+With these, FR-05, FR-07, FR-18 and FR-26 are implemented: 29 implemented, 4 deliberately simplified, 0 missing.
+
 ## Verdict
 
 PaySplit is a strong, honest build. Every FR has working code behind it. The money core is the best part, and it's the part the brief grades hardest:

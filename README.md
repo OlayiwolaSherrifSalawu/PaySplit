@@ -47,10 +47,10 @@ Mapped to the PRD's functional requirements (FR-01 to FR-33).
 | FR | What's built |
 |---|---|
 | 01–03 | Landing page; sign up, email verification, sign in (with an optional "Remember me for 7 days"), sign out, password reset. Onboarding resumes where the customer left off. |
-| 04–06 | KYC in four steps: Profile Basics, Identity (Nigeria BVN or NIN, checked by Dojah), Biometrics Liveness (selfie liveness and face match), Verification Result. Until approved, a customer can set up wallets, beneficiaries and draft rules but can't move money; the **backend** enforces this on every money route. |
+| 04–06 | KYC in four steps: Profile Basics, Identity (Nigeria BVN or NIN, checked by Dojah), Biometrics Liveness (selfie liveness and face match), Verification Result. Until approved, a customer can set up wallets, beneficiaries and draft rules but can't move money; the **backend** enforces this on every money route. A rejected customer can ask for a review, and an admin can ask anyone to verify again. |
 | 07–08 | A dedicated salary account (Monnify reserved account) after approval, shareable from the dashboard and profile popover. Expected payday (day of month). |
 | 09–13 | Wallets with category and optional savings target; moving money from a wallet back to the salary account. Beneficiaries, with the account name confirmed by a bank lookup before saving. Detail pages for each. |
-| 14–20 | Split rules: fixed amount or percentage, priority 1–10, draft / active / paused, one rule per destination, a full-sentence review before activation. Splits run automatically when salary arrives (once per payment) or on demand with **Run now**. If money runs short, a rule is **skipped, never partly paid**, with the reason shown. Split history with a per-rule breakdown. |
+| 14–20 | Split rules: fixed amount or percentage, priority 1–10, draft / active / paused, one rule per destination, a full-sentence review before activation. Splits run automatically when salary arrives or on demand with **Run now**; either way each salary payment is split once. If money runs short, a rule is **skipped, never partly paid**, with the reason shown. Split history with a per-rule breakdown. |
 | 21–23 | Dashboard (balance, month figures, cash-flow chart, salary partition ring, recent activity, and a zero state with a Complete Onboarding banner for new customers). Transactions with search, filters and paging; transaction detail; PDF receipts; CSV and PDF statements for any period. |
 | 24 | Notifications in the app (bell), by email and by browser push. Customers choose which they get; failed-transfer and verification notices can't be turned off. Monthly split summary email. |
 | 25 | Profile & Settings: personal details, payday, notification choices, password change, account closure. |
@@ -140,10 +140,10 @@ cd backend && TEST_DATABASE_URL='postgres://paysplit:paysplit@localhost:5432/pay
 cd web && npm test     # vitest run
 ```
 
-- **Go: 362 test functions across 37 packages** (more with subtests), all passing.
+- **Go: 397 test functions across 39 packages** (more with subtests), all passing.
   - The split algorithm is a pure function with its own unit tests.
   - Database tests run against real Postgres, not mocks: postings always balance, a replayed webhook creates one payment and one split, concurrent "Run now" calls allocate once, a timeout then retry pays once, a failed transfer restores the salary balance, another customer's IDs return 404, statements reconcile (opening + in − out = closing).
-- **Web: 137 tests in 12 files** (Vitest and Testing Library), all passing. They cover every screen, loading, empty and error states, modals and focus, and keyboard behaviour.
+- **Web: 148 tests in 13 files** (Vitest and Testing Library), all passing. They cover every screen, loading, empty and error states, modals and focus, and keyboard behaviour.
 - **CI** (GitHub Actions) runs `go vet`, checks the generated sqlc code is current, runs the Go and web tests, and builds the web app on every push.
 - **Opt-in contract tests** (`go test -tags sandbox`) call the real Dojah and Monnify sandboxes. They're kept out of CI so it doesn't depend on a third-party sandbox.
 
@@ -154,7 +154,7 @@ cd web && npm test     # vitest run
 - **Render** (free web service) builds the `Dockerfile`: Node builds the web app, Go compiles it into the binary, and the binary runs on a distroless, non-root image.
 - **Neon** provides PostgreSQL (free tier). Migrations (goose) run at startup under a Postgres advisory lock.
 - Configuration is in `render.yaml`; secrets are set in the Render dashboard.
-- A GitHub Actions job pings `/healthz` every 10 minutes, so the free instance stays awake for webhooks and the demo.
+- A GitHub Actions job is scheduled to ping `/healthz` every 10 minutes, but GitHub delays and drops scheduled runs, so the free instance can still be asleep: allow ~15 s for the first request.
 - Operating the live service (deploys, rollback, secrets, checks): [RUNBOOK.md](docs/RUNBOOK.md).
 
 ---
@@ -188,7 +188,7 @@ cd web && npm test     # vitest run
 - **SMS** is built up to the sending step but has no provider (none is free). Messages are only logged, with the number masked. In-app, email and push work. **Web push** needs VAPID keys; without them the option is hidden.
 - **"Remember me" lasts 7 days**, not the design's 30, because customer sessions end after 7 days (24 h idle).
 - **Provider fees** (e.g. ₦35 per transfer) aren't charged to the customer or recorded in the ledger; the platform absorbs them.
-- **Closed accounts:** money that arrives after closure is still recorded and the owner is notified. Reopening is a support action.
+- **Closed accounts:** money that arrives after closure is credited to nobody. The provider is answered, and the log flags it so a person can refund it. Reopening is a support action.
 - **Design fidelity:** screens were rebuilt from the Figma frames and checked by screenshot, not pixel-diffed. Buttons use the Figma blue, where white text is about 2.6:1 contrast, below WCAG AA; the `cta` colour token in `web/src/index.css` switches it back to the darker accessible blue. Mobile is responsive web, not a separate app.
 - The full list of decisions and deferred items is in [`docs/learning/`](docs/learning/) (one file per milestone, plus `build-log.md`).
 

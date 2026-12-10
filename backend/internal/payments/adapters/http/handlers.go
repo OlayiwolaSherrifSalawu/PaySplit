@@ -48,6 +48,7 @@ func (h *Handler) Mount(api chi.Router) {
 		r.Get("/salary-schedule", h.get)
 		r.Put("/salary-schedule", h.put)
 		r.Get("/salary-account", h.salaryAccount)
+		r.Post("/salary-account/retry", h.retryProvision)
 	})
 	api.Group(func(r chi.Router) {
 		r.Use(identityhttp.RequireRole(identitydomain.RoleAdmin))

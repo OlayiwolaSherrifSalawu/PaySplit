@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/domain"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/shared/mask"
 )
 
 type BeneficiaryView struct {
@@ -114,7 +115,10 @@ func (s *Service) AddBeneficiary(ctx context.Context, userID uuid.UUID, in Benef
 		}
 		b, err = tx.InsertBeneficiary(ctx, userID, Beneficiary{BankCode: bank.Code, BankName: bank.Name, AccountNumber: num, AccountName: name,
 			Nickname: nickname, Category: category, Narration: narration})
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.Audit(ctx, userID, "beneficiary.added", b.ID, map[string]any{"bank": b.BankName, "account": mask.AccountNumber(b.AccountNumber)})
 	})
 	return beneficiaryView(b), err
 }
@@ -130,8 +134,10 @@ func (s *Service) UpdateBeneficiary(ctx context.Context, userID, id uuid.UUID, r
 	var b Beneficiary
 	err := s.Store.InTx(ctx, func(tx Tx) error {
 		var err error
-		b, err = tx.UpdateBeneficiary(ctx, userID, id, nickname, category, narration)
-		return err
+		if b, err = tx.UpdateBeneficiary(ctx, userID, id, nickname, category, narration); err != nil {
+			return err
+		}
+		return tx.Audit(ctx, userID, "beneficiary.updated", id, nil)
 	})
 	return beneficiaryView(b), err
 }
@@ -167,6 +173,9 @@ func (s *Service) DeleteBeneficiary(ctx context.Context, userID, id uuid.UUID) e
 		if err := tx.LockSalary(ctx, userID); err != nil {
 			return err
 		}
-		return tx.ArchiveBeneficiary(ctx, userID, id, s.Now())
+		if err := tx.ArchiveBeneficiary(ctx, userID, id, s.Now()); err != nil {
+			return err
+		}
+		return tx.Audit(ctx, userID, "beneficiary.removed", id, nil)
 	})
 }

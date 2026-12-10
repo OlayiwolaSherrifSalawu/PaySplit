@@ -78,15 +78,15 @@ describe('Dashboard for a new customer', () => {
     expect(within(items[2]).getByRole('link', { name: 'Start: Setup Checklist' })).toHaveAttribute('href', '/dashboard?setup=1')
   })
 
-  it('says to contact support when verification can no longer be done online', async () => {
+  it('offers a review when verification can no longer be done online', async () => {
     mockApi({ ...newCustomer, 'GET /api/kyc': { status: 200, body: kyc({ status: 'rejected', nextStep: 'support', attemptsLeft: 0 }) } })
     const user = renderAt('/dashboard')
     const banner = await screen.findByRole('region', { name: 'Complete Onboarding' })
     await user.click(within(banner).getByRole('button', { name: 'Complete Onboarding' }))
     const dialog = await screen.findByRole('dialog', { name: 'Complete Onboarding' })
     const items = within(dialog).getAllByRole('listitem')
-    expect(within(items[1]).queryByRole('link')).toBeNull()
-    expect(within(items[1]).getByText('We couldn’t verify you online. Please contact PaySplit support.')).toBeInTheDocument()
+    expect(within(items[1]).getByRole('link', { name: 'Ask for a review' })).toHaveAttribute('href', '/onboarding')
+    expect(within(items[1]).getByText('We couldn’t verify you online. You can ask us to review it.')).toBeInTheDocument()
   })
 
   it('shows in review instead of Start while the provider is checking', async () => {
@@ -113,6 +113,21 @@ describe('Dashboard for a new customer', () => {
     await within(chart).findByRole('group', { name: 'Months' })
     expect(within(chart).queryByText('December 2026')).toBeNull()
     expect(within(chart).queryAllByText('-₦0')).toHaveLength(0)
+  })
+
+  it('says when the salary account could not be set up, and tries again', async () => {
+    const calls = mockApi({
+      ...newCustomer,
+      'GET /api/kyc': { status: 200, body: kyc({ status: 'approved', nextStep: 'done' }) },
+      'GET /api/salary-account': { status: 200, body: { ...pendingAccount, status: 'failed' } },
+      'POST /api/salary-account/retry': { status: 200, body: pendingAccount },
+    })
+    const user = renderAt('/dashboard')
+    const balance = await screen.findByRole('region', { name: 'Salary Account Balance' })
+    expect(await within(balance).findByText("We couldn't set up your salary account")).toBeInTheDocument()
+    await user.click(within(balance).getByRole('button', { name: 'Try again' }))
+    expect(await within(balance).findByText('Salary account: being set up')).toBeInTheDocument()
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
   })
 
   it('hides the banner once verified and set up', async () => {

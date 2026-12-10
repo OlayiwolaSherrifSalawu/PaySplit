@@ -35,7 +35,7 @@ erDiagram
   journal_entries ||--o| salary_payments : credits
   wallets ||--o{ split_rules : "destination of"
   beneficiaries ||--o{ split_rules : "destination of"
-  salary_payments ||--o| split_executions : "auto split of"
+  salary_payments ||--o| split_executions : "split by"
   split_executions ||--|{ split_lines : contains
   split_rules ||--o{ split_lines : "result of"
   journal_entries ||--o| split_lines : "moved by"
@@ -110,11 +110,12 @@ erDiagram
 |---|---|
 | Every journal entry balances (≥ 2 postings, sum 0) | Deferred constraint trigger `postings_balanced`, checked at COMMIT |
 | A posting is never 0 | `CHECK (amount <> 0)` |
-| Ledger history is never edited | `BEFORE UPDATE OR DELETE` triggers raising an error on `journal_entries`, `postings`, `salary_payments`, `split_executions`, `split_lines`, `admin_pay_ins` |
+| Ledger history is never edited | `BEFORE UPDATE OR DELETE` triggers raising an error on `journal_entries`, `postings`, `salary_payments`, `split_executions`, `split_execution_payments`, `split_lines`, `admin_pay_ins` |
 | Audit and KYC history are never edited | Same kind of trigger on `audit_events`, `kyc_checks` |
 | A business event is posted once | `journal_entries.reference UNIQUE` |
 | A provider payment is recorded once | `salary_payments UNIQUE (provider, provider_reference)` and `entry_id UNIQUE` |
 | One automatic split per salary payment | Partial unique index `split_executions (salary_payment_id) WHERE trigger = 'auto'` |
+| A salary payment is split once, by the automatic split or Run Now | `split_execution_payments.salary_payment_id` is the primary key |
 | One Run Now per request ID | Partial unique index `split_executions (user_id, request_id) WHERE request_id IS NOT NULL` |
 | A transfer reference is sent once | `transfers.reference UNIQUE`, `transfers.split_line_id UNIQUE` |
 | A notice is created once | `notifications.key UNIQUE` |
@@ -153,7 +154,7 @@ Verify-email and reset-password links. `purpose CHECK IN ('verify_email', 'reset
 One row per counted event: `action`, `key citext`, `created_at`. Indexed on `(action, key, created_at)`. See the rate limits in [ARCHITECTURE.md](ARCHITECTURE.md#rate-limits).
 
 ### `audit_events`
-Append-only. `actor_user_id` (no FK, so history outlives users), `actor_role`, `action`, `target_type`, `target_id`, `ip`, `user_agent`, `metadata jsonb`, `created_at`. Actions include `user.registered`, `auth.login_succeeded`, `auth.login_failed`, `admin.login_succeeded`, `auth.logout`, `password_changed`, `account_closed`, `admin.created`, `admin_viewed_user`, and the KYC actions `kyc.profile_saved`, `kyc.identity_passed`, `kyc.identity_failed`, `kyc.selfie_passed`, `kyc.selfie_failed`, `kyc.approved`, `kyc.rejected`.
+Append-only. `actor_user_id` (no FK, so history outlives users), `actor_role`, `action`, `target_type`, `target_id`, `ip`, `user_agent`, `metadata jsonb`, `created_at`. Actions include `user.registered`, `auth.login_succeeded`, `auth.login_failed`, `admin.login_succeeded`, `auth.logout`, `password_changed`, `account_closed`, `admin.created`, `admin_viewed_user`, and the KYC actions `kyc.profile_saved`, `kyc.identity_passed`, `kyc.identity_failed`, `kyc.selfie_passed`, `kyc.selfie_failed`, `kyc.approved`, `kyc.rejected`, `kyc.review_requested`, `kyc.review_declined`, `kyc.reverification_required`. A customer's own changes: `beneficiary.added`, `.updated`, `.removed` and `rule.created`, `.updated`, `.activated`, `.paused`, `.deleted`.
 
 ---
 
@@ -314,6 +315,9 @@ One run of the rules. Append-only.
 | `salary_payment_id` | set if and only if `auto` (CHECK). Unique for auto runs. |
 | `request_id` | Run Now's browser-made ID. Unique per user. |
 | `base_kobo`, `available_kobo`, `allocated_kobo` | all ≥ 0, `allocated ≤ available` |
+
+### `split_execution_payments`
+Which salary payments a run split: `salary_payment_id` (PK, so once ever) and `execution_id`. Append-only. A run that allocated nothing adds no row.
 
 ### `split_lines`
 Each rule's result in a run. Append-only.

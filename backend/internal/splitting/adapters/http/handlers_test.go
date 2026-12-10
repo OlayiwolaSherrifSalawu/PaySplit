@@ -102,8 +102,12 @@ func TestSplittingOverHTTP(t *testing.T) {
 
 	acct, _ := ledgerpg.EnsureAccount(ctx, pool, ledger.KindSalary, &user)
 	clearing, _ := ledgerpg.ProviderClearing(ctx, pool)
-	_, _ = ledgerpg.Post(ctx, pool, ledger.Entry{Reference: "test:" + uuid.NewString(), Kind: "test",
+	entry, _ := ledgerpg.Post(ctx, pool, ledger.Entry{Reference: "test:" + uuid.NewString(), Kind: "test",
 		Postings: []ledger.Posting{{AccountID: clearing, Amount: -1000000}, {AccountID: acct, Amount: 1000000}}})
+	if _, err := pool.Exec(ctx, `INSERT INTO salary_payments (user_id, provider, provider_reference, amount_kobo, paid_at, entry_id)
+		VALUES ($1,'test',$2,1000000,now(),$3)`, user, uuid.NewString(), entry); err != nil {
+		t.Fatal(err)
+	}
 	expect(do("GET", "/api/splits/preview", nil, c), 200, `"allocated":"5,000.00"`)
 	req := map[string]string{"requestId": uuid.NewString()}
 	expect(do("POST", "/api/splits/run", req, c), 200, `"status":"successful"`)

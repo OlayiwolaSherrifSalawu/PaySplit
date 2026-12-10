@@ -640,7 +640,7 @@ function Lines({ lines }: { lines: Line[] }) {
 
 // RunNow shows what would happen first; nothing moves until the customer
 // confirms. The server plans again under its lock, so a stale preview can
-// never move more than the balance.
+// never move more than the salary that hasn't been split yet.
 function RunNow() {
   const queryClient = useQueryClient()
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -669,7 +669,7 @@ function RunNow() {
     try {
       setDone(await runSplit(requestId))
       setPreview(null)
-      await Promise.all(['splits', 'wallets', 'salary-account'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })))
+      await Promise.all(['splits', 'wallets', 'salary-account', 'dashboard', 'transactions'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })))
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -681,7 +681,7 @@ function RunNow() {
     <section aria-labelledby="run-now" className={card}>
       <h2 id="run-now" className="text-lg font-semibold text-ink">Run now</h2>
       <p className="mt-1 text-sm text-label">
-        Your active rules run automatically when salary arrives. Run them now to split what's in your salary account.
+        Your active rules run automatically when salary arrives. If a salary arrived and wasn't split, run them on it now.
       </p>
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
       {done && (
@@ -689,7 +689,12 @@ function RunNow() {
           <Notice>Split done: {statusLabel[done.status]}. ₦{done.allocated} moved.</Notice>
         </div>
       )}
-      {preview && (
+      {preview && preview.availableKobo === 0 && (
+        <div className="mt-3">
+          <Notice>There is no new salary to split. Each salary is split once, and what's left stays in your salary account.</Notice>
+        </div>
+      )}
+      {preview && preview.availableKobo > 0 && (
         <div className="mt-4">
           <p className="text-sm text-ink">
             ₦{preview.allocated} of ₦{preview.available} will move. The rest stays in your salary account.
@@ -703,7 +708,7 @@ function RunNow() {
           </div>
         </div>
       )}
-      {!preview && (
+      {!preview?.availableKobo && (
         <button type="button" disabled={busy} className={`mt-4 w-full ${primaryButton}`} onClick={load}>
           {busy ? 'Loading…' : 'Preview split'}
         </button>

@@ -14,6 +14,7 @@ import (
 
 	ledgerpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/adapters/postgres"
 	ledger "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/domain"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/audit"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/jobs"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/adapters/postgres/splittingdb"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/splitting/app"
@@ -116,6 +117,19 @@ func (t *tx) SalaryBalance(ctx context.Context, userID uuid.UUID) (int64, error)
 		return 0, err
 	}
 	return ledgerpg.Balance(ctx, t.db, acct)
+}
+
+func (t *tx) UnsplitPayments(ctx context.Context, userID uuid.UUID) ([]app.SalaryPayment, error) {
+	rows, err := t.q.UnsplitPayments(ctx, userID)
+	out := make([]app.SalaryPayment, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, app.SalaryPayment{ID: r.ID, AmountKobo: r.AmountKobo})
+	}
+	return out, err
+}
+
+func (t *tx) MarkSplit(ctx context.Context, executionID uuid.UUID, payments []uuid.UUID) error {
+	return t.q.MarkPaymentsSplit(ctx, splittingdb.MarkPaymentsSplitParams{PaymentIds: payments, ExecutionID: executionID})
 }
 
 func (t *tx) RecentExecutions(ctx context.Context, userID uuid.UUID, limit int) ([]app.Execution, error) {
@@ -231,6 +245,14 @@ func (t *tx) LockSalary(ctx context.Context, userID uuid.UUID) (int64, error) {
 
 func (t *tx) UserClosed(ctx context.Context, userID uuid.UUID) (bool, error) {
 	return t.q.UserClosed(ctx, userID)
+}
+
+func (t *tx) NotVerified(ctx context.Context, userID uuid.UUID) (bool, error) {
+	return t.q.NotVerified(ctx, userID)
+}
+
+func (t *tx) Audit(ctx context.Context, userID uuid.UUID, action string, ruleID uuid.UUID, metadata map[string]any) error {
+	return audit.Customer(ctx, t.db, userID, action, "split_rule", ruleID, metadata)
 }
 
 func (t *tx) InsertExecution(ctx context.Context, e app.Execution) (uuid.UUID, time.Time, error) {

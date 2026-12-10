@@ -427,3 +427,39 @@ func TestPayInRefusedWhenPayoutsAreReal(t *testing.T) {
 		t.Fatalf("salary payments = %d, want none", n)
 	}
 }
+
+// FR-07: when setting up the account has run out of tries the customer is
+// told so, and can try again.
+func TestProvisionFailedIsShownAndCanBeRetried(t *testing.T) {
+	e := newMoneyEnv(t)
+	ctx := context.Background()
+	id, email := e.customer(t)
+	status := func() string {
+		v, err := e.svc.SalaryAccount(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Status
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO jobs (kind, payload, status, attempts, last_error) VALUES ($1, $2, 'dead', 8, 'down')`,
+		app.KindProvisionAccount, e.provisionPayload(t, id, email)); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); got != "failed" {
+		t.Fatalf("status = %q; want failed", got)
+	}
+	v, err := e.svc.RetryProvision(ctx, id)
+	if err != nil || v.Status != "pending" {
+		t.Fatalf("retry = %+v, %v", v, err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = $1 AND payload->>'userId' = $2 AND status = 'pending' AND attempts = 0`, app.KindProvisionAccount, id.String()); n != 1 {
+		t.Fatalf("pending provision jobs = %d; want 1", n)
+	}
+	// Retrying when nothing failed changes nothing.
+	if v, err := e.svc.RetryProvision(ctx, id); err != nil || v.Status != "pending" {
+		t.Fatalf("second retry = %+v, %v", v, err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE kind = $1 AND payload->>'userId' = $2`, app.KindProvisionAccount, id.String()); n != 1 {
+		t.Fatalf("provision jobs = %d; want 1", n)
+	}
+}

@@ -62,6 +62,16 @@ func (h *Handler) salaryAccount(w http.ResponseWriter, r *http.Request) {
 	httpserver.WriteJSON(w, http.StatusOK, v)
 }
 
+func (h *Handler) retryProvision(w http.ResponseWriter, r *http.Request) {
+	p, _ := identityhttp.PrincipalFrom(r.Context())
+	v, err := h.svc.RetryProvision(r.Context(), p.User.ID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpserver.WriteJSON(w, http.StatusOK, v)
+}
+
 // payIn is the admin's simulated salary payment (FR-32): only for a
 // customer who passed KYC and already has a salary account.
 func (h *Handler) payIn(w http.ResponseWriter, r *http.Request) {

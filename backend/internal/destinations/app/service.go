@@ -80,6 +80,9 @@ type Tx interface {
 	ArchiveBeneficiary(ctx context.Context, userID, id uuid.UUID, now time.Time) error                                      // ErrNotFound
 	UpdateBeneficiary(ctx context.Context, userID, id uuid.UUID, nickname, category, narration string) (Beneficiary, error) // ErrNotFound
 
+	// Audit records the customer's change in the audit log (FR-26).
+	Audit(ctx context.Context, userID uuid.UUID, action string, beneficiaryID uuid.UUID, metadata map[string]any) error
+
 	// LockSalary locks the customer's salary ledger account row: always
 	// before a wallet row, the same order a split uses.
 	LockSalary(ctx context.Context, userID uuid.UUID) error

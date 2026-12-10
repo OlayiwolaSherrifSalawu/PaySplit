@@ -82,7 +82,9 @@ WITH rows AS (
            END)::text AS split_status
     FROM salary_payments sp
     JOIN users u ON u.id = sp.user_id
-    LEFT JOIN split_executions x ON x.salary_payment_id = sp.id AND x.trigger = 'auto'
+    LEFT JOIN split_executions x ON x.id = COALESCE(
+        (SELECT d.execution_id FROM split_execution_payments d WHERE d.salary_payment_id = sp.id), -- whichever run split it
+        (SELECT n.id FROM split_executions n WHERE n.salary_payment_id = sp.id AND n.trigger = 'auto'))
     LEFT JOIN LATERAL (
         SELECT bool_or(t.status = 'pending') AS any_pending,
                bool_or(l.outcome = 'allocated' AND COALESCE(t.status, '') NOT IN ('failed', 'reversed')) AS landed,
@@ -114,7 +116,7 @@ ORDER BY p.created_at DESC, p.id
 LIMIT @row_limit::int;
 
 -- name: AdminPayIn :one
--- One pay-in with the automatic split its salary triggered, if it ran.
+-- One pay-in with the split its salary went through, if one ran.
 SELECT p.id, a.email::text AS admin, p.user_id, (u.first_name || ' ' || u.last_name)::text AS customer,
        p.amount_kobo, p.reference, p.outcome, p.created_at, sp.id AS salary_payment_id,
        x.id AS execution_id, COALESCE(x.base_kobo, 0)::bigint AS base_kobo,
@@ -123,7 +125,9 @@ FROM admin_pay_ins p
 JOIN users a ON a.id = p.admin_id
 JOIN users u ON u.id = p.user_id
 LEFT JOIN salary_payments sp ON sp.provider_reference = p.reference
-LEFT JOIN split_executions x ON x.salary_payment_id = sp.id AND x.trigger = 'auto'
+LEFT JOIN split_executions x ON x.id = COALESCE(
+        (SELECT d.execution_id FROM split_execution_payments d WHERE d.salary_payment_id = sp.id), -- whichever run split it
+        (SELECT n.id FROM split_executions n WHERE n.salary_payment_id = sp.id AND n.trigger = 'auto'))
 WHERE p.id = @id::uuid;
 
 -- name: RunLines :many

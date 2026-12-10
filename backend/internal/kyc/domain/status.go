@@ -16,10 +16,10 @@ const (
 	StatusNotStarted             Status = "not_started"
 	StatusInProgress             Status = "in_progress"
 	StatusActionRequired         Status = "action_required"
-	StatusPendingReview          Status = "pending_review" // reached in M5 (admin review)
+	StatusPendingReview          Status = "pending_review" // a rejected customer asked for a review
 	StatusApproved               Status = "approved"
 	StatusRejected               Status = "rejected"
-	StatusReverificationRequired Status = "reverification_required" // reached in M5 (admin action)
+	StatusReverificationRequired Status = "reverification_required" // an admin asked them to verify again
 )
 
 // IDType is the Nigerian identifier the customer verifies with.

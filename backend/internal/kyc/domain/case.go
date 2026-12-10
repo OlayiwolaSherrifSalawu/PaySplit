@@ -35,7 +35,7 @@ type Case struct {
 }
 
 func (c *Case) closed() bool {
-	return c.Status == StatusApproved || c.Status == StatusRejected
+	return c.Status == StatusApproved || c.Status == StatusRejected || c.Status == StatusPendingReview
 }
 
 // SaveProfile sets country and phone (already validated). It may be edited
@@ -130,6 +130,8 @@ func (c Case) NextStep() string {
 	switch {
 	case c.Status == StatusRejected:
 		return "support"
+	case c.Status == StatusPendingReview:
+		return "wait"
 	case c.Status == StatusApproved:
 		return "done"
 	case c.Country == "":

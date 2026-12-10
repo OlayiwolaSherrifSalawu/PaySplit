@@ -378,6 +378,34 @@ func (q *Queries) LockRule(ctx context.Context, arg LockRuleParams) (uuid.UUID, 
 	return id, err
 }
 
+const markPaymentsSplit = `-- name: MarkPaymentsSplit :exec
+INSERT INTO split_execution_payments (salary_payment_id, execution_id)
+SELECT unnest($1::uuid[]), $2::uuid
+`
+
+type MarkPaymentsSplitParams struct {
+	PaymentIds  []uuid.UUID
+	ExecutionID uuid.UUID
+}
+
+func (q *Queries) MarkPaymentsSplit(ctx context.Context, arg MarkPaymentsSplitParams) error {
+	_, err := q.db.Exec(ctx, markPaymentsSplit, arg.PaymentIds, arg.ExecutionID)
+	return err
+}
+
+const notVerified = `-- name: NotVerified :one
+SELECT EXISTS (SELECT 1 FROM kyc_cases WHERE user_id = $1 AND status <> 'approved')::boolean AS not_verified
+`
+
+// A customer with a verification that isn't approved (FR-06), such as one
+// asked to verify again. No case at all can't have received a salary.
+func (q *Queries) NotVerified(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, notVerified, userID)
+	var not_verified bool
+	err := row.Scan(&not_verified)
+	return not_verified, err
+}
+
 const ownedBeneficiary = `-- name: OwnedBeneficiary :one
 SELECT (account_name || ' · ' || bank_name)::text AS label, (archived_at IS NULL)::bool AS active
 FROM beneficiaries WHERE id = $1 AND user_id = $2
@@ -543,6 +571,39 @@ type SetRuleStatusParams struct {
 func (q *Queries) SetRuleStatus(ctx context.Context, arg SetRuleStatusParams) error {
 	_, err := q.db.Exec(ctx, setRuleStatus, arg.ID, arg.UserID, arg.Status)
 	return err
+}
+
+const unsplitPayments = `-- name: UnsplitPayments :many
+SELECT sp.id, sp.amount_kobo FROM salary_payments sp
+WHERE sp.user_id = $1
+  AND NOT EXISTS (SELECT 1 FROM split_execution_payments x WHERE x.salary_payment_id = sp.id)
+ORDER BY sp.created_at, sp.id
+`
+
+type UnsplitPaymentsRow struct {
+	ID         uuid.UUID
+	AmountKobo int64
+}
+
+// Salary payments no run has split yet (FR-18), oldest first.
+func (q *Queries) UnsplitPayments(ctx context.Context, userID uuid.UUID) ([]UnsplitPaymentsRow, error) {
+	rows, err := q.db.Query(ctx, unsplitPayments, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UnsplitPaymentsRow
+	for rows.Next() {
+		var i UnsplitPaymentsRow
+		if err := rows.Scan(&i.ID, &i.AmountKobo); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateRuleAmount = `-- name: UpdateRuleAmount :exec

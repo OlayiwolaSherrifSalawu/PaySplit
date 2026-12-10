@@ -255,3 +255,33 @@ func TestVerificationInProgress409(t *testing.T) {
 		t.Fatalf("first request = %d", code)
 	}
 }
+
+// FR-05: only an admin can ask a customer to verify again.
+func TestReviewRoutes(t *testing.T) {
+	a := newAPI(t, fake.Provider{})
+	c, admin := a.login(t, "customer"), a.login(t, "admin")
+	var id string
+	a.do(t, "PUT", "/api/kyc/profile", map[string]string{"country": "NG", "phone": "08031234567"}, c)
+	me := expect(t, a.do(t, "GET", "/api/auth/me", nil, c), 200, "")
+	id = me["user"].(map[string]any)["id"].(string)
+	base := "/api/admin/users/" + id + "/kyc/"
+
+	expect(t, a.do(t, "POST", base+"reverify", nil, nil), 401, "unauthenticated")
+	expect(t, a.do(t, "POST", base+"reverify", nil, c), 403, "forbidden")
+	expect(t, a.do(t, "POST", base+"reverify", nil, admin), 409, "kyc_not_reviewable")
+	expect(t, a.do(t, "POST", "/api/admin/users/nope/kyc/reverify", nil, admin), 404, "not_found")
+	expect(t, a.do(t, "POST", "/api/kyc/review", nil, c), 409, "kyc_not_reviewable")
+
+	if _, err := a.pool.Exec(context.Background(), `UPDATE kyc_cases SET status = 'rejected', identity_attempts = 3 WHERE user_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if m := expect(t, a.do(t, "POST", "/api/kyc/review", nil, c), 200, ""); m["status"] != "pending_review" {
+		t.Fatalf("review = %v", m)
+	}
+	if m := expect(t, a.do(t, "POST", base+"decline-review", nil, admin), 200, ""); m["status"] != "rejected" {
+		t.Fatalf("decline = %v", m)
+	}
+	if m := expect(t, a.do(t, "POST", base+"reverify", nil, admin), 200, ""); m["status"] != "reverification_required" {
+		t.Fatalf("reverify = %v", m)
+	}
+}

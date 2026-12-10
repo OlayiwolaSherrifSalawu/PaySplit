@@ -155,8 +155,10 @@ func (s *Service) CreateRule(ctx context.Context, userID uuid.UUID, in RuleInput
 		if err != nil {
 			return err
 		}
-		out, err = tx.Rule(ctx, userID, id)
-		return err
+		if out, err = tx.Rule(ctx, userID, id); err != nil {
+			return err
+		}
+		return tx.Audit(ctx, userID, "rule.created", id, auditOf(out))
 	})
 	return view(out), err
 }
@@ -178,8 +180,10 @@ func (s *Service) UpdateRule(ctx context.Context, userID, id uuid.UUID, in RuleI
 			return err
 		}
 		var err error
-		out, err = tx.Rule(ctx, userID, id)
-		return err
+		if out, err = tx.Rule(ctx, userID, id); err != nil {
+			return err
+		}
+		return tx.Audit(ctx, userID, "rule.updated", id, auditOf(out))
 	})
 	return view(out), err
 }
@@ -205,15 +209,28 @@ func (s *Service) SetStatus(ctx context.Context, userID, id uuid.UUID, status st
 		if err := tx.SetRuleStatus(ctx, userID, id, status); err != nil {
 			return err
 		}
-		out, err = tx.Rule(ctx, userID, id)
-		return err
+		if out, err = tx.Rule(ctx, userID, id); err != nil {
+			return err
+		}
+		return tx.Audit(ctx, userID, map[string]string{StatusActive: "rule.activated", StatusPaused: "rule.paused"}[status], id, auditOf(out))
 	})
 	return view(out), err
 }
 
 // DeleteRule is soft: past split lines still point at the rule.
 func (s *Service) DeleteRule(ctx context.Context, userID, id uuid.UUID) error {
-	return s.Store.InTx(ctx, func(tx Tx) error { return tx.DeleteRule(ctx, userID, id) })
+	return s.Store.InTx(ctx, func(tx Tx) error {
+		if err := tx.DeleteRule(ctx, userID, id); err != nil {
+			return err
+		}
+		return tx.Audit(ctx, userID, "rule.deleted", id, nil)
+	})
+}
+
+// auditOf is what the audit log keeps about a rule: what it pays, and when.
+func auditOf(r Rule) map[string]any {
+	return map[string]any{"destination": r.DestinationType, "destinationId": r.DestinationID, "kind": string(r.Kind),
+		"amountKobo": r.AmountKobo, "percentBps": r.PercentBps, "priority": r.Priority}
 }
 
 // Rule is one of the customer's rules, for the rule page (FR-17).

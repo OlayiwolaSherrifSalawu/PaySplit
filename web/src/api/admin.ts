@@ -29,7 +29,7 @@ export const kycLabel: Record<KycStatus, string> = {
   pending_review: 'Pending review',
   approved: 'Approved',
   rejected: 'Rejected',
-  reverification_required: 'Reverification required',
+  reverification_required: 'Re-verification required',
 }
 
 // Mirrors reportingapp.AdminUserRow.
@@ -188,6 +188,10 @@ export const usePayInRun = (id: string, startedAt: number) =>
   })
 
 export type PayInResult = { id: string; outcome: PayInRun['outcome']; reference: string }
+
+// FR-05: ask a customer to verify again, or leave a rejection as it was.
+export const reverify = (id: string) => api('POST', `${userPath(id)}/kyc/reverify`)
+export const declineReview = (id: string) => api('POST', `${userPath(id)}/kyc/decline-review`)
 
 // Simulated salary pay-in (FR-32): the server signs a provider-shaped
 // webhook, runs it through the real webhook path and records the run.

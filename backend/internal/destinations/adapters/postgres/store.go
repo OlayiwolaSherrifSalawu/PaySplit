@@ -16,6 +16,7 @@ import (
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/app"
 	ledgerpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/adapters/postgres"
 	ledger "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/domain"
+	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/audit"
 )
 
 type Store struct {
@@ -157,6 +158,10 @@ func (t *tx) ArchiveBeneficiary(ctx context.Context, userID, id uuid.UUID, now t
 		return app.ErrNotFound
 	}
 	return err
+}
+
+func (t *tx) Audit(ctx context.Context, userID uuid.UUID, action string, beneficiaryID uuid.UUID, metadata map[string]any) error {
+	return audit.Customer(ctx, t.db, userID, action, "beneficiary", beneficiaryID, metadata)
 }
 
 func (t *tx) LockSalary(ctx context.Context, userID uuid.UUID) error {

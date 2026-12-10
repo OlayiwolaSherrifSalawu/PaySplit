@@ -22,6 +22,10 @@ type Store interface {
 	SetSalaryDay(ctx context.Context, userID uuid.UUID, day int, now time.Time) error
 
 	VirtualAccount(ctx context.Context, userID uuid.UUID) (VirtualAccount, error) // ErrNotFound
+	// ProvisionFailed says whether creating the salary account has run out
+	// of tries; RetryProvision queues it again (a no-op when it hasn't).
+	ProvisionFailed(ctx context.Context, userID uuid.UUID) (bool, error)
+	RetryProvision(ctx context.Context, userID uuid.UUID) error
 	RecentSalaryPayments(ctx context.Context, userID uuid.UUID, limit int) ([]SalaryPayment, error)
 	SalaryBalance(ctx context.Context, userID uuid.UUID) (int64, error) // 0 when no account yet
 	Transfer(ctx context.Context, id uuid.UUID) (Transfer, error)       // ErrNotFound

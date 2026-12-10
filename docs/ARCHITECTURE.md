@@ -271,18 +271,19 @@ The executor ([execute.go](../backend/internal/splitting/app/execute.go)) adds o
 | Trigger | base | available |
 |---|---|---|
 | `auto` (salary arrived) | that salary payment's amount | the whole salary balance under the lock (can include earlier leftovers) |
-| `manual` (Run Now) | the whole salary balance | the same |
+| `manual` (Run Now) | the salary payments no run has split yet, added up (never more than the balance) | the same |
 
 Example: 33.33% of ₦100.01 = `10001 × 3333 / 10000` = 3333 kobo.
 
 **Execution, in one transaction under the salary lock:**
 
 1. Lock the salary account and read its balance.
-2. Run Now only: if the request ID already made a run, return that run (before any balance check). If the balance is ≤ 0 → 409 `nothing_to_split`.
-3. Load active rules. None → `no_active_rules` (409 for Run Now, a silent no-op for the auto job).
-4. Insert `split_executions` first. For `auto`, the partial unique index on `salary_payment_id` makes a repeated job insert nothing, so it stops before any money moves.
-5. For each line in order: post the entry (wallet or in-flight), insert `split_lines` (with the destination label and priority as snapshots), and for beneficiaries insert a `transfers` row with reference `PS-<transfer id without dashes>` and enqueue `payments.send_transfer`.
-6. Enqueue the `split_summary` notice.
+2. Run Now only: if the request ID already made a run, return that run (before any balance check). If no salary payment is left unsplit → 409 `nothing_to_split`. Auto only: if its payment was already split, stop.
+3. If the account is closed, or the customer has been asked to verify again, nothing moves: the auto job ends quietly and the salary waits for Run Now.
+4. Load active rules. None → `no_active_rules` (409 for Run Now, a silent no-op for the auto job).
+5. Insert `split_executions` first. For `auto`, the partial unique index on `salary_payment_id` makes a repeated job insert nothing, so it stops before any money moves. Then record which salary payments this run split (`split_execution_payments`, one row per payment ever), unless it allocated nothing.
+6. For each line in order: post the entry (wallet or in-flight), insert `split_lines` (with the destination label and priority as snapshots), and for beneficiaries insert a `transfers` row with reference `PS-<transfer id without dashes>` and enqueue `payments.send_transfer`.
+7. Enqueue the `split_summary` notice.
 
 **Run status** is derived when read, from the lines and their transfers: `pending` if any transfer is pending, `failed` if nothing landed, `partial` if something was skipped or a transfer failed or was reversed, otherwise `successful`.
 
@@ -311,14 +312,14 @@ sequenceDiagram
   alt yes (a retry or double click)
     A-->>U: 200 the first run
   end
-  A->>DB: Plan over current balance
+  A->>DB: Plan over the unsplit salary (none left → 409 nothing_to_split)
   A->>DB: INSERT split_executions (request_id unique per user)
   A->>DB: post entries, insert lines, transfers, jobs
   A->>DB: COMMIT
   A-->>U: 200 ExecutionView
 ```
 
-A second concurrent click waits on the row lock, then finds the first run by request ID. A concurrent auto split waits too, then plans against what is left.
+A second concurrent click waits on the row lock, then finds the first run by request ID. A concurrent auto split waits too, then finds its salary already split and stops: a salary is split once, by whichever run comes first (FR-18).
 
 ---
 
@@ -449,13 +450,16 @@ stateDiagram-v2
   action_required --> approved: selfie passed
   in_progress --> rejected: 3rd failure on a step
   action_required --> rejected: 3rd failure on a step
-  approved --> [*]
-  rejected --> [*]
-  pending_review: pending_review (defined, never set)
-  reverification_required: reverification_required (defined, never set)
+  rejected --> pending_review: customer asks for a review
+  pending_review --> rejected: admin declines
+  pending_review --> reverification_required: admin asks to verify again
+  rejected --> reverification_required: admin asks to verify again
+  approved --> reverification_required: admin asks to verify again
+  reverification_required --> in_progress: identity passed
+  reverification_required --> action_required: identity failed
 ```
 
-`approved` and `rejected` are terminal: the profile and both steps return 409 `kyc_closed`. `pending_review` and `reverification_required` exist in the CHECK constraint, the admin stats and the web labels, but no code path sets them.
+In `approved`, `rejected` and `pending_review` the profile and both steps return 409 `kyc_closed`. A rejected customer can ask for a review (`pending_review`). An admin can then decline it (`rejected`) or, from any of the three, ask the customer to verify again (`reverification_required`): both checks reset with fresh attempts, and no money moves until they pass.
 
 `nextStep` is derived from the facts: `support` (rejected), `done` (approved), `profile` (no country), `identity` (identity not passed), otherwise `selfie`.
 

@@ -313,6 +313,21 @@ describe('Run now', () => {
   })
 })
 
+describe('Run now with no new salary', () => {
+  it('says the salary was already split, and offers no run', async () => {
+    mockApi({
+      ...signedIn, ...destinations, ...empty,
+      'GET /api/split-rules': { status: 200, body: { rules: [{ ...rentRule, status: 'active' }] } },
+      'GET /api/splits/preview': { status: 200, body: { availableKobo: 0, available: '0.00', allocatedKobo: 0, allocated: '0.00', lines: [] } },
+    })
+    const user = renderAt('/splits')
+    await user.click(await screen.findByRole('button', { name: 'Preview split' }))
+    const run = await screen.findByRole('region', { name: 'Run now' })
+    expect(await within(run).findByText(/no new salary to split/)).toBeInTheDocument()
+    expect(within(run).queryByRole('button', { name: 'Run split now' })).not.toBeInTheDocument()
+  })
+})
+
 describe('Split history', () => {
   it('shows each run with its lines and live transfer status', async () => {
     mockApi({

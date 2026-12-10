@@ -14,9 +14,10 @@ const KindNotify = "notifications.notify"
 // results are what the customer is told when verification reaches an
 // outcome. Never the ID number, not even its last digits.
 var results = map[domain.Status]struct{ title, message string }{
-	domain.StatusApproved:       {"You're verified", "Your identity is verified. Your salary account is being set up."},
-	domain.StatusRejected:       {"We couldn't verify you", "We couldn't verify your identity. Contact support if you think this is wrong."},
-	domain.StatusActionRequired: {"We need a bit more from you", "Your verification needs another try. Open PaySplit to continue."},
+	domain.StatusApproved:               {"You're verified", "Your identity is verified. Your salary account is being set up."},
+	domain.StatusRejected:               {"We couldn't verify you", "We couldn't verify your identity. Contact support if you think this is wrong."},
+	domain.StatusReverificationRequired: {"Please verify your identity again", "We need you to verify your identity again before money can move. Open PaySplit to continue."},
+	domain.StatusActionRequired:         {"We need a bit more from you", "Your verification needs another try. Open PaySplit to continue."},
 }
 
 // notifyResult queues the verification result notice in the caller's

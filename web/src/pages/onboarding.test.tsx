@@ -209,6 +209,18 @@ describe('Onboarding', () => {
     renderAt('/onboarding')
     expect(await screen.findByRole('heading', { name: "We couldn't verify you" })).toBeInTheDocument()
   })
+
+  it('a rejected customer can ask for a review', async () => {
+    const calls = mockApi({
+      ...signedIn,
+      'GET /api/kyc': { status: 200, body: view({ status: 'rejected', nextStep: 'support', attemptsLeft: 0 }) },
+      'POST /api/kyc/review': { status: 200, body: view({ status: 'pending_review', nextStep: 'wait' }) },
+    })
+    const user = renderAt('/onboarding')
+    await user.click(await screen.findByRole('button', { name: 'Ask for a review' }))
+    expect(await screen.findByRole('heading', { name: 'Your verification is under review' })).toBeInTheDocument()
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+  })
 })
 
 describe('Dashboard cards', () => {
