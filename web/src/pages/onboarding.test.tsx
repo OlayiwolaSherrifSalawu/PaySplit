@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
@@ -28,7 +28,7 @@ describe('Onboarding', () => {
   it('resumes at nextStep', async () => {
     mockApi({ ...signedIn, 'GET /api/kyc': { status: 200, body: view({ status: 'in_progress', nextStep: 'identity' }) } })
     renderAt('/onboarding')
-    expect(await screen.findByRole('heading', { name: 'Identity Verification' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Select Verification Region' })).toBeInTheDocument()
   })
 
   it('profile step shows field errors from the server', async () => {
@@ -86,9 +86,9 @@ describe('Onboarding', () => {
       },
     })
     const user = renderAt('/onboarding')
-    await user.type(await screen.findByLabelText('ID number'), '70123456789')
+    await user.type(await screen.findByLabelText('Your BVN'), '70123456789')
     await user.type(screen.getByLabelText('Date of birth'), '1982-01-01')
-    await user.click(screen.getByRole('button', { name: 'Verify' }))
+    await user.click(screen.getByRole('button', { name: 'Verify BVN' }))
     expect(await screen.findByText("Your name doesn't match the record for this ID. 2 attempts left.")).toBeInTheDocument()
   })
 
@@ -152,6 +152,55 @@ describe('Onboarding', () => {
     expect(calls.filter((c) => c.path === '/api/kyc/selfie')[0].body).toEqual({ idType: 'nin', number: '70123456789', image: '/9j/AAAA' })
     await user.click(screen.getByRole('button', { name: 'Use this photo' }))
     await waitFor(() => expect(calls.filter((c) => c.path === '/api/kyc/selfie')).toHaveLength(2))
+  })
+
+  it('identity is the Figma region step: Nigeria with BVN or NIN; international IDs not yet', async () => {
+    const calls = mockApi({
+      ...signedIn,
+      'GET /api/kyc': { status: 200, body: view({ status: 'in_progress', nextStep: 'identity' }) },
+      'POST /api/kyc/identity': { status: 200, body: view({ status: 'in_progress', nextStep: 'selfie', idType: 'nin', idMasked: '*******6789' }) },
+    })
+    const user = renderAt('/onboarding')
+    expect(await screen.findByRole('heading', { name: 'Select Verification Region' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Nigeria Identity/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /International ID/ })).toBeDisabled()
+    expect(screen.getByText(/International ID: not available yet/)).toBeInTheDocument()
+    const method = screen.getByRole('group', { name: 'Select Identity Verification Method' })
+    expect(within(method).getByRole('button', { name: 'Bank Verification Number (BVN)' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(/\*565\*0#/)).toBeInTheDocument()
+    await user.click(within(method).getByRole('button', { name: 'National ID (NIN)' }))
+    expect(screen.getByText(/\*346#/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Your NIN'), '70123456789')
+    await user.type(screen.getByLabelText('Date of birth'), '1982-01-01')
+    await user.click(screen.getByRole('button', { name: 'Verify NIN' }))
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/kyc/identity')?.body).toEqual({ idType: 'nin', number: '70123456789', dob: '1982-01-01' }))
+    expect(await screen.findByRole('heading', { name: 'Biometrics Liveness' })).toBeInTheDocument()
+    const steps = screen.getByRole('list', { name: 'Verification steps' })
+    expect(within(steps).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Profile Basics (done)', 'Identity Verification (done)', 'Biometrics Liveness', 'Verification Result',
+    ])
+  })
+
+  it('a passed selfie ends on the Verification Result step', async () => {
+    const track = { stop: vi.fn() }
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } })
+    vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(640)
+    vi.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(480)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as never)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,/9j/AAAA')
+    mockApi({
+      ...signedIn,
+      'GET /api/kyc': { status: 200, body: view({ status: 'in_progress', nextStep: 'selfie', idType: 'nin' }) },
+      'POST /api/kyc/selfie': { status: 200, body: view({ status: 'approved', nextStep: 'done', idType: 'nin', idMasked: '*******6789' }) },
+    })
+    const user = renderAt('/onboarding')
+    await user.type(await screen.findByLabelText('ID number'), '70123456789')
+    await user.click(screen.getByRole('button', { name: 'Turn on camera' }))
+    await user.click(await screen.findByRole('button', { name: 'Take photo' }))
+    await user.click(screen.getByRole('button', { name: 'Use this photo' }))
+    expect(await screen.findByRole('heading', { name: 'Verification Result' })).toBeInTheDocument()
+    expect(screen.getByText('You’re verified')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to dashboard' })).toHaveAttribute('href', '/dashboard')
   })
 
   it('shows the rejected message when attempts run out', async () => {

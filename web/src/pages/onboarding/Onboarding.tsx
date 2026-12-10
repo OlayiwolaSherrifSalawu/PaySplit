@@ -5,6 +5,7 @@ import { AuthLayout, authButton, ModalActions, ModalBody } from '../../component
 import ProfileStep from './ProfileStep'
 import IdentityStep from './IdentityStep'
 import SelfieStep from './SelfieStep'
+import ResultStep from './ResultStep'
 
 // Onboarding shows whichever step the SERVER says is next, so a customer
 // who closes the tab resumes exactly where they left off (FR-02).
@@ -14,11 +15,14 @@ export default function Onboarding() {
   // so we keep what was typed for the selfie step. After a reload it's gone
   // and the selfie step asks for it again.
   const [idNumber, setIdNumber] = useState<string | undefined>()
+  // Set when the selfie passes in this visit, so the result step shows
+  // before the dashboard.
+  const [passed, setPassed] = useState(false)
 
   if (isPending) return <p role="status" className="p-8 text-center text-label">Loading…</p>
   if (isError) return <p role="alert" className="p-8 text-center text-loss">Couldn't load your verification. Refresh to try again.</p>
 
-  if (kyc.nextStep === 'done') return <Navigate to="/dashboard" replace />
+  if (kyc.nextStep === 'done') return passed ? <ResultStep /> : <Navigate to="/dashboard" replace />
   if (kyc.nextStep === 'support') {
     return (
       <AuthLayout title="We couldn't verify you">
@@ -37,7 +41,7 @@ export default function Onboarding() {
     <>
       {kyc.nextStep === 'profile' && <ProfileStep />}
       {kyc.nextStep === 'identity' && <IdentityStep kyc={kyc} onVerified={setIdNumber} />}
-      {kyc.nextStep === 'selfie' && <SelfieStep kyc={kyc} idNumber={idNumber} />}
+      {kyc.nextStep === 'selfie' && <SelfieStep kyc={kyc} idNumber={idNumber} onPassed={() => setPassed(true)} />}
     </>
   )
 }

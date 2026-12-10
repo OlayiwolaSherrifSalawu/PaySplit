@@ -9,7 +9,7 @@ import { handleStepError } from './stepError'
 
 type Form = { number: string }
 
-export default function SelfieStep({ kyc, idNumber }: { kyc: KycView; idNumber?: string }) {
+export default function SelfieStep({ kyc, idNumber, onPassed }: { kyc: KycView; idNumber?: string; onPassed: () => void }) {
   const queryClient = useQueryClient()
   const [image, setImage] = useState<string | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
@@ -24,6 +24,7 @@ export default function SelfieStep({ kyc, idNumber }: { kyc: KycView; idNumber?:
     try {
       const next = await submitSelfie(kyc.idType, (idNumber ?? number).trim(), image)
       setImage(null) // a failed attempt needs a fresh photo
+      if (next.nextStep === 'done') onPassed()
       queryClient.setQueryData(['kyc'], next)
     } catch (err) {
       // Only inputs rendered on this screen may hold field errors: an error

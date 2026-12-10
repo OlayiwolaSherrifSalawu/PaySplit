@@ -1604,3 +1604,22 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Found while building:** jsdom drops the space before a screen-reader-only " to Ada Obi". The Pay salary buttons use `aria-label="Pay salary to Ada Obi"`, the same fix as "View wallet".
 - **Checked:** screenshots at 1440 against each frame; the production build at :8080 has 0 CSP violations on the admin pages, and the knob bar's inline width applies.
 - **Tests:** the admin web tests were rewritten for the new screens: the table, the server-side filters, the modal pay-in, every tab, an ineligible customer, the nav, settings and the sign-in page. Web 124/124; the Go suite is green.
+
+### M6 step 14: KYC identity step and the result step, to the Figma
+- **Source:** the "Complete KYC" frames you pasted: Profile Basics, "Select Verification Region" (Nigeria and International), and a dimmed liveness frame that shows a fourth step, "Verification Result".
+- **Profile Basics** already matched. No change.
+- **Identity step** is now the Figma's "Select Verification Region":
+  - Two region cards, real radios drawn as cards: "Nigeria Identity (BVN + NIN)", chosen, and "International ID (Passport / Driver's License)".
+  - "Select Identity Verification Method", a BVN / NIN switch. BVN comes first, as in the design.
+  - The number field with the Figma's hint. Each method gets its official lookup code: *565*0# for BVN, *346# for NIN.
+  - The button says what it does: "Verify BVN" or "Verify NIN".
+- **Kept different, on purpose:**
+  - **International ID can't be chosen.** PaySplit verifies Nigerian BVN and NIN only, so a passport upload would go nowhere. A line under the cards says so; Ghana in the country list already says "coming soon" the same way.
+  - **Date of birth stays.** The identity provider checks the number against it, and verification fails without it.
+  - **The Figma's privacy line is rewritten.** It said the number is "strictly encrypted… never logged in plaintext". What's true: it goes over an encrypted connection, and PaySplit never stores or logs the full number, only its last 4 digits.
+  - **"Do this later" stays** in place of "Skip step": leaving doesn't skip the step.
+- **Steps panel:** four steps now. Finished steps get the Figma's dark tick and a grey name; the current step is blue.
+- **Verification Result** (new): shown once, right after the selfie passes. "You're verified", what happens next, and "Go to dashboard". Coming back to `/onboarding` later still goes straight to the dashboard.
+- **Segmented switch:** it can grow taller, so long labels wrap on a phone instead of spilling out of a fixed 40 px box. On desktop it looks the same.
+- **Field:** a `labelHidden` option, for when something visible already labels the input. Here the method switch labels the number field, and screen readers hear "Your BVN".
+- **Tests (failed first):** the region step (Nigeria chosen, International disabled, the BVN/NIN switch and its hints, the posted body, the four-step list) and the result step after a passed selfie. The mismatch and resume tests use the new names. Web 126/126.

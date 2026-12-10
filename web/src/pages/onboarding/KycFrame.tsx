@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { AppShell, PageHeader } from '../../components/AppShell'
 import idCard from '../../assets/kyc/id-card.png'
 
-const kycSteps = ['Profile Basics', 'Identity Verification', 'Biometrics Liveness'] as const
+const kycSteps = ['Profile Basics', 'Identity Verification', 'Biometrics Liveness', 'Verification Result'] as const
 
 // KycFrame is the Figma "Complete KYC" screen (node 6096:31261): the app
 // header, a left panel with the steps and a note about the current one,
@@ -14,7 +14,7 @@ const kycSteps = ['Profile Basics', 'Identity Verification', 'Biometrics Livenes
 // design but is never active. The design's "Skip step" becomes "Do this
 // later", because leaving doesn't skip anything; the step waits.
 export function KycFrame({ step, title, subtitle, note, children }: {
-  step: 1 | 2 | 3
+  step: 1 | 2 | 3 | 4
   title: string
   subtitle: ReactNode
   note: ReactNode
@@ -32,8 +32,8 @@ export function KycFrame({ step, title, subtitle, note, children }: {
               const state = n < step ? 'done' : n === step ? 'current' : 'todo'
               return (
                 <li key={name} aria-current={state === 'current' ? 'step' : undefined} className="flex flex-col items-center gap-1.5">
-                  <StepIcon filled={state !== 'todo'} />
-                  <span className={`text-lg sm:text-xl ${state === 'current' ? 'text-cta' : state === 'done' ? 'text-ink' : 'text-[#8a8f98]'}`}>
+                  <StepIcon state={state} />
+                  <span className={`text-lg sm:text-xl ${state === 'current' ? 'text-cta' : 'text-[#8a8f98]'}`}>
                     {name}{state === 'done' && <span className="sr-only"> (done)</span>}
                   </span>
                 </li>
@@ -44,14 +44,16 @@ export function KycFrame({ step, title, subtitle, note, children }: {
         </aside>
 
         <section aria-labelledby="kyc-step-title" className="flex flex-col rounded-[20px] border border-line bg-[#f7f7f7] p-2">
-          <div className="flex items-center justify-between px-4 py-3 text-base sm:px-5">
-            <span aria-disabled="true" className="flex items-center gap-2 text-[#8a8f98]">
-              <Chevron flip /> Previous<span className="sr-only"> (not available: steps are done in order)</span>
-            </span>
-            <Link to="/dashboard" className="flex items-center gap-2 rounded-lg text-cta hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-              Do this later <Chevron />
-            </Link>
-          </div>
+          {step < 4 && (
+            <div className="flex items-center justify-between px-4 py-3 text-base sm:px-5">
+              <span aria-disabled="true" className="flex items-center gap-2 text-[#8a8f98]">
+                <Chevron flip /> Previous<span className="sr-only"> (not available: steps are done in order)</span>
+              </span>
+              <Link to="/dashboard" className="flex items-center gap-2 rounded-lg text-cta hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                Do this later <Chevron />
+              </Link>
+            </div>
+          )}
           <div className="flex flex-1 flex-col rounded-[20px] border border-line bg-white px-5 py-8 sm:px-10 sm:py-12 lg:px-16 lg:py-16">
             <h2 id="kyc-step-title" className="text-[28px] font-medium leading-tight text-ink">{title}</h2>
             <p className="mt-1 text-lg text-label">{subtitle}</p>
@@ -63,10 +65,12 @@ export function KycFrame({ step, title, subtitle, note, children }: {
   )
 }
 
-function StepIcon({ filled }: { filled: boolean }) {
-  return filled ? (
+// StepIcon: a dark tick for a finished step, blue for the current one, an
+// outline for the ones to come (as the Figma frames).
+function StepIcon({ state }: { state: 'done' | 'current' | 'todo' }) {
+  return state !== 'todo' ? (
     <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" className="size-6">
-      <circle cx="12" cy="12" r="11" fill="#33a7f5" />
+      <circle cx="12" cy="12" r="11" fill={state === 'done' ? '#1b1b1b' : '#33a7f5'} />
       <path d="M7.5 12.2l3 3 6-6.2" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   ) : (

@@ -98,18 +98,19 @@ type FieldProps = InputHTMLAttributes<HTMLInputElement> & {
   name: string
   error?: string
   hint?: ReactNode
+  labelHidden?: boolean // the label is for screen readers only (something visible already says it)
   ref?: Ref<HTMLInputElement>
 }
 
 // Field links its label, error and hint to the input (htmlFor / aria-describedby),
 // so screen readers announce the error when the input is focused.
-export function Field({ label, name, error, hint, ref, ...input }: FieldProps) {
+export function Field({ label, name, error, hint, labelHidden = false, ref, ...input }: FieldProps) {
   const errorId = `${name}-error`
   const hintId = `${name}-hint`
   const describedBy = [error ? errorId : null, hint ? hintId : null].filter(Boolean).join(' ') || undefined
   return (
     <div className="mb-4">
-      <label htmlFor={name} className={labelClass}>
+      <label htmlFor={name} className={labelHidden ? 'sr-only' : labelClass}>
         {label}
       </label>
       <input

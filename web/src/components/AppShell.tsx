@@ -182,10 +182,10 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
   onChange: (v: T) => void
 }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex h-10 items-center rounded-xl border border-line bg-[#e4e4e4]/30 p-0.5">
+    <div role="group" aria-label={label} className="inline-flex min-h-10 items-stretch rounded-xl border border-line bg-[#e4e4e4]/30 p-0.5">
       {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}
-          className={`h-full rounded-[10px] px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+          className={`rounded-[10px] px-3 py-1.5 text-sm leading-tight focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
             value === o.value ? 'bg-white text-ink shadow-sm' : 'text-ink/70 hover:text-ink'}`}>
           {o.label}
         </button>
