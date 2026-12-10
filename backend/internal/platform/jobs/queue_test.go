@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -217,5 +218,56 @@ func TestEnqueueAtWaitsUntilDue(t *testing.T) {
 	now = now.Add(2 * time.Minute)
 	if got, _ := w.RunOnce(ctx); !got || ran != 1 {
 		t.Fatal("the job didn't run once due")
+	}
+}
+
+// A panicking handler must not take the server down: the panic becomes an
+// ordinary failure, so the job is retried and eventually dies.
+func TestRunOncePanicBecomesRetry(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := context.Background()
+	kind := uniqueKind(t)
+	_ = Enqueue(ctx, pool, kind, struct{}{})
+	w := newWorker(pool, kind, func(context.Context, json.RawMessage) error {
+		var m map[string]int
+		m["boom"] = 1 // nil map write panics
+		return nil
+	}, time.Now().Add(time.Minute))
+
+	if ran, err := w.RunOnce(ctx); err != nil || !ran {
+		t.Fatalf("RunOnce = %v, %v", ran, err)
+	}
+	j := jobsOfKind(t, pool, kind)
+	if len(j) != 1 || j[0].status != "pending" || j[0].attempts != 1 {
+		t.Fatalf("job = %+v, want 1 pending job with attempts=1", j)
+	}
+	if j[0].lastError == nil || !strings.HasPrefix(*j[0].lastError, "panic: ") {
+		t.Fatalf("last_error = %v, want a panic message", j[0].lastError)
+	}
+}
+
+// When a job runs out of attempts, its kind's OnDead hook runs in the same
+// transaction, so the owner can follow up (e.g. check a transfer's status).
+func TestRunOnceCallsOnDeadWhenKilled(t *testing.T) {
+	pool := dbtest.Pool(t)
+	ctx := context.Background()
+	kind := uniqueKind(t)
+	_ = Enqueue(ctx, pool, kind, map[string]string{"id": "t1"})
+	fail := func(context.Context, json.RawMessage) error { return errors.New("down") }
+	var got []string
+	now := time.Now()
+	for i := 0; i < 8; i++ {
+		now = now.Add(2 * time.Hour)
+		w := newWorker(pool, kind, fail, now)
+		w.OnDead = map[string]DeadHandler{kind: func(_ context.Context, _ pgx.Tx, payload json.RawMessage) error {
+			got = append(got, string(payload))
+			return nil
+		}}
+		if _, err := w.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 1 || got[0] != `{"id": "t1"}` {
+		t.Fatalf("OnDead calls = %q, want one with the payload", got)
 	}
 }

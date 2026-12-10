@@ -32,7 +32,27 @@ const (
 type TransferJob struct {
 	TransferID uuid.UUID `json:"transferId"`
 	Attempt    int       `json:"attempt,omitempty"`
+	// SendGaveUp marks the check queued when the send job ran out of
+	// retries: no send is in flight any more, so "the provider never got
+	// it" is final and the transfer can be failed and refunded.
+	SendGaveUp bool `json:"sendGaveUp,omitempty"`
 }
+
+// SendGaveUpCheck turns a dead send_transfer job's payload into the
+// check_transfer payload that follows it up (queued by the worker's
+// OnDead hook in the same transaction that kills the send).
+func SendGaveUpCheck(sendPayload json.RawMessage) (json.RawMessage, error) {
+	job, err := decodeTransferJob(sendPayload)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(TransferJob{TransferID: job.TransferID, Attempt: 1, SendGaveUp: true})
+}
+
+// reasonNeverSent is what the customer reads when the bank couldn't be
+// reached at all.
+const reasonNeverSent = "The bank couldn't be reached, so the transfer wasn't sent"
+
 
 // checkDelay: 30 s, then doubling, at most an hour.
 func checkDelay(attempt int) time.Duration {
@@ -116,6 +136,11 @@ func (s *Service) HandleCheckTransfer(ctx context.Context, payload json.RawMessa
 	}
 	res, err := s.Payouts.PayoutStatus(ctx, t.Reference)
 	switch {
+	case errors.Is(err, ErrPayoutNotFound) && job.SendGaveUp:
+		// The send gave up and the provider never got it: fail it, which
+		// returns the money to the salary account.
+		_, err = s.settleTransfer(ctx, TransferEvent{Reference: t.Reference, Status: PayoutFailed, Reason: reasonNeverSent})
+		return err
 	case errors.Is(err, ErrPayoutNotFound): // the send is still being retried
 	case err != nil:
 		return err
@@ -127,7 +152,10 @@ func (s *Service) HandleCheckTransfer(ctx context.Context, payload json.RawMessa
 	if s.Now().Sub(t.CreatedAt) >= giveUp {
 		return nil // stays pending: a person has to look (a known limit)
 	}
-	return s.scheduleCheck(ctx, t.ID, max(job.Attempt, 1)+1)
+	return s.Store.InTx(ctx, func(tx Tx) error {
+		next := TransferJob{TransferID: t.ID, Attempt: max(job.Attempt, 1) + 1, SendGaveUp: job.SendGaveUp}
+		return tx.EnqueueAt(ctx, KindCheckTransfer, next, s.Now().Add(checkDelay(next.Attempt)))
+	})
 }
 
 func (s *Service) scheduleCheck(ctx context.Context, id uuid.UUID, attempt int) error {

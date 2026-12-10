@@ -22,6 +22,10 @@ type Service struct {
 	// the provider: the Monnify sandbox wants an OTP for every transfer.
 	Payouts         PayoutProvider
 	SimulatePayouts bool
+	// RealMoneyOut is set when payouts are real Monnify disbursements. The
+	// admin's simulated pay-in is then refused: its credit isn't backed by
+	// money in the wallet, and the split would send it out for real.
+	RealMoneyOut bool
 }
 
 func NewService(store Store, provider AccountProvider, codec WebhookCodec, sealKey []byte, now func() time.Time) *Service {

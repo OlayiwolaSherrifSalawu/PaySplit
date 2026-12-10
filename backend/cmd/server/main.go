@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/bankdir"
 	destinationshttp "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/destinations/adapters/http"
@@ -129,7 +131,7 @@ func run(logger *slog.Logger) error {
 	// we send ourselves (the sandbox needs an OTP for every transfer).
 	if m, ok := provider.(*monnify.Client); ok && cfg.RealPayouts() {
 		m.WalletAccount = cfg.MonnifyWalletAccount
-		payments.Payouts = m
+		payments.Payouts, payments.RealMoneyOut = m, true
 	} else {
 		payments.Payouts, payments.SimulatePayouts = &fakebank.Payouts{}, true
 	}
@@ -214,6 +216,16 @@ func run(logger *slog.Logger) error {
 		splittingapp.KindAutoSplit:       splitting.HandleAutoSplit,
 		paymentsapp.KindSendTransfer:     payments.HandleSendTransfer,
 		paymentsapp.KindCheckTransfer:    payments.HandleCheckTransfer,
+	}, OnDead: map[string]jobs.DeadHandler{
+		// A send that ran out of retries is followed up by a status check
+		// that can fail and refund it, so money never sits in flight forever.
+		paymentsapp.KindSendTransfer: func(ctx context.Context, tx pgx.Tx, payload json.RawMessage) error {
+			check, err := paymentsapp.SendGaveUpCheck(payload)
+			if err != nil {
+				return err
+			}
+			return jobs.Enqueue(ctx, tx, paymentsapp.KindCheckTransfer, check)
+		},
 	}}
 	workerDone := make(chan struct{})
 	go func() { worker.Run(workerCtx); close(workerDone) }()

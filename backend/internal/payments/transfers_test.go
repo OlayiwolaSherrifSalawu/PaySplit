@@ -351,3 +351,37 @@ func TestAttemptErrorSummaries(t *testing.T) {
 		}
 	}
 }
+
+// The send job ran out of retries (the provider was down) and the provider
+// never got the transfer: the follow-up check fails it, so the money comes
+// back instead of sitting in flight forever.
+func TestSendGaveUpAndProviderNeverGotItReturnsMoney(t *testing.T) {
+	e := newTransferEnv(t)
+	user, id, _ := e.transfer(t, 100000, 40000)
+	payload, err := app.SendGaveUpCheck(sendPayload(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.HandleCheckTransfer(context.Background(), payload); err != nil {
+		t.Fatal(err)
+	}
+	if s := e.status(t, id); s != "failed" {
+		t.Fatalf("status = %s, want failed", s)
+	}
+	if got := e.salaryOf(t, user); got != 100000 {
+		t.Fatalf("salary = %d, want the 40000 back", got)
+	}
+}
+
+// An ordinary check that finds nothing at the provider keeps waiting: the
+// send may still be retrying.
+func TestCheckNotFoundWhileSendRetriesWaits(t *testing.T) {
+	e := newTransferEnv(t)
+	_, id, _ := e.transfer(t, 100000, 40000)
+	if err := e.svc.HandleCheckTransfer(context.Background(), sendPayload(id)); err != nil {
+		t.Fatal(err)
+	}
+	if s := e.status(t, id); s != "pending" {
+		t.Fatalf("status = %s, want pending", s)
+	}
+}

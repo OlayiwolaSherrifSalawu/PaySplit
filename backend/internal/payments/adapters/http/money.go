@@ -95,6 +95,8 @@ func (h *Handler) payIn(w http.ResponseWriter, r *http.Request) {
 		httpserver.WriteJSON(w, http.StatusOK, res)
 	case errors.As(err, &ve):
 		httpserver.WriteError(w, http.StatusBadRequest, "validation_failed", "Please fix the highlighted fields.", ve.Fields)
+	case errors.Is(err, paymentsapp.ErrPayInDisabled):
+		httpserver.WriteError(w, http.StatusForbidden, "pay_in_disabled", "Test pay-ins are off while transfers use real money.", nil)
 	case errors.Is(err, paymentsapp.ErrNoSalaryAccount):
 		httpserver.WriteError(w, http.StatusConflict, "no_salary_account", "This customer's salary account is still being set up.", nil)
 	default:

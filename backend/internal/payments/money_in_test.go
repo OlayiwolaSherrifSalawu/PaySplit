@@ -392,3 +392,18 @@ func TestSalaryAwaiting(t *testing.T) {
 		t.Fatalf("the 6th of January: %+v", v)
 	}
 }
+
+// With real payouts on, a simulated pay-in would be unbacked money that the
+// split could send out of the company's wallet as real transfers, so it is
+// refused before anything is credited.
+func TestPayInRefusedWhenPayoutsAreReal(t *testing.T) {
+	e := newMoneyEnv(t)
+	id := e.provisioned(t)
+	e.svc.RealMoneyOut = true
+	if _, err := e.svc.PayIn(context.Background(), e.admin(t), id, "5000"); !errors.Is(err, app.ErrPayInDisabled) {
+		t.Fatalf("err = %v, want ErrPayInDisabled", err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM salary_payments WHERE user_id = $1`, id); n != 0 {
+		t.Fatalf("salary payments = %d, want none", n)
+	}
+}

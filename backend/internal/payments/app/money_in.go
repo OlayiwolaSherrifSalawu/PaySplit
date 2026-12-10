@@ -27,6 +27,9 @@ const MaxPayInKobo = 10_000_000_00
 
 var ErrNoSalaryAccount = errors.New("payments: customer has no salary account yet")
 
+// ErrPayInDisabled: simulated pay-ins are off because payouts are real.
+var ErrPayInDisabled = errors.New("payments: simulated pay-ins are off while payouts are real")
+
 // KindNotify and its payload shape are the notifications context's
 // contract (repeated here so payments doesn't import it; a test checks the
 // kinds match). One notify job per event: notifications writes the in-app
@@ -160,6 +163,9 @@ type PayInResult struct {
 // then recorded with the admin who sent it; that row is the pay-in's audit
 // record.
 func (s *Service) PayIn(ctx context.Context, adminID, userID uuid.UUID, amount string) (PayInResult, error) {
+	if s.RealMoneyOut {
+		return PayInResult{}, ErrPayInDisabled
+	}
 	kobo, err := money.ParseNaira(amount)
 	if err != nil {
 		return PayInResult{}, ValidationError{Fields: map[string]string{"amount": "Enter an amount like 250000 or 250000.50"}}

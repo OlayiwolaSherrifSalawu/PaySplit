@@ -19,6 +19,11 @@ import (
 // Handler runs one job. Returning an error schedules a retry.
 type Handler func(ctx context.Context, payload json.RawMessage) error
 
+// DeadHandler runs, in the worker's transaction, when a job of its kind
+// runs out of attempts, so its owner can follow up instead of leaving the
+// work silently undone.
+type DeadHandler func(ctx context.Context, tx pgx.Tx, payload json.RawMessage) error
+
 const (
 	handlerTimeout = 30 * time.Second
 	maxErrorLen    = 500
@@ -27,6 +32,7 @@ const (
 type Worker struct {
 	Pool      *pgxpool.Pool
 	Handlers  map[string]Handler
+	OnDead    map[string]DeadHandler // optional, per kind
 	Logger    *slog.Logger
 	PollEvery time.Duration    // idle wait between polls; default 2s
 	Now       func() time.Time // injectable clock; default time.Now
@@ -53,7 +59,7 @@ func (w *Worker) RunOnce(ctx context.Context) (ran bool, err error) {
 		ran = true
 
 		hctx, cancel := context.WithTimeout(ctx, handlerTimeout)
-		herr := w.Handlers[job.Kind](hctx, job.Payload)
+		herr := safeRun(hctx, w.Handlers[job.Kind], job.Payload)
 		cancel()
 		if herr == nil {
 			return q.DeleteJob(ctx, job.ID)
@@ -66,6 +72,12 @@ func (w *Worker) RunOnce(ctx context.Context) (ran bool, err error) {
 		}
 		w.logger().Warn("job failed", "kind", job.Kind, "id", job.ID, "attempt", attempts, "err", msg)
 		if attempts >= job.MaxAttempts {
+			w.logger().Error("job dead", "kind", job.Kind, "id", job.ID, "attempts", attempts, "err", msg)
+			if dead := w.OnDead[job.Kind]; dead != nil {
+				if err := dead(ctx, tx, job.Payload); err != nil {
+					return fmt.Errorf("jobs: on dead %s: %w", job.Kind, err)
+				}
+			}
 			return q.KillJob(ctx, jobsdb.KillJobParams{ID: job.ID, Attempts: attempts, LastError: &msg})
 		}
 		return q.RetryJob(ctx, jobsdb.RetryJobParams{
@@ -73,6 +85,18 @@ func (w *Worker) RunOnce(ctx context.Context) (ran bool, err error) {
 		})
 	})
 	return ran, err
+}
+
+// safeRun calls h and turns a panic into an error, so one bad job is
+// retried and eventually dies instead of crashing the whole server (and
+// crash-looping, as the job would still be pending after a restart).
+func safeRun(ctx context.Context, h Handler, payload json.RawMessage) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return h(ctx, payload)
 }
 
 // Run processes jobs until ctx is cancelled (graceful shutdown).
