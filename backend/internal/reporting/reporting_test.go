@@ -568,8 +568,14 @@ func TestDashboardFigures(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d.SalaryReceivedKobo != 10000000 || d.AllocatedKobo != 3000000 || d.WalletTotalKobo != 2500000 ||
-		d.UnallocatedKobo != 6500000 || d.ActiveRules != 2 || !d.CanRunSplit || d.Allocated != "30,000.00" {
+		d.UnallocatedKobo != 6500000 || d.ActiveRules != 2 || d.CanRunSplit || d.Allocated != "30,000.00" {
 		t.Fatalf("dashboard = %+v", d)
+	}
+	// The salary was already split: what's left isn't offered for another
+	// run (that would pay the same rules twice). A new salary is.
+	e.salary(t, s.user, 5000000)
+	if d, _ := e.svc.Dashboard(ctx, s.user); !d.CanRunSplit {
+		t.Fatalf("new unsplit salary: canRunSplit = false")
 	}
 	if want := time.Now().In(app.Lagos).Format("January 2006"); d.Month != want {
 		t.Fatalf("month = %q; want %q", d.Month, want)

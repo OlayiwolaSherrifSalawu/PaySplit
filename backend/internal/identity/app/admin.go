@@ -44,3 +44,12 @@ func (s *Service) AuditAdminView(ctx context.Context, adminID, userID uuid.UUID,
 			TargetType: "user", TargetID: userID.String(), Meta: meta, At: s.Now()})
 	})
 }
+
+// AuditAdminRead records an admin reading one part of a customer's data
+// (wallets, beneficiaries, split rules, splits, transactions) (FR-29).
+func (s *Service) AuditAdminRead(ctx context.Context, adminID, userID uuid.UUID, resource string, meta RequestMeta) error {
+	return s.Store.InTx(ctx, func(tx Tx) error {
+		return tx.Audit(ctx, AuditEvent{ActorUserID: &adminID, ActorRole: string(domain.RoleAdmin), Action: "admin_viewed_user_" + resource,
+			TargetType: "user", TargetID: userID.String(), Meta: meta, At: s.Now()})
+	})
+}

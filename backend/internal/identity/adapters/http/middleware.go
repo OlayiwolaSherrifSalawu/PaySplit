@@ -5,7 +5,10 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/domain"
@@ -129,4 +132,35 @@ func clientIP(r *http.Request, hops int) string {
 		return peer
 	}
 	return ip.String()
+}
+
+// adminCustomerRead matches an admin read of one part of a customer's data,
+// e.g. /api/admin/users/<uuid>/wallets. The bare details page audits itself.
+var adminCustomerRead = regexp.MustCompile(`^/api/admin/users/([0-9a-fA-F-]{36})/([a-z-]+)$`)
+
+// auditAdminReads writes the audit row before an admin's read of a
+// customer's data is served; if it can't be written, the data isn't shown
+// (FR-29). It runs for every route, after Authenticate.
+func (h *Handler) auditAdminReads(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m := adminCustomerRead.FindStringSubmatch(r.URL.Path)
+		p, ok := PrincipalFrom(r.Context())
+		if r.Method != http.MethodGet || m == nil || !ok || p.User.Role != domain.RoleAdmin {
+			next.ServeHTTP(w, r)
+			return
+		}
+		userID, err := uuid.Parse(m[1])
+		if err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ip, ua := RequestMeta(r, h.proxyHops)
+		resource := strings.ReplaceAll(m[2], "-", "_")
+		if err := h.svc.AuditAdminRead(r.Context(), p.User.ID, userID, resource, app.RequestMeta{IP: ip, UserAgent: ua}); err != nil {
+			h.log.Error("admin read audit failed", "err", err)
+			httpserver.WriteError(w, http.StatusInternalServerError, "internal_error", "Something went wrong. Please try again.", nil)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

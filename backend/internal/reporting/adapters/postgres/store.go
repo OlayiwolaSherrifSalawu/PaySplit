@@ -110,7 +110,7 @@ func (s *Store) CustomerName(ctx context.Context, userID uuid.UUID) (string, err
 func (s *Store) Dashboard(ctx context.Context, userID uuid.UUID, start, end time.Time) (app.Figures, error) {
 	r, err := s.q.DashboardFigures(ctx, reportingdb.DashboardFiguresParams{UserID: userID, MonthStart: start, MonthEnd: end})
 	return app.Figures{SalaryReceived: r.SalaryReceived, Allocated: r.Allocated, WalletTotal: r.WalletTotal,
-		Unallocated: r.Unallocated, ActiveRules: int(r.ActiveRules)}, err
+		Unallocated: r.Unallocated, ActiveRules: int(r.ActiveRules), UnsplitSalary: r.UnsplitSalary}, err
 }
 
 func (s *Store) WalletActivity(ctx context.Context, userID, walletID uuid.UUID) (int64, int64, error) {

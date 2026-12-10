@@ -13,6 +13,7 @@ import (
 type Figures struct {
 	SalaryReceived, Allocated, WalletTotal, Unallocated int64
 	ActiveRules                                         int
+	UnsplitSalary                                       bool // a salary no split has run on yet
 }
 
 type DashboardView struct {
@@ -51,7 +52,9 @@ func (s *Service) Dashboard(ctx context.Context, userID uuid.UUID) (DashboardVie
 		WalletTotalKobo: f.WalletTotal, WalletTotal: money.FormatNaira(f.WalletTotal),
 		UnallocatedKobo: f.Unallocated, Unallocated: money.FormatNaira(f.Unallocated),
 		ActiveRules: f.ActiveRules,
-		CanRunSplit: f.Unallocated > 0 && f.ActiveRules > 0,
+		// Only for a salary not split yet: after a split, what's left stays
+		// put unless the customer runs a split from Split Rules on purpose.
+		CanRunSplit: f.Unallocated > 0 && f.ActiveRules > 0 && f.UnsplitSalary,
 	}, nil
 }
 

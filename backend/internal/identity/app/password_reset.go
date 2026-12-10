@@ -59,16 +59,17 @@ func (s *Service) ResetPassword(ctx context.Context, rawToken, password, confirm
 	if len(fields) > 0 {
 		return ValidationError{Fields: fields}
 	}
-	phc, err := s.Hasher.Hash(password)
-	if err != nil {
-		return err
-	}
 	now := s.Now()
 	return s.Store.InTx(ctx, func(tx Tx) error {
 		userID, err := tx.ConsumeEmailToken(ctx, domain.HashToken(rawToken), domain.PurposeResetPassword, now)
 		if errors.Is(err, ErrNotFound) {
 			return ErrInvalidOrExpiredToken
 		}
+		if err != nil {
+			return err
+		}
+		// Hash only once the token is known good: a bad token costs no CPU.
+		phc, err := s.Hasher.Hash(password)
 		if err != nil {
 			return err
 		}

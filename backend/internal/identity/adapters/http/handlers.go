@@ -28,7 +28,7 @@ func NewHandler(svc *app.Service, cookie CookieConfig, log *slog.Logger, proxyHo
 
 // Mount registers the session middleware and the identity routes on /api.
 func (h *Handler) Mount(api chi.Router) {
-	api.Use(h.Authenticate)
+	api.Use(h.Authenticate, h.auditAdminReads)
 
 	api.Route("/auth", func(r chi.Router) {
 		r.Post("/register", h.register)

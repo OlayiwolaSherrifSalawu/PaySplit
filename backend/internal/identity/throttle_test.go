@@ -137,3 +137,21 @@ func TestResetVoidsOtherResetLinks(t *testing.T) {
 		t.Fatalf("older link err = %v, want ErrInvalidOrExpiredToken", err)
 	}
 }
+
+// A reset with a bad token must be refused before it costs a hash, or the
+// unauthenticated reset endpoint becomes a way to burn the server's CPU.
+func TestResetWithBadTokenDoesNotHash(t *testing.T) {
+	e := newEnv(t)
+	h := &countingHasher{PasswordHasher: argon2.Hasher{Memory: 1024, Time: 1, Threads: 1}}
+	svc, err := app.NewService(e.store, h, e.clock.Now, baseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.hashes.Store(0)
+	if err := svc.ResetPassword(context.Background(), "not-a-real-token", "Another2028", "Another2028", meta); !errors.Is(err, app.ErrInvalidOrExpiredToken) {
+		t.Fatalf("err = %v, want ErrInvalidOrExpiredToken", err)
+	}
+	if n := h.hashes.Load(); n != 0 {
+		t.Fatalf("hashes = %d, want 0", n)
+	}
+}

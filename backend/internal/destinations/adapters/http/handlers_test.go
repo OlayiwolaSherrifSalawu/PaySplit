@@ -126,6 +126,17 @@ func TestDestinationsOverHTTP(t *testing.T) {
 	if rec := do("POST", "/api/beneficiaries/resolve", map[string]string{"bankCode": "058", "accountNumber": "0000000000"}, c); rec.Code != 400 {
 		t.Fatalf("unknown account = %d %s", rec.Code, rec.Body)
 	}
+	// The lookup costs a provider call and reveals account holders' names,
+	// so it is limited per customer: 10 a minute.
+	limited := 0
+	for i := 0; i < 10; i++ {
+		if do("POST", "/api/beneficiaries/resolve", map[string]string{"bankCode": "044", "accountNumber": "1234567890"}, c).Code == 429 {
+			limited++
+		}
+	}
+	if limited != 2 { // 2 lookups above, 8 more allowed, then refused
+		t.Fatalf("refused lookups = %d, want 2", limited)
+	}
 
 	// Withdraw: an empty wallet refuses, and the KYC guard is on the route.
 	rec = do("POST", "/api/wallets", map[string]string{"name": "Savings", "category": "savings"}, c)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -22,12 +23,16 @@ type Handler struct {
 	svc           *app.Service
 	log           *slog.Logger
 	withdrawGuard func(http.Handler) http.Handler
+	// resolveLimit caps account-name lookups per customer: each costs a
+	// provider call and reveals an account holder's name.
+	resolveLimit *httpserver.KeyLimiter
 }
 
 // NewHandler takes the KYC guard for withdraw (kycHTTP.RequireEligible),
 // so this package doesn't depend on KYC.
 func NewHandler(svc *app.Service, log *slog.Logger, withdrawGuard func(http.Handler) http.Handler) *Handler {
-	return &Handler{svc: svc, log: log, withdrawGuard: withdrawGuard}
+	return &Handler{svc: svc, log: log, withdrawGuard: withdrawGuard,
+		resolveLimit: httpserver.NewKeyLimiter(time.Now, httpserver.Window{Max: 10, Per: time.Minute}, httpserver.Window{Max: 60, Per: 24 * time.Hour})}
 }
 
 func (h *Handler) Mount(api chi.Router) {
@@ -167,6 +172,11 @@ type accountBody struct {
 }
 
 func (h *Handler) resolve(w http.ResponseWriter, r *http.Request) {
+	p, _ := identityhttp.PrincipalFrom(r.Context())
+	if !h.resolveLimit.Allow(p.User.ID.String()) {
+		httpserver.WriteError(w, http.StatusTooManyRequests, "rate_limited", "Too many account lookups. Wait a minute and try again.", nil)
+		return
+	}
 	var b accountBody
 	if !httpserver.DecodeJSON(w, r, &b) {
 		return

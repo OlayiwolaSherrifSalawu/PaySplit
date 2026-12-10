@@ -389,3 +389,40 @@ func TestLoginRememberMeSetsCookieLifetime(t *testing.T) {
 		t.Fatalf("with remember the cookie should last the 7-day session, expires in %v", until)
 	}
 }
+
+// FR-29: every admin read of one customer's data is audited (wallets,
+// beneficiaries, rules, splits, transactions), not only the details page.
+func TestAdminCustomerReadsAreAudited(t *testing.T) {
+	pool := dbtest.Pool(t)
+	svc, err := app.NewService(postgres.NewStore(pool), argon2.Hasher{Memory: 1024, Time: 1, Threads: 1}, time.Now, "https://app.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ih := identityhttp.NewHandler(svc, identityhttp.CookieConfigFor(false), logger, 0)
+	a := &testAPI{pool: pool, svc: svc, h: httpserver.NewRouter(httpserver.Deps{
+		DB: pool, Static: fstest.MapFS{"index.html": {Data: []byte("<html></html>")}}, Logger: logger,
+		Mount: func(api chi.Router) {
+			ih.Mount(api)
+			api.Get("/admin/users/{id}/wallets", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
+		},
+	})}
+	email := dbtest.UniqueEmail(t)
+	admin, err := svc.CreateAdmin(context.Background(), "Ade", "Admin", email, "Admin2026pass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := sessionCookie(t, a.do(t, "POST", "/api/admin/auth/login", map[string]string{"email": email, "password": "Admin2026pass"}, nil), "ps_session")
+	customer := uuid.New()
+	if rec := a.do(t, "GET", "/api/admin/users/"+customer.String()+"/wallets", nil, []*http.Cookie{c}); rec.Code != 200 {
+		t.Fatalf("read = %d %s", rec.Code, rec.Body)
+	}
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_events WHERE actor_user_id = $1
+		AND action = 'admin_viewed_user_wallets' AND target_id = $2`, admin.ID, customer.String()).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("audit rows = %d, want 1", n)
+	}
+}

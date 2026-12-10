@@ -34,7 +34,13 @@ SELECT
      JOIN ledger_accounts la ON la.id = p.account_id
      WHERE la.kind = 'salary' AND la.owner_id = $1::uuid)::bigint AS unallocated,
     (SELECT count(*) FROM split_rules r
-     WHERE r.user_id = $1::uuid AND r.status = 'active' AND r.deleted_at IS NULL)::int AS active_rules
+     WHERE r.user_id = $1::uuid AND r.status = 'active' AND r.deleted_at IS NULL)::int AS active_rules,
+    -- a salary that no split has run on since it arrived: only then does
+    -- the dashboard offer Run Now, so leftovers aren't split twice
+    EXISTS (SELECT 1 FROM salary_payments sp
+            WHERE sp.user_id = $1::uuid
+              AND NOT EXISTS (SELECT 1 FROM split_executions e
+                              WHERE e.user_id = $1::uuid AND e.created_at >= sp.created_at))::bool AS unsplit_salary
 `
 
 type DashboardFiguresParams struct {
@@ -49,6 +55,7 @@ type DashboardFiguresRow struct {
 	WalletTotal    int64
 	Unallocated    int64
 	ActiveRules    int32
+	UnsplitSalary  bool
 }
 
 // The dashboard's numbers (FR-21), all from the ledger and the split
@@ -62,6 +69,7 @@ func (q *Queries) DashboardFigures(ctx context.Context, arg DashboardFiguresPara
 		&i.WalletTotal,
 		&i.Unallocated,
 		&i.ActiveRules,
+		&i.UnsplitSalary,
 	)
 	return i, err
 }
