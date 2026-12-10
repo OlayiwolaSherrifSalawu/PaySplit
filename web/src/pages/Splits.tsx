@@ -275,7 +275,7 @@ export function RuleForm({ rule, linked, onDone, submitLabel = 'Activate Split R
         said = { tone: 'warn', text: `${made.name} was saved as a draft. ${errorText(err)}` }
       }
     }
-    await queryClient.invalidateQueries({ queryKey: ['split-rules'] })
+    await Promise.all([queryClient.invalidateQueries({ queryKey: ['split-rules'] }), queryClient.invalidateQueries({ queryKey: ['dashboard'] })])
     onDone(said)
   }
 
@@ -287,7 +287,7 @@ export function RuleForm({ rule, linked, onDone, submitLabel = 'Activate Split R
     try {
       const saved = await updateRule(rule.id, { name: name.trim(), amountKind: kind, amount: kind === 'fixed' ? amount : '',
         percent: kind === 'percent' ? percent : '', priority: Number(priority) })
-      await queryClient.invalidateQueries({ queryKey: ['split-rules'] })
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['split-rules'] }), queryClient.invalidateQueries({ queryKey: ['dashboard'] })])
       onDone({ tone: 'done', text: `${saved.name} saved.` })
     } catch (err) {
       fail(err)
@@ -537,7 +537,7 @@ function RuleRow({ rule: r, movedKobo, onEdit }: { rule: Rule; movedKobo: number
     setMode('view')
     try {
       await fn()
-      await queryClient.invalidateQueries({ queryKey: ['split-rules'] })
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['split-rules'] }), queryClient.invalidateQueries({ queryKey: ['dashboard'] })])
     } catch (err) {
       setError(errorText(err))
     } finally {

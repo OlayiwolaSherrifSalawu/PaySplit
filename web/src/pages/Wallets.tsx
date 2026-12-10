@@ -74,7 +74,7 @@ export function NewWallet({ onDone, wizard = false }: { onDone: (said: string) =
     setBusy(true)
     try {
       const w = await createWallet({ name, category, target, description })
-      await queryClient.invalidateQueries({ queryKey: ['wallets'] })
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['wallets'] }), queryClient.invalidateQueries({ queryKey: ['dashboard'] })])
       if (andRule) navigate(`/splits?destination=wallet:${encodeURIComponent(w.id)}`)
       else onDone(`${w.name} created.`)
     } catch (err) {

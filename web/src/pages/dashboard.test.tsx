@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import App from '../App'
@@ -202,6 +202,27 @@ describe('Setup checklist', () => {
     expect(within(dialog).getByRole('button', { name: 'Complete Setup & Launch Dashboard' })).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Go Back' }))
     expect(await within(dialog).findByRole('heading', { name: 'Create First Recipient/Beneficiary' })).toBeInTheDocument()
+  })
+
+  it('refreshes the dashboard figures once the first rule is made', async () => {
+    const calls = mockApi({
+      ...newCustomer,
+      'GET /api/wallets': { status: 200, body: { wallets: [wallet] } },
+      'POST /api/split-rules': { status: 201, body: { ...rule, status: 'draft' } },
+      'POST /api/split-rules/r1/activate': { status: 200, body: rule },
+    })
+    const user = renderAt('/dashboard?setup=1')
+    const dialog = await screen.findByRole('dialog', { name: 'Configure your Salary Partitions' })
+    for (const _ of [1, 2, 3]) await user.click(await within(dialog).findByRole('button', { name: 'Skip' }))
+    await within(dialog).findByRole('heading', { name: 'Create First Split Rule' })
+    await user.type(within(dialog).getByLabelText('Rule Name'), 'Rent')
+    await user.selectOptions(within(dialog).getByLabelText('Priority'), '1')
+    await user.click(within(dialog).getByRole('radio', { name: /Move to Wallet/ }))
+    await user.selectOptions(within(dialog).getByLabelText('Select Wallet'), await within(dialog).findByRole('option', { name: 'Rent (balance ₦0.00)' }))
+    await user.type(within(dialog).getByLabelText('Amount (₦)'), '10000')
+    const before = calls.filter((c) => c.method === 'GET' && c.path === '/api/dashboard').length
+    await user.click(within(dialog).getByRole('button', { name: 'Complete Setup & Launch Dashboard' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/api/dashboard').length).toBeGreaterThan(before))
   })
 
   it('closes and forgets ?setup', async () => {
