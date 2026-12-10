@@ -8,11 +8,11 @@ SELECT count(*) FROM wallets WHERE user_id = $1 AND archived_at IS NULL;
 
 -- name: InsertWallet :one
 INSERT INTO wallets (user_id, name, target_kobo, category, description) VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, target_kobo, category, description;
+RETURNING id, name, target_kobo, category, description, created_at;
 
 -- name: ListWallets :many
 -- Balance is the sum of the wallet's ledger postings.
-SELECT w.id, w.name, w.target_kobo, w.category, w.description,
+SELECT w.id, w.name, w.target_kobo, w.category, w.description, w.created_at,
        COALESCE((SELECT SUM(p.amount) FROM ledger_accounts a JOIN postings p ON p.account_id = a.id
                  WHERE a.kind = 'wallet' AND a.owner_id = w.id), 0)::bigint AS balance_kobo
 FROM wallets w
@@ -20,14 +20,14 @@ WHERE w.user_id = $1 AND w.archived_at IS NULL
 ORDER BY w.created_at, w.id;
 
 -- name: GetWalletForUpdate :one
-SELECT id, name, target_kobo, category, description FROM wallets
+SELECT id, name, target_kobo, category, description, created_at FROM wallets
 WHERE id = $1 AND user_id = $2 AND archived_at IS NULL
 FOR UPDATE;
 
 -- name: UpdateWallet :one
 UPDATE wallets SET name = $3, target_kobo = $4, category = $5, description = $6
 WHERE id = $1 AND user_id = $2 AND archived_at IS NULL
-RETURNING id, name, target_kobo, category, description;
+RETURNING id, name, target_kobo, category, description, created_at;
 
 -- name: ArchiveWallet :exec
 UPDATE wallets SET archived_at = $3 WHERE id = $1 AND user_id = $2;

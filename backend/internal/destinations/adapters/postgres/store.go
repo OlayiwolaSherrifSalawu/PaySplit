@@ -57,7 +57,7 @@ func (t *tx) ListWallets(ctx context.Context, userID uuid.UUID) ([]app.Wallet, e
 	out := make([]app.Wallet, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, app.Wallet{ID: r.ID, Name: r.Name, Category: r.Category, Description: r.Description,
-			TargetKobo: r.TargetKobo, BalanceKobo: r.BalanceKobo})
+			TargetKobo: r.TargetKobo, BalanceKobo: r.BalanceKobo, CreatedAt: r.CreatedAt})
 	}
 	return out, err
 }
@@ -97,7 +97,7 @@ func (t *tx) InsertWallet(ctx context.Context, userID uuid.UUID, w app.Wallet) (
 	if _, err := ledgerpg.EnsureAccount(ctx, t.db, ledger.KindWallet, &r.ID); err != nil {
 		return app.Wallet{}, err
 	}
-	return app.Wallet{ID: r.ID, Name: r.Name, Category: r.Category, Description: r.Description, TargetKobo: r.TargetKobo}, nil
+	return app.Wallet{ID: r.ID, Name: r.Name, Category: r.Category, Description: r.Description, TargetKobo: r.TargetKobo, CreatedAt: r.CreatedAt}, nil
 }
 
 func (t *tx) WalletForUpdate(ctx context.Context, userID, id uuid.UUID) (app.Wallet, error) {
@@ -105,7 +105,7 @@ func (t *tx) WalletForUpdate(ctx context.Context, userID, id uuid.UUID) (app.Wal
 	if err != nil {
 		return app.Wallet{}, notFound(err)
 	}
-	w := app.Wallet{ID: r.ID, Name: r.Name, Category: r.Category, Description: r.Description, TargetKobo: r.TargetKobo}
+	w := app.Wallet{ID: r.ID, Name: r.Name, Category: r.Category, Description: r.Description, TargetKobo: r.TargetKobo, CreatedAt: r.CreatedAt}
 	acct, err := ledgerpg.FindAccount(ctx, t.db, ledger.KindWallet, id)
 	if err != nil {
 		return app.Wallet{}, err
@@ -120,7 +120,7 @@ func (t *tx) UpdateWallet(ctx context.Context, userID, id uuid.UUID, w app.Walle
 	if uniqueViolation(err, "wallets_user_name_key") {
 		return app.Wallet{}, app.ErrNameTaken
 	}
-	return app.Wallet{ID: r.ID, Name: r.Name, Category: r.Category, Description: r.Description, TargetKobo: r.TargetKobo}, notFound(err)
+	return app.Wallet{ID: r.ID, Name: r.Name, Category: r.Category, Description: r.Description, TargetKobo: r.TargetKobo, CreatedAt: r.CreatedAt}, notFound(err)
 }
 
 func (t *tx) ArchiveWallet(ctx context.Context, userID, id uuid.UUID, now time.Time) error {

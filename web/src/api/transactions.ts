@@ -36,6 +36,7 @@ export type TxDetail = Tx & {
 
 export type TxPage = { items: Tx[]; nextCursor: string }
 export type TxFilters = {
+  scope?: string // 'wallets': anything in or out of any wallet
   type?: string; status?: string; walletId?: string; beneficiaryId?: string; from?: string; to?: string; q?: string
   limit?: string // rows per page; the server's default is 25
 }

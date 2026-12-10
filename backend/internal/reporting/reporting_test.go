@@ -311,6 +311,12 @@ func TestTransactionFilters(t *testing.T) {
 			t.Fatalf("got %v", got)
 		}
 	})
+	t.Run("all wallets", func(t *testing.T) {
+		got := slices.Compact(slices.Sorted(slices.Values(types(e.list(t, s.user, app.TxFilter{WalletsOnly: true})))))
+		if !slices.Equal(got, []string{app.TypeWalletAllocation, app.TypeWithdrawal}) {
+			t.Fatalf("got %v", got)
+		}
+	})
 	t.Run("beneficiary", func(t *testing.T) {
 		if got := types(e.list(t, s.user, app.TxFilter{BeneficiaryID: &s.ben})); !slices.Equal(got, []string{app.TypeTransfer}) {
 			t.Fatalf("got %v", got)

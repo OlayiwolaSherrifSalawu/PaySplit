@@ -159,6 +159,7 @@ func TestTransactionsBadFilter(t *testing.T) {
 		"/api/transactions?type=bogus":                    "type",
 		"/api/transactions?from=yesterday":                "from",
 		"/api/transactions?walletId=x":                    "walletId",
+		"/api/transactions?scope=everything":              "scope",
 		"/api/transactions?limit=0":                       "limit",
 		"/api/transactions?from=2026-12-10&to=2026-12-01": "to",
 	} {

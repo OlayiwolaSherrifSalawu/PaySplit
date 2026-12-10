@@ -32,6 +32,9 @@ func (s *Store) Transactions(ctx context.Context, userID uuid.UUID, f app.TxFilt
 	if f.Status != "" {
 		p.Status = &f.Status
 	}
+	if f.WalletsOnly {
+		p.WalletsOnly = &f.WalletsOnly
+	}
 	if f.Query != "" {
 		pat := "%" + likeEscaper.Replace(f.Query) + "%"
 		p.Pattern = &pat

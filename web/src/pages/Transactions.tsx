@@ -34,7 +34,7 @@ export default function Transactions() {
       {statement && <Statement />}
       <div className="rounded-[30px] border border-line bg-white p-3 sm:p-4">
         <ActivityTable id="tx-history" title="Transaction & Splits History" limit={10} reference paged filters={filters}
-          kinds={['All', 'Wallet', 'Beneficiary']}
+          kinds={[{ label: 'All', type: '' }, { label: 'Wallet', type: 'wallet_allocation' }, { label: 'Beneficiary', type: 'transfer' }]}
           tools={
             <button type="button" aria-expanded={showFilters} aria-controls="tx-filters" onClick={() => setShowFilters(!showFilters)}
               className={`h-10 rounded-xl border border-line px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${dirty(filters) ? 'bg-brand-50 text-brand-800' : 'bg-white text-ink hover:bg-white/70'}`}>

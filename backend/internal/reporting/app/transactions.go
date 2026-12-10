@@ -22,6 +22,7 @@ const (
 // TxFilter narrows the transaction list (FR-22). Zero values mean "any".
 type TxFilter struct {
 	Type, Status  string
+	WalletsOnly   bool // anything in or out of any of the customer's wallets
 	WalletID      *uuid.UUID
 	BeneficiaryID *uuid.UUID
 	From, To      *time.Time // [From, To) instants, already in Lagos time

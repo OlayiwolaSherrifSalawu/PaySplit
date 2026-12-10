@@ -68,7 +68,7 @@ func (q *Queries) CountActiveWallets(ctx context.Context, userID uuid.UUID) (int
 }
 
 const getWalletForUpdate = `-- name: GetWalletForUpdate :one
-SELECT id, name, target_kobo, category, description FROM wallets
+SELECT id, name, target_kobo, category, description, created_at FROM wallets
 WHERE id = $1 AND user_id = $2 AND archived_at IS NULL
 FOR UPDATE
 `
@@ -84,6 +84,7 @@ type GetWalletForUpdateRow struct {
 	TargetKobo  *int64
 	Category    string
 	Description string
+	CreatedAt   time.Time
 }
 
 func (q *Queries) GetWalletForUpdate(ctx context.Context, arg GetWalletForUpdateParams) (GetWalletForUpdateRow, error) {
@@ -95,6 +96,7 @@ func (q *Queries) GetWalletForUpdate(ctx context.Context, arg GetWalletForUpdate
 		&i.TargetKobo,
 		&i.Category,
 		&i.Description,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -156,7 +158,7 @@ func (q *Queries) InsertBeneficiary(ctx context.Context, arg InsertBeneficiaryPa
 
 const insertWallet = `-- name: InsertWallet :one
 INSERT INTO wallets (user_id, name, target_kobo, category, description) VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, target_kobo, category, description
+RETURNING id, name, target_kobo, category, description, created_at
 `
 
 type InsertWalletParams struct {
@@ -173,6 +175,7 @@ type InsertWalletRow struct {
 	TargetKobo  *int64
 	Category    string
 	Description string
+	CreatedAt   time.Time
 }
 
 func (q *Queries) InsertWallet(ctx context.Context, arg InsertWalletParams) (InsertWalletRow, error) {
@@ -190,6 +193,7 @@ func (q *Queries) InsertWallet(ctx context.Context, arg InsertWalletParams) (Ins
 		&i.TargetKobo,
 		&i.Category,
 		&i.Description,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -242,7 +246,7 @@ func (q *Queries) ListBeneficiaries(ctx context.Context, userID uuid.UUID) ([]Li
 }
 
 const listWallets = `-- name: ListWallets :many
-SELECT w.id, w.name, w.target_kobo, w.category, w.description,
+SELECT w.id, w.name, w.target_kobo, w.category, w.description, w.created_at,
        COALESCE((SELECT SUM(p.amount) FROM ledger_accounts a JOIN postings p ON p.account_id = a.id
                  WHERE a.kind = 'wallet' AND a.owner_id = w.id), 0)::bigint AS balance_kobo
 FROM wallets w
@@ -256,6 +260,7 @@ type ListWalletsRow struct {
 	TargetKobo  *int64
 	Category    string
 	Description string
+	CreatedAt   time.Time
 	BalanceKobo int64
 }
 
@@ -275,6 +280,7 @@ func (q *Queries) ListWallets(ctx context.Context, userID uuid.UUID) ([]ListWall
 			&i.TargetKobo,
 			&i.Category,
 			&i.Description,
+			&i.CreatedAt,
 			&i.BalanceKobo,
 		); err != nil {
 			return nil, err
@@ -352,7 +358,7 @@ func (q *Queries) UpdateBeneficiary(ctx context.Context, arg UpdateBeneficiaryPa
 const updateWallet = `-- name: UpdateWallet :one
 UPDATE wallets SET name = $3, target_kobo = $4, category = $5, description = $6
 WHERE id = $1 AND user_id = $2 AND archived_at IS NULL
-RETURNING id, name, target_kobo, category, description
+RETURNING id, name, target_kobo, category, description, created_at
 `
 
 type UpdateWalletParams struct {
@@ -370,6 +376,7 @@ type UpdateWalletRow struct {
 	TargetKobo  *int64
 	Category    string
 	Description string
+	CreatedAt   time.Time
 }
 
 func (q *Queries) UpdateWallet(ctx context.Context, arg UpdateWalletParams) (UpdateWalletRow, error) {
@@ -388,6 +395,7 @@ func (q *Queries) UpdateWallet(ctx context.Context, arg UpdateWalletParams) (Upd
 		&i.TargetKobo,
 		&i.Category,
 		&i.Description,
+		&i.CreatedAt,
 	)
 	return i, err
 }

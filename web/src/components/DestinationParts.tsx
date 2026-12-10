@@ -2,25 +2,45 @@ import type { ReactNode } from 'react'
 import { Link, NavLink } from 'react-router'
 import { amountText, useRules, type Rule } from '../api/splits'
 import { useTransactions, type TxFilters } from '../api/transactions'
-import { card, PageHeader, quietButton } from './AppShell'
+import { card, PageHeader, primaryButton, quietButton } from './AppShell'
 import { TxRow } from './TxRow'
 
 // Parts shared by the wallet and beneficiary pages (FR-10, FR-13).
 
-// DestinationsHeader is the Figma "Destinations" header: the two kinds of
-// place a split can send money, as tabs that are real links.
-export function DestinationsHeader({ actions }: { actions?: ReactNode }) {
+// DestinationsLayout is the Figma "Destinations" page (node 6049:28190):
+// the heading, then one panel with the Wallets / Beneficiaries switch
+// (real links, so each has its own address) and the page's main action,
+// above the page's content.
+export function DestinationsLayout({ action, children }: { action: ReactNode; children: ReactNode }) {
   const tab = ({ isActive }: { isActive: boolean }) =>
-    `inline-flex h-full items-center rounded-[10px] px-4 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
-      isActive ? 'bg-white font-medium text-ink shadow-sm' : 'text-label hover:text-ink'}`
+    `inline-flex h-full items-center rounded-[10px] px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+      isActive ? 'bg-white text-ink shadow-sm' : 'text-ink/60 hover:text-ink'}`
   return (
-    <div className="space-y-4">
-      <PageHeader title="Destinations" crumbs={[{ to: '/dashboard', label: 'Dashboard' }, { label: 'Destinations' }]} actions={actions} />
-      <nav aria-label="Destination type" className="inline-flex h-11 items-center rounded-xl border border-line bg-[#e4e4e4]/40 p-1">
-        <NavLink to="/wallets" end className={tab}>Wallets</NavLink>
-        <NavLink to="/beneficiaries" end className={tab}>Beneficiaries</NavLink>
-      </nav>
+    <div className="space-y-6">
+      <PageHeader title="Destinations" crumbs={[{ to: '/dashboard', label: 'Dashboard' }, { label: 'Destinations' }]} />
+      <div className="space-y-6 rounded-[30px] border border-line bg-white p-3 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <nav aria-label="Destination type" className="inline-flex h-10 items-center rounded-xl border border-line bg-[#e4e4e4]/30 p-0.5">
+            <NavLink to="/wallets" end className={tab}>Wallets</NavLink>
+            <NavLink to="/beneficiaries" end className={tab}>Beneficiaries</NavLink>
+          </nav>
+          {action}
+        </div>
+        {children}
+      </div>
     </div>
+  )
+}
+
+// PlusButton is the Figma "+ Create Wallet" button.
+export function PlusButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className={`${primaryButton} h-10 px-4`}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <path d="M6 12h12M12 18V6" />
+      </svg>
+      {children}
+    </button>
   )
 }
 

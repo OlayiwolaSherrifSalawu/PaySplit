@@ -369,12 +369,18 @@ describe('Split history breakdown', () => {
 })
 
 describe('Wallet withdraw', () => {
-  const wallets = { 'GET /api/wallets': { status: 200, body: { wallets: [{ id: 'w1', name: 'Rent', targetKobo: null, target: '', balanceKobo: 500000, balance: '5,000.00', progressPercent: 0 }] } } }
+  const wallet = { id: 'w1', name: 'Rent', category: 'rent', description: '', targetKobo: null, target: '', balanceKobo: 500000, balance: '5,000.00', progressPercent: 0, createdAt: '2026-12-01T10:00:00Z' }
+  const wallets = {
+    'GET /api/wallets/w1': { status: 200, body: wallet },
+    'GET /api/wallets/w1/activity': { status: 200, body: { allocatedKobo: 500000, allocated: '5,000.00', movedBackKobo: 0, movedBack: '0.00' } },
+    'GET /api/split-rules': { status: 200, body: { rules: [] } },
+    'GET /api/transactions': { status: 200, body: { items: [], nextCursor: '' } },
+  }
   const moved = { status: 200, body: { id: 'w1', name: 'Rent', targetKobo: null, target: '', balanceKobo: 400000, balance: '4,000.00', progressPercent: 0 } }
 
   it('withdraw shows a review with the fee before moving', async () => {
     const calls = mockApi({ ...signedIn, ...wallets, 'POST /api/wallets/w1/withdraw': moved })
-    const user = renderAt('/wallets')
+    const user = renderAt('/wallets/w1')
     await user.type(await screen.findByLabelText('Amount to move to salary (₦)'), '1000')
     await user.click(screen.getByRole('button', { name: 'Move to salary' }))
     const review = await screen.findByRole('group', { name: 'Review move' })
@@ -391,7 +397,7 @@ describe('Wallet withdraw', () => {
       ...signedIn, ...wallets,
       'POST /api/wallets/w1/withdraw': () => (++attempts === 1 ? { status: 500, body: { error: 'internal_error', message: 'Something went wrong. Please try again.' } } : moved),
     })
-    const user = renderAt('/wallets')
+    const user = renderAt('/wallets/w1')
     await user.type(await screen.findByLabelText('Amount to move to salary (₦)'), '1000')
     await user.click(screen.getByRole('button', { name: 'Move to salary' }))
     await user.click(await screen.findByRole('button', { name: 'Confirm move' }))

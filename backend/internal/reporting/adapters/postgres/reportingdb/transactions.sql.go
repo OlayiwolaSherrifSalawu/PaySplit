@@ -72,15 +72,17 @@ WHERE ($2::uuid IS NULL OR x.id = $2::uuid)
   AND ($3::text IS NULL OR x.kind = $3::text)
   AND ($4::text IS NULL OR x.status = $4::text)
   AND ($5::uuid IS NULL OR x.wallet_id = $5::uuid)
-  AND ($6::uuid IS NULL OR x.beneficiary_id = $6::uuid)
-  AND ($7::timestamptz IS NULL OR x.created_at >= $7::timestamptz)
-  AND ($8::timestamptz IS NULL OR x.created_at < $8::timestamptz)
-  AND ($9::text IS NULL OR x.entry_reference ILIKE $9::text
-       OR x.transfer_reference ILIKE $9::text OR x.description ILIKE $9::text)
-  AND ($10::timestamptz IS NULL
-       OR (x.created_at, x.id) < ($10::timestamptz, $11::uuid))
+  -- wallets_only: anything in or out of any of the customer's wallets.
+  AND ($6::bool IS NULL OR x.wallet_id IS NOT NULL)
+  AND ($7::uuid IS NULL OR x.beneficiary_id = $7::uuid)
+  AND ($8::timestamptz IS NULL OR x.created_at >= $8::timestamptz)
+  AND ($9::timestamptz IS NULL OR x.created_at < $9::timestamptz)
+  AND ($10::text IS NULL OR x.entry_reference ILIKE $10::text
+       OR x.transfer_reference ILIKE $10::text OR x.description ILIKE $10::text)
+  AND ($11::timestamptz IS NULL
+       OR (x.created_at, x.id) < ($11::timestamptz, $12::uuid))
 ORDER BY x.created_at DESC, x.id DESC
-LIMIT $12::int
+LIMIT $13::int
 `
 
 type TransactionsParams struct {
@@ -89,6 +91,7 @@ type TransactionsParams struct {
 	Kind          *string
 	Status        *string
 	WalletID      *uuid.UUID
+	WalletsOnly   *bool
 	BeneficiaryID *uuid.UUID
 	FromAt        *time.Time
 	ToAt          *time.Time
@@ -139,6 +142,7 @@ func (q *Queries) Transactions(ctx context.Context, arg TransactionsParams) ([]T
 		arg.Kind,
 		arg.Status,
 		arg.WalletID,
+		arg.WalletsOnly,
 		arg.BeneficiaryID,
 		arg.FromAt,
 		arg.ToAt,

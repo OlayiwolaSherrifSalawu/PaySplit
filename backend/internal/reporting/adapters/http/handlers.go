@@ -73,6 +73,13 @@ func filter(r *http.Request) (app.TxFilter, error) {
 	q := r.URL.Query()
 	f := app.TxFilter{Type: q.Get("type"), Status: q.Get("status"), Query: q.Get("q"), Cursor: q.Get("cursor")}
 	bad := map[string]string{}
+	switch q.Get("scope") {
+	case "":
+	case "wallets":
+		f.WalletsOnly = true
+	default:
+		bad["scope"] = "Choose from the list"
+	}
 	for name, dst := range map[string]**uuid.UUID{"walletId": &f.WalletID, "beneficiaryId": &f.BeneficiaryID} {
 		if v := q.Get(name); v != "" {
 			id, err := uuid.Parse(v)

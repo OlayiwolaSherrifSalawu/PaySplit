@@ -12,6 +12,7 @@ export type Wallet = {
   balanceKobo: number
   balance: string
   progressPercent: number
+  createdAt: string
 }
 
 export const useWallets = () =>

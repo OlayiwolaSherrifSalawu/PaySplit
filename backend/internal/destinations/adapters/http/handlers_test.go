@@ -70,6 +70,12 @@ func TestDestinationsOverHTTP(t *testing.T) {
 	if rec.Code != 201 || json.Unmarshal(rec.Body.Bytes(), &w) != nil || w.Target != "500,000.00" {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
+	if time.Since(w.CreatedAt).Abs() > time.Minute {
+		t.Fatalf("created at = %v", w.CreatedAt)
+	}
+	if rec := do("GET", "/api/wallets", nil, c); !bytes.Contains(rec.Body.Bytes(), []byte(`"createdAt":"`)) {
+		t.Fatalf("list has no createdAt: %s", rec.Body)
+	}
 	if rec := do("POST", "/api/wallets", map[string]string{"name": "rent", "category": "savings"}, c); rec.Code != 400 || !bytes.Contains(rec.Body.Bytes(), []byte(`"name"`)) {
 		t.Fatalf("duplicate = %d %s", rec.Code, rec.Body)
 	}

@@ -43,7 +43,7 @@ export default function Dashboard() {
             <div className="min-w-0 space-y-4">
               <CashFlow />
               <ActivityTable id="dash-activity" title="Recent Activity & Splits" limit={5}
-                kinds={['All Transactions', 'Wallets', 'Beneficiaries']}
+                kinds={[{ label: 'All Transactions', type: '' }, { label: 'Wallets', type: 'wallet_allocation' }, { label: 'Beneficiaries', type: 'transfer' }]}
                 footer={<>
                   <p>Showing the latest activity entries</p>
                   <Link to="/transactions" className="flex items-center gap-1 text-cta hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">

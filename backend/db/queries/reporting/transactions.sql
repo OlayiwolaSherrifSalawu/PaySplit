@@ -64,6 +64,8 @@ WHERE (sqlc.narg('entry_id')::uuid IS NULL OR x.id = sqlc.narg('entry_id')::uuid
   AND (sqlc.narg('kind')::text IS NULL OR x.kind = sqlc.narg('kind')::text)
   AND (sqlc.narg('status')::text IS NULL OR x.status = sqlc.narg('status')::text)
   AND (sqlc.narg('wallet_id')::uuid IS NULL OR x.wallet_id = sqlc.narg('wallet_id')::uuid)
+  -- wallets_only: anything in or out of any of the customer's wallets.
+  AND (sqlc.narg('wallets_only')::bool IS NULL OR x.wallet_id IS NOT NULL)
   AND (sqlc.narg('beneficiary_id')::uuid IS NULL OR x.beneficiary_id = sqlc.narg('beneficiary_id')::uuid)
   AND (sqlc.narg('from_at')::timestamptz IS NULL OR x.created_at >= sqlc.narg('from_at')::timestamptz)
   AND (sqlc.narg('to_at')::timestamptz IS NULL OR x.created_at < sqlc.narg('to_at')::timestamptz)

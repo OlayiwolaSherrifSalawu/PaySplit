@@ -52,6 +52,7 @@ type Wallet struct {
 	Description string
 	TargetKobo  *int64
 	BalanceKobo int64
+	CreatedAt   time.Time
 }
 
 type Beneficiary struct {

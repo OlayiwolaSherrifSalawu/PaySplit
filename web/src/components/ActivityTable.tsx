@@ -3,38 +3,42 @@ import { Link, useNavigate } from 'react-router'
 import { statusText, signedAmount, tableDate, txTypeLabel, useTransactions, type Tx, type TxFilters } from '../api/transactions'
 import { Pill, Segmented } from './AppShell'
 
-type Kind = 'all' | 'wallet' | 'beneficiary'
-const kindType: Record<Kind, string> = { all: '', wallet: 'wallet_allocation', beneficiary: 'transfer' }
+// A switch option: its label and the transaction type it shows ('' = all).
+export type Kind = { label: string; type: string }
 
 // ActivityTable is the Figma transactions table ("Recent Activity &
 // Splits" on the dashboard, "Transaction & Splits History" on
-// Transactions): a search box, an All / Wallets / Beneficiaries switch, and
-// rows with destination, category, date, status and amount.
+// Transactions, "All Wallet Activity" on Destinations): a search box, a
+// switch between kinds of transaction, and rows with destination,
+// category, date, status and amount.
 //
 // The Figma rows have checkboxes; nothing acts on a selection, so they're
 // left out. Search is sent 300 ms after typing stops, not per letter.
-export function ActivityTable({ id, title, limit, filters = {}, reference = false, paged = false, kinds, tools, panel, footer }: {
+export function ActivityTable({ id, title, limit, base = {}, filters = {}, reference = false, paged = false, kinds, tools, panel, footer }: {
   id: string
   title: string
   limit: number
-  filters?: TxFilters // applied by the page (e.g. Transactions' filter panel)
+  base?: TxFilters // what this table is about, e.g. { scope: 'wallets' }
+  filters?: TxFilters // chosen by the person (e.g. Transactions' filter panel)
   reference?: boolean // show the Reference column
   paged?: boolean // previous / next pages instead of only the first
-  kinds: [string, string, string] // labels for All / Wallets / Beneficiaries
+  kinds?: Kind[] // the switch; the first option should show everything
   tools?: ReactNode // extra buttons beside the switch
   panel?: ReactNode // shown under the toolbar, e.g. more filters
   footer?: ReactNode // shown at the bottom left when not paged
 }) {
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
-  const [kind, setKind] = useState<Kind>('all')
+  const [kind, setKind] = useState('0')
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 300)
     return () => clearTimeout(t)
   }, [text])
-  const query: TxFilters = { ...filters, limit: String(limit) }
-  if (kindType[kind]) query.type = kindType[kind]
+  const query: TxFilters = { ...base, ...filters, limit: String(limit) }
+  const type = kinds?.[Number(kind)]?.type
+  if (type) query.type = type
   if (q) query.q = q
+  const chosen = !!q || !!type || Object.values(filters).some(Boolean)
 
   return (
     <section aria-labelledby={id} className="rounded-3xl border border-line bg-tray p-2">
@@ -49,19 +53,18 @@ export function ActivityTable({ id, title, limit, filters = {}, reference = fals
             <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search"
               className="min-w-0 flex-1 bg-transparent text-ink placeholder:text-muted focus:outline-none" />
           </label>
-          <Segmented label="Show" value={kind} onChange={setKind}
-            options={[{ value: 'all', label: kinds[0] }, { value: 'wallet', label: kinds[1] }, { value: 'beneficiary', label: kinds[2] }]} />
+          {kinds && <Segmented label="Show" value={kind} onChange={setKind} options={kinds.map((k, i) => ({ value: String(i), label: k.label }))} />}
           {tools}
         </div>
       </div>
       {panel}
-      <Rows key={JSON.stringify(query)} query={query} title={title} reference={reference} paged={paged} searching={!!q || kind !== 'all'} footer={footer} />
+      <Rows key={JSON.stringify(query)} query={query} title={title} reference={reference} paged={paged} filtered={chosen} footer={footer} />
     </section>
   )
 }
 
-function Rows({ query, title, reference, paged, searching, footer }: {
-  query: TxFilters; title: string; reference: boolean; paged: boolean; searching: boolean; footer?: ReactNode
+function Rows({ query, title, reference, paged, filtered, footer }: {
+  query: TxFilters; title: string; reference: boolean; paged: boolean; filtered: boolean; footer?: ReactNode
 }) {
   const navigate = useNavigate()
   const { data, isPending, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useTransactions(query)
@@ -72,7 +75,6 @@ function Rows({ query, title, reference, paged, searching, footer }: {
     if (page + 1 >= (data?.pages.length ?? 0)) await fetchNextPage()
     setPage((p) => p + 1)
   }
-  const filtered = searching || Object.entries(query).some(([k, v]) => k !== 'limit' && v)
 
   return (
     <>

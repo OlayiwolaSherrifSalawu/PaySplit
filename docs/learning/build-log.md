@@ -1522,3 +1522,28 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Found by screenshot:**
   - Opening `#new-rule-form` while already on the page did nothing, because the modal was only opened on first load. It's now derived from the URL.
   - The allocation panel briefly showed "No salary split yet" while loading. It now says "Loading…".
+
+### M6 step 11: Destinations rebuilt to the Figma
+- **What:** `/wallets` follows the Figma frame `6049:28190`:
+  - One panel holds the Wallets / Beneficiaries switch (real links) and "+ Create Wallet".
+  - A card per wallet:
+    - icon tile, name and category, the balance on the right;
+    - "Target: ₦X" with the percentage, and the Figma bar: a hatched dark fill and a round knob;
+    - a dashed line, then "Created: Dec 23 2026" and "View wallet →".
+  - "All Wallet Activity" (the shared table) with All / Money in / Money out.
+- **Moved to the wallet's own page:** moving money back to salary and archiving. "View wallet" goes there, as the Figma cards have no buttons; the page already had both.
+- **Beneficiaries** (no Figma frame for this tab) uses the same panel:
+  - an "All Beneficiaries" table: name with account name, bank, masked number with Show, category, date added, remove icon;
+  - "All Transfers" below it.
+- **Modals:**
+  - "Create Wallet" and "Add Beneficiary" are modals like "Create Split Rule".
+  - The dashboard's `/wallets#new-wallet-form` still opens the wallet one, through a small `useLinkedModal` hook.
+- **Backend:**
+  - `GET /api/transactions?scope=wallets` returns anything in or out of any of your wallets, so the activity table's "All" means wallet activity, not everything. Any other `scope` is a 400.
+  - Wallets now carry `createdAt`.
+  - Tests: the `all wallets` subtest in the reporting integration test, the bad `scope` in the handler test, and `createdAt` in the destinations HTTP test. All failed first.
+- **ActivityTable:**
+  - The switch is now a list of `{ label, type }`, and `base` filters (what the table is about) are kept apart from filters the person chose.
+  - So "No transactions yet" and "No transactions match these filters" stay correct.
+- **Found by a test:** "View wallet" plus a screen-reader-only name read as "View walletRent", because JSX dropped the space. The link now has `aria-label="View wallet Rent"`.
+- **Tests:** wallet and beneficiary tests rewritten for the modals, the cards (target, %, `aria-valuenow`, created date, link), wallet activity (`scope=wallets`, then `type=withdrawal`), the beneficiary table, and transfers (`type=transfer`). Archive and withdraw tests now run on the wallet page. Web 119/119.

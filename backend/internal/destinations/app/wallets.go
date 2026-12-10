@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -21,11 +22,12 @@ type WalletView struct {
 	BalanceKobo     int64     `json:"balanceKobo"`
 	Balance         string    `json:"balance"`
 	ProgressPercent int       `json:"progressPercent"`
+	CreatedAt       time.Time `json:"createdAt"`
 }
 
 func view(w Wallet) WalletView {
 	v := WalletView{ID: w.ID, Name: w.Name, Category: w.Category, Description: w.Description, TargetKobo: w.TargetKobo, BalanceKobo: w.BalanceKobo,
-		Balance: money.FormatNaira(w.BalanceKobo), ProgressPercent: domain.Progress(w.BalanceKobo, w.TargetKobo)}
+		Balance: money.FormatNaira(w.BalanceKobo), ProgressPercent: domain.Progress(w.BalanceKobo, w.TargetKobo), CreatedAt: w.CreatedAt}
 	if w.TargetKobo != nil {
 		v.Target = money.FormatNaira(*w.TargetKobo)
 	}
