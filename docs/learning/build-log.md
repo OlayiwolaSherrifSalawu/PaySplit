@@ -1671,3 +1671,23 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - **"Complete 4 steps"**, not 5: there are four.
 - **Before verification:** the rule is saved as a draft and the wizard says why, rather than closing without a word.
 - **Tests (failed first):** opening from `?setup=1`, the payday PUT, creating the wallet, skipping the recipient, landing on the rule step with its button, Go Back, and closing clears `?setup`. Web 137/137.
+
+### M6 step 19: reviews, docs, a demo script, and the fixes they found
+- **Who did what:** separate agents reviewed the whole build against the PRD (`docs/reviews/prd-compliance.md`), reviewed code, architecture and security milestone by milestone (`docs/reviews/code-architecture-security-review.md`), wrote the docs (`docs/ARCHITECTURE.md`, `API.md`, `DATA-MODEL.md`, `RUNBOOK.md`), refreshed the README, and wrote `docs/DEMO-SCRIPT.md`. Another agent recorded the narrated demo into `demo-video/`, which git ignores.
+- **Fixed (each with a test that failed first):**
+  - **A job that panics** is now caught and retried. A job that runs out of tries is logged as an error and can run a "dead" handler in the same transaction.
+  - **A transfer whose send gave up** is checked with the provider. If the provider never got it, the money goes back to the salary account instead of sitting "in flight" for ever.
+  - **Simulated pay-ins are refused** when payouts are real, so fake money can't be paid out as real money.
+  - **Password reset** hashes the new password only after the token checks out, so a bad token can't be used to burn CPU.
+  - **Account-name lookups** are limited per customer (10 a minute, 60 a day), as each one costs a provider call and could be used to fish for names.
+  - **Every admin read of a customer's data** writes an audit row (`admin_viewed_user_<what>`).
+  - **The dashboard's Run Now** shows only when a salary hasn't been split yet. Split Rules keeps its own Run Now, with preview and confirmation.
+  - **Sign-in redirects** refuse a path with a backslash: browsers read `/\evil.com` as `//evil.com`, another site.
+  - **A provider status that contradicts a finished transfer** (SUCCESS after FAILED, or FAILED after SUCCESS) moves no money and is now logged as "needs attention" instead of passing as a harmless replay.
+  - Unit tests for the payments and splitting app logic.
+- **Rulings (not fixed now, and why):**
+  - **The KYC provider call runs inside a transaction.** NOWAIT already limits each customer to one connection at a time. A full fix needs an "in progress" column and a migration. Cost if wrong: a slow provider holds a few connections.
+  - **The closure race.** "Close account" checks for money left, then closes, on two connections. The fix is a shared per-customer lock across identity, payments and splitting. Admin pay-ins already refuse a closed account, so the window is the few milliseconds between the check and the close. Cost if wrong: a closed account holding money that support has to return by hand.
+  - **Admin MFA, HKDF for derived keys, balance snapshots:** worth doing for real money. Not needed to show a correct ledger, and each one is a design change.
+  - **`govulncheck` in CI:** left out until it has been run locally once. A step that fails on its first push would break CI for everyone.
+- **Live sign-up caveat:** the sandbox NIN can only be linked to one account. If it is already used on the live database, a new live sign-up stops at "already linked" (the duplicate-ID guard working). The demo uses its own local database.
