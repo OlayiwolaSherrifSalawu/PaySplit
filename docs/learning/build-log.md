@@ -1547,3 +1547,23 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - So "No transactions yet" and "No transactions match these filters" stay correct.
 - **Found by a test:** "View wallet" plus a screen-reader-only name read as "View walletRent", because JSX dropped the space. The link now has `aria-label="View wallet Rent"`.
 - **Tests:** wallet and beneficiary tests rewritten for the modals, the cards (target, %, `aria-valuenow`, created date, link), wallet activity (`scope=wallets`, then `type=withdrawal`), the beneficiary table, and transfers (`type=transfer`). Archive and withdraw tests now run on the wallet page. Web 119/119.
+
+### M6 step 12: Profile & Settings rebuilt to the Figma
+- **What:** `/settings` follows the Figma frame `6187:45479`, as "Profile & Settings" in one panel.
+- **Left column:**
+  - the profile card: initials, name, email, verification status, Account ID with Copy;
+  - "Account Details", with the salary account number large and its name and bank;
+  - "Wallets", one tinted row per wallet linking to it.
+- **Right column:** the Figma groups (grey tray, white card):
+  - Personal details;
+  - Salary Income Source: "Expected Payday Day of Month" with 1st…31st;
+  - Notifications: each email choice is now drawn as the Figma switch, but is still a real checkbox;
+  - Security: "Change password" opens the form, and the submit says "Save new password";
+  - Close account.
+- **Left out, because PaySplit has none of them:** the profile photo, employer and salary-amount fields, SMS alerts, "Member since", and "Contact support". A control that does nothing is worse than no control. The salary day stays, because it's real (FR-08).
+- **`SettingsSection`:** the shared group look. Admin settings uses the same forms, so it matches.
+- **Tests:**
+  - Settings tests use the new names, and open the password form first.
+  - New: Account Details (number, bank, copy) and the wallet rows.
+  - The onboarding salary-day test uses the new label.
+  - The new and renamed tests failed first. Web 120/120.

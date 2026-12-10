@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { errorText } from '../api/client'
 import { formatDate, setSalaryDay, useSalarySchedule } from '../api/salary'
-import { card, primaryButton } from './AppShell'
+import { primaryButton, SettingsSection } from './AppShell'
 import { SelectField } from './ui'
 
 // SalaryDayCard sets the expected salary day (FR-08). It's configuration, so it's
@@ -34,29 +34,31 @@ export function SalaryDayCard() {
   }
 
   return (
-    <section id="salary-section" aria-labelledby="salary" className={card}>
-      <h2 id="salary" className="text-lg font-semibold text-ink">Expected salary day</h2>
-      <p className="mt-1 mb-4 text-sm text-label">
-        If a month is shorter than your day (for example the 31st), we expect it on the last day of that month.
-      </p>
+    <SettingsSection id="salary" title="Salary Income Source">
       <form noValidate onSubmit={save} className="sm:flex sm:items-end sm:gap-3">
-        <div className="sm:w-48">
-          <SelectField label="Salary day" name="salaryDay" value={day} error={error ?? undefined}
+        <div className="sm:w-72">
+          <SelectField label="Expected Payday Day of Month" name="salaryDay" value={day} error={error ?? undefined}
             onChange={(e) => setPicked(e.target.value)}>
             <option value="">Choose a day</option>
             {Array.from({ length: 31 }, (_, i) => (
-              <option key={i + 1} value={String(i + 1)}>{i + 1}</option>
+              <option key={i + 1} value={String(i + 1)}>{ordinal(i + 1)}</option>
             ))}
           </SelectField>
         </div>
-        <button type="submit" disabled={busy}
-          className={`mb-4 ${primaryButton}`}>
+        <button type="submit" disabled={busy} className={`mb-4 h-[60px] px-5 ${primaryButton}`}>
           {busy ? 'Saving…' : 'Save salary day'}
         </button>
       </form>
       {schedule?.nextExpectedDate && (
-        <p className="text-sm text-label">Next expected salary: {formatDate(schedule.nextExpectedDate)} (estimate)</p>
+        <p className="text-sm text-ink">Next expected salary: {formatDate(schedule.nextExpectedDate)} (estimate)</p>
       )}
-    </section>
+      <p className="mt-1 text-sm text-label">In a shorter month (say your day is the 31st) we expect it on the month's last day.</p>
+    </SettingsSection>
   )
+}
+
+// ordinal: 1 → "1st", 22 → "22nd", 28 → "28th".
+function ordinal(n: number) {
+  const tail = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'
+  return `${n}${tail}`
 }

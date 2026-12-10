@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router'
 import { changePassword, closeAccount, updateProfile, type User } from '../api/auth'
 import { ApiError, errorText } from '../api/client'
 import { forgetPush } from '../api/push'
-import { card, primaryButton, quietButton } from './AppShell'
+import { primaryButton, quietButton, SettingsSection } from './AppShell'
 import { Alert, Field } from './ui'
 
 // Profile and password forms shared by customer and admin settings
@@ -12,7 +12,7 @@ import { Alert, Field } from './ui'
 
 // ProfileForm edits names, and a phone for admins (a customer's phone is
 // the one given in verification).
-export function ProfileForm({ user, withPhone = false }: { user: User; withPhone?: boolean }) {
+export function ProfileForm({ user, withPhone = false, title = 'Profile' }: { user: User; withPhone?: boolean; title?: string }) {
   const queryClient = useQueryClient()
   const [first, setFirst] = useState(user.firstName)
   const [last, setLast] = useState(user.lastName)
@@ -41,8 +41,7 @@ export function ProfileForm({ user, withPhone = false }: { user: User; withPhone
   }
 
   return (
-    <section id="profile-section" aria-labelledby="profile" className={card}>
-      <h2 id="profile" className="mb-4 text-lg font-semibold text-ink">Profile</h2>
+    <SettingsSection id="profile" title={title}>
       {error && <Alert>{error}</Alert>}
       <form noValidate onSubmit={submit} className="sm:grid sm:grid-cols-2 sm:gap-x-4">
         <Field label="First name" name="firstName" autoComplete="given-name" value={first} maxLength={50} error={fields.firstName}
@@ -59,13 +58,14 @@ export function ProfileForm({ user, withPhone = false }: { user: User; withPhone
           {done && <p role="status" className="text-sm text-brand-800">Profile saved.</p>}
         </div>
       </form>
-    </section>
+    </SettingsSection>
   )
 }
 
 // PasswordForm changes the password; the server keeps this session and
 // signs out every other one.
 export function PasswordForm() {
+  const [open, setOpen] = useState(false)
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -94,20 +94,31 @@ export function PasswordForm() {
   }
 
   return (
-    <section id="password-section" aria-labelledby="password" className={card}>
-      <h2 id="password" className="mb-4 text-lg font-semibold text-ink">Password</h2>
-      {error && <Alert>{error}</Alert>}
-      <form noValidate onSubmit={submit} className="max-w-md">
-        <Field label="Current password" name="currentPassword" type="password" autoComplete="current-password" value={current}
-          error={fields.currentPassword} onChange={(e) => setCurrent(e.target.value)} />
-        <Field label="New password" name="newPassword" type="password" autoComplete="new-password" value={next}
-          error={fields.newPassword} hint="At least 8 characters, with a letter and a number" onChange={(e) => setNext(e.target.value)} />
-        <Field label="Confirm new password" name="confirmPassword" type="password" autoComplete="new-password" value={confirm}
-          error={fields.confirmPassword} onChange={(e) => setConfirm(e.target.value)} />
-        <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Changing…' : 'Change password'}</button>
-        {done && <p role="status" className="mt-3 text-sm text-brand-800">{done}</p>}
-      </form>
-    </section>
+    <SettingsSection id="security" title="Security">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-base text-ink">Password</p>
+          <p className="text-sm text-label">Changing it signs out your other devices.</p>
+        </div>
+        <button type="button" aria-expanded={open} aria-controls="password-form" onClick={() => setOpen(!open)}
+          className="rounded-xl border border-cta px-4 py-2 text-sm font-medium text-cta hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+          Change password
+        </button>
+      </div>
+      {done && <p role="status" className="mt-3 text-sm text-brand-800">{done}</p>}
+      {open && (
+        <form id="password-form" noValidate onSubmit={submit} className="mt-5 max-w-md border-t border-line pt-5">
+          {error && <Alert>{error}</Alert>}
+          <Field label="Current password" name="currentPassword" type="password" autoComplete="current-password" value={current}
+            error={fields.currentPassword} onChange={(e) => setCurrent(e.target.value)} />
+          <Field label="New password" name="newPassword" type="password" autoComplete="new-password" value={next}
+            error={fields.newPassword} hint="At least 8 characters, with a letter and a number" onChange={(e) => setNext(e.target.value)} />
+          <Field label="Confirm new password" name="confirmPassword" type="password" autoComplete="new-password" value={confirm}
+            error={fields.confirmPassword} onChange={(e) => setConfirm(e.target.value)} />
+          <button type="submit" disabled={busy} className={primaryButton}>{busy ? 'Saving…' : 'Save new password'}</button>
+        </form>
+      )}
+    </SettingsSection>
   )
 }
 
@@ -142,9 +153,8 @@ export function CloseAccount() {
   }
 
   return (
-    <section id="close-account-section" aria-labelledby="close-account" className={card.replace('border-line', 'border-[#f0c9c9]')}>
-      <h2 id="close-account" className="text-lg font-semibold text-ink">Close account</h2>
-      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-label">
+    <SettingsSection id="close-account" title="Close account" danger>
+      <ul className="list-disc space-y-1 pl-5 text-sm text-label">
         <li>You'll be signed out on every device and won't be able to sign in again.</li>
         <li>Only an empty account can close: move the money out of your wallets and salary account, and wait for transfers in progress to finish.</li>
         <li>We keep your payment and transaction records, as the law requires. Contact support if you want the account reopened.</li>
@@ -172,6 +182,6 @@ export function CloseAccount() {
           </div>
         </form>
       )}
-    </section>
+    </SettingsSection>
   )
 }

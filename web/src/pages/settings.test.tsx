@@ -34,11 +34,12 @@ describe('Settings', () => {
       'POST /api/auth/me/password': { status: 200, body: { message: 'Password changed. Other devices have been signed out.' } },
     })
     const user = renderAt('/settings')
-    const form = await screen.findByRole('region', { name: 'Password' })
+    const form = await screen.findByRole('region', { name: 'Security' })
+    await user.click(within(form).getByRole('button', { name: 'Change password' }))
     await user.type(within(form).getByLabelText('Current password'), 'Salary2026')
     await user.type(within(form).getByLabelText('New password'), 'Payday2027')
     await user.type(within(form).getByLabelText('Confirm new password'), 'Payday2027')
-    await user.click(within(form).getByRole('button', { name: 'Change password' }))
+    await user.click(within(form).getByRole('button', { name: 'Save new password' }))
     expect(await within(form).findByText('Password changed. Other devices have been signed out.')).toBeInTheDocument()
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ currentPassword: 'Salary2026', newPassword: 'Payday2027', confirmPassword: 'Payday2027' })
     expect(within(form).getByLabelText('Current password')).toHaveValue('')
@@ -50,11 +51,12 @@ describe('Settings', () => {
       'POST /api/auth/me/password': { status: 400, body: { error: 'validation_failed', message: 'Please fix the highlighted fields.', fields: { currentPassword: "That isn't your current password" } } },
     })
     const user = renderAt('/settings')
-    const form = await screen.findByRole('region', { name: 'Password' })
+    const form = await screen.findByRole('region', { name: 'Security' })
+    await user.click(within(form).getByRole('button', { name: 'Change password' }))
     await user.type(within(form).getByLabelText('Current password'), 'nope')
     await user.type(within(form).getByLabelText('New password'), 'Payday2027')
     await user.type(within(form).getByLabelText('Confirm new password'), 'Payday2027')
-    await user.click(within(form).getByRole('button', { name: 'Change password' }))
+    await user.click(within(form).getByRole('button', { name: 'Save new password' }))
     expect(await within(form).findByText("That isn't your current password")).toBeInTheDocument()
   })
 
@@ -64,7 +66,7 @@ describe('Settings', () => {
       'PATCH /api/auth/me': { status: 200, body: { user: { ...customer, firstName: 'Adaeze' } } },
     })
     const user = renderAt('/settings')
-    const profile = await screen.findByRole('region', { name: 'Profile' })
+    const profile = await screen.findByRole('region', { name: 'Personal details' })
     const first = within(profile).getByLabelText('First name')
     await user.clear(first)
     await user.type(first, 'Adaeze')
@@ -75,12 +77,28 @@ describe('Settings', () => {
     expect(screen.getByRole('link', { name: 'Continue verification' })).toHaveAttribute('href', '/onboarding')
   })
 
+  it('shows the salary account and wallets beside the forms', async () => {
+    mockApi({
+      ...signedIn, ...kyc('approved'), ...unsetSalary,
+      'GET /api/salary-account': { status: 200, body: { status: 'ready', bankName: 'Wema Bank', accountNumber: '9361544530', accountName: 'Adaeze Obi', balanceKobo: 0, balance: '0.00' } },
+      'GET /api/wallets': { status: 200, body: { wallets: [{ id: 'w1', name: 'Rent', category: 'rent', description: '', targetKobo: null, target: '', balanceKobo: 22000000, balance: '220,000.00', progressPercent: 0, createdAt: '2026-12-01T10:00:00Z' }] } },
+    })
+    renderAt('/settings')
+    const account = await screen.findByRole('region', { name: 'Account Details' })
+    expect(await within(account).findByText('9361544530')).toBeInTheDocument()
+    expect(within(account).getByText('Wema Bank')).toBeInTheDocument()
+    expect(within(account).getByRole('button', { name: 'Copy account number' })).toBeInTheDocument()
+    const wallets = screen.getByRole('region', { name: 'Wallets' })
+    expect(await within(wallets).findByRole('link', { name: /Rent/ })).toHaveAttribute('href', '/wallets/w1')
+    expect(within(wallets).getByText('₦220,000')).toBeInTheDocument()
+  })
+
   it('admin settings include a phone', async () => {
     mockApi({ 'GET /api/auth/me': { status: 200, body: { user: { ...customer, role: 'admin', phone: '' } } } })
     renderAt('/admin/settings')
     const profile = await screen.findByRole('region', { name: 'Profile' })
     expect(within(profile).getByLabelText('Phone (optional)')).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Password' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Security' })).toBeInTheDocument()
   })
 
   it('close account asks for password and explains', async () => {

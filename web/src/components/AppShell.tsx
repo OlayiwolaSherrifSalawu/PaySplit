@@ -193,6 +193,17 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
   )
 }
 
+// SettingsSection is a Figma settings group: a grey tray with the title,
+// and the content on a white card inside it.
+export function SettingsSection({ id, title, danger = false, children }: { id: string; title: string; danger?: boolean; children: ReactNode }) {
+  return (
+    <section id={`${id}-section`} aria-labelledby={id} className={`scroll-mt-24 rounded-3xl border bg-tray p-2 ${danger ? 'border-[#f0c9c9]' : 'border-line'}`}>
+      <h2 id={id} className="px-4 pb-3 pt-2 text-lg text-ink">{title}</h2>
+      <div className="rounded-[20px] border border-line bg-white p-4 sm:p-5">{children}</div>
+    </section>
+  )
+}
+
 // Pill is a small status badge.
 export function Pill({ tone, children }: { tone: 'gain' | 'loss' | 'wait' | 'neutral' | 'brand'; children: ReactNode }) {
   const tones = {
