@@ -9,6 +9,7 @@ export type User = {
   phone?: string // admins only; a customer's phone is in verification
   role: 'customer' | 'admin'
   emailVerified: boolean
+  createdAt?: string
 }
 
 type Message = { message: string }

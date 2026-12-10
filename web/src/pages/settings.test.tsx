@@ -96,7 +96,7 @@ describe('Settings', () => {
   it('admin settings include a phone', async () => {
     mockApi({ 'GET /api/auth/me': { status: 200, body: { user: { ...customer, role: 'admin', phone: '' } } } })
     renderAt('/admin/settings')
-    const profile = await screen.findByRole('region', { name: 'Profile' })
+    const profile = await screen.findByRole('region', { name: 'Personal details' })
     expect(within(profile).getByLabelText('Phone (optional)')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Security' })).toBeInTheDocument()
   })

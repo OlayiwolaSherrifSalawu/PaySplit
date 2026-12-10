@@ -5,32 +5,54 @@ SELECT
     (SELECT count(*) FROM users WHERE role = 'customer')::int AS total_users,
     (SELECT count(*) FROM users u JOIN kyc_cases k ON k.user_id = u.id
      WHERE u.role = 'customer' AND k.status = 'approved')::int AS verified_users,
+    -- Pending: started verification and not finished either way.
+    (SELECT count(*) FROM users u JOIN kyc_cases k ON k.user_id = u.id
+     WHERE u.role = 'customer' AND k.status IN ('in_progress', 'action_required', 'pending_review', 'reverification_required'))::int AS pending_users,
     (SELECT COALESCE(SUM(amount_kobo), 0) FROM salary_payments)::bigint AS salary_paid,
     (SELECT COALESCE(SUM(amount_kobo), 0) FROM salary_payments WHERE provider_reference LIKE 'SIM-%')::bigint AS test_salary_paid;
 
 -- name: AdminUsers :many
--- Newest first, 25 a page. pattern matches email or full name, ignoring case.
+-- Newest first, 25 a page. pattern matches email or full name, ignoring
+-- case; verified narrows to approved KYC (true) or everyone else (false).
+-- paid_this_month is a salary paid in the current Lagos calendar month.
 SELECT u.id, (u.first_name || ' ' || u.last_name)::text AS name, u.email::text AS email,
        COALESCE(k.status, 'not_started')::text AS kyc_status, (va.user_id IS NOT NULL)::bool AS has_account,
-       (u.closed_at IS NOT NULL)::bool AS closed, u.created_at
+       (u.closed_at IS NOT NULL)::bool AS closed, u.created_at,
+       COALESCE(k.country, '')::text AS country, COALESCE(k.id_type, '')::text AS id_type,
+       COALESCE(va.bank_name, '')::text AS bank_name, COALESCE(va.account_number, '')::text AS account_number,
+       COALESCE(ss.day, 0)::int AS salary_day,
+       COALESCE(pay.total, 0)::bigint AS total_paid, COALESCE(pay.last_amount, 0)::bigint AS last_salary,
+       COALESCE(pay.this_month, false)::bool AS paid_this_month
 FROM users u
 LEFT JOIN kyc_cases k ON k.user_id = u.id
 LEFT JOIN virtual_accounts va ON va.user_id = u.id
+LEFT JOIN salary_schedules ss ON ss.user_id = u.id
+LEFT JOIN LATERAL (
+    SELECT SUM(sp.amount_kobo) AS total,
+           (array_agg(sp.amount_kobo ORDER BY sp.paid_at DESC, sp.id DESC))[1] AS last_amount,
+           bool_or(date_trunc('month', sp.paid_at AT TIME ZONE 'Africa/Lagos') = date_trunc('month', now() AT TIME ZONE 'Africa/Lagos')) AS this_month
+    FROM salary_payments sp WHERE sp.user_id = u.id
+) pay ON true
 WHERE u.role = 'customer'
   AND (sqlc.narg(pattern)::text IS NULL OR u.email::text ILIKE sqlc.narg(pattern) OR (u.first_name || ' ' || u.last_name) ILIKE sqlc.narg(pattern))
+  AND (sqlc.narg(verified)::bool IS NULL OR (COALESCE(k.status, '') = 'approved') = sqlc.narg(verified)::bool)
 ORDER BY u.created_at DESC, u.id
 LIMIT 25 OFFSET @row_offset::int;
 
 -- name: AdminUserCount :one
 SELECT count(*)::int FROM users u
+LEFT JOIN kyc_cases k ON k.user_id = u.id
 WHERE u.role = 'customer'
-  AND (sqlc.narg(pattern)::text IS NULL OR u.email::text ILIKE sqlc.narg(pattern) OR (u.first_name || ' ' || u.last_name) ILIKE sqlc.narg(pattern));
+  AND (sqlc.narg(pattern)::text IS NULL OR u.email::text ILIKE sqlc.narg(pattern) OR (u.first_name || ' ' || u.last_name) ILIKE sqlc.narg(pattern))
+  AND (sqlc.narg(verified)::bool IS NULL OR (COALESCE(k.status, '') = 'approved') = sqlc.narg(verified)::bool);
 
 -- name: AdminUser :one
 -- One customer's details. The salary account fields are NULL until it is
 -- provisioned; the balance is the salary ledger account's postings.
 SELECT u.id, (u.first_name || ' ' || u.last_name)::text AS name, u.email::text AS email,
        COALESCE(k.status, 'not_started')::text AS kyc_status, COALESCE(k.phone, '')::text AS phone, u.created_at,
+       COALESCE(k.country, '')::text AS country, COALESCE(k.id_type, '')::text AS id_type, COALESCE(k.id_last4, '')::text AS id_last4,
+       k.identity_passed_at, k.selfie_passed_at, COALESCE(ss.day, 0)::int AS salary_day,
        (va.user_id IS NOT NULL)::bool AS has_account, (u.closed_at IS NOT NULL)::bool AS closed,
        COALESCE(va.bank_name, '')::text AS bank_name,
        COALESCE(va.account_number, '')::text AS account_number, COALESCE(va.account_name, '')::text AS account_name,
@@ -39,6 +61,7 @@ SELECT u.id, (u.first_name || ' ' || u.last_name)::text AS name, u.email::text A
 FROM users u
 LEFT JOIN kyc_cases k ON k.user_id = u.id
 LEFT JOIN virtual_accounts va ON va.user_id = u.id
+LEFT JOIN salary_schedules ss ON ss.user_id = u.id
 WHERE u.id = @user_id::uuid AND u.role = 'customer';
 
 -- name: AdminSalaryPayments :many

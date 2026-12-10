@@ -219,6 +219,9 @@ SELECT
     (SELECT count(*) FROM users WHERE role = 'customer')::int AS total_users,
     (SELECT count(*) FROM users u JOIN kyc_cases k ON k.user_id = u.id
      WHERE u.role = 'customer' AND k.status = 'approved')::int AS verified_users,
+    -- Pending: started verification and not finished either way.
+    (SELECT count(*) FROM users u JOIN kyc_cases k ON k.user_id = u.id
+     WHERE u.role = 'customer' AND k.status IN ('in_progress', 'action_required', 'pending_review', 'reverification_required'))::int AS pending_users,
     (SELECT COALESCE(SUM(amount_kobo), 0) FROM salary_payments)::bigint AS salary_paid,
     (SELECT COALESCE(SUM(amount_kobo), 0) FROM salary_payments WHERE provider_reference LIKE 'SIM-%')::bigint AS test_salary_paid
 `
@@ -226,6 +229,7 @@ SELECT
 type AdminStatsRow struct {
 	TotalUsers     int32
 	VerifiedUsers  int32
+	PendingUsers   int32
 	SalaryPaid     int64
 	TestSalaryPaid int64
 }
@@ -238,6 +242,7 @@ func (q *Queries) AdminStats(ctx context.Context) (AdminStatsRow, error) {
 	err := row.Scan(
 		&i.TotalUsers,
 		&i.VerifiedUsers,
+		&i.PendingUsers,
 		&i.SalaryPaid,
 		&i.TestSalaryPaid,
 	)
@@ -247,6 +252,8 @@ func (q *Queries) AdminStats(ctx context.Context) (AdminStatsRow, error) {
 const adminUser = `-- name: AdminUser :one
 SELECT u.id, (u.first_name || ' ' || u.last_name)::text AS name, u.email::text AS email,
        COALESCE(k.status, 'not_started')::text AS kyc_status, COALESCE(k.phone, '')::text AS phone, u.created_at,
+       COALESCE(k.country, '')::text AS country, COALESCE(k.id_type, '')::text AS id_type, COALESCE(k.id_last4, '')::text AS id_last4,
+       k.identity_passed_at, k.selfie_passed_at, COALESCE(ss.day, 0)::int AS salary_day,
        (va.user_id IS NOT NULL)::bool AS has_account, (u.closed_at IS NOT NULL)::bool AS closed,
        COALESCE(va.bank_name, '')::text AS bank_name,
        COALESCE(va.account_number, '')::text AS account_number, COALESCE(va.account_name, '')::text AS account_name,
@@ -255,22 +262,29 @@ SELECT u.id, (u.first_name || ' ' || u.last_name)::text AS name, u.email::text A
 FROM users u
 LEFT JOIN kyc_cases k ON k.user_id = u.id
 LEFT JOIN virtual_accounts va ON va.user_id = u.id
+LEFT JOIN salary_schedules ss ON ss.user_id = u.id
 WHERE u.id = $1::uuid AND u.role = 'customer'
 `
 
 type AdminUserRow struct {
-	ID            uuid.UUID
-	Name          string
-	Email         string
-	KycStatus     string
-	Phone         string
-	CreatedAt     time.Time
-	HasAccount    bool
-	Closed        bool
-	BankName      string
-	AccountNumber string
-	AccountName   string
-	Balance       int64
+	ID               uuid.UUID
+	Name             string
+	Email            string
+	KycStatus        string
+	Phone            string
+	CreatedAt        time.Time
+	Country          string
+	IDType           string
+	IDLast4          string
+	IdentityPassedAt *time.Time
+	SelfiePassedAt   *time.Time
+	SalaryDay        int32
+	HasAccount       bool
+	Closed           bool
+	BankName         string
+	AccountNumber    string
+	AccountName      string
+	Balance          int64
 }
 
 // One customer's details. The salary account fields are NULL until it is
@@ -285,6 +299,12 @@ func (q *Queries) AdminUser(ctx context.Context, userID uuid.UUID) (AdminUserRow
 		&i.KycStatus,
 		&i.Phone,
 		&i.CreatedAt,
+		&i.Country,
+		&i.IDType,
+		&i.IDLast4,
+		&i.IdentityPassedAt,
+		&i.SelfiePassedAt,
+		&i.SalaryDay,
 		&i.HasAccount,
 		&i.Closed,
 		&i.BankName,
@@ -297,12 +317,19 @@ func (q *Queries) AdminUser(ctx context.Context, userID uuid.UUID) (AdminUserRow
 
 const adminUserCount = `-- name: AdminUserCount :one
 SELECT count(*)::int FROM users u
+LEFT JOIN kyc_cases k ON k.user_id = u.id
 WHERE u.role = 'customer'
   AND ($1::text IS NULL OR u.email::text ILIKE $1 OR (u.first_name || ' ' || u.last_name) ILIKE $1)
+  AND ($2::bool IS NULL OR (COALESCE(k.status, '') = 'approved') = $2::bool)
 `
 
-func (q *Queries) AdminUserCount(ctx context.Context, pattern *string) (int32, error) {
-	row := q.db.QueryRow(ctx, adminUserCount, pattern)
+type AdminUserCountParams struct {
+	Pattern  *string
+	Verified *bool
+}
+
+func (q *Queries) AdminUserCount(ctx context.Context, arg AdminUserCountParams) (int32, error) {
+	row := q.db.QueryRow(ctx, adminUserCount, arg.Pattern, arg.Verified)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -311,34 +338,58 @@ func (q *Queries) AdminUserCount(ctx context.Context, pattern *string) (int32, e
 const adminUsers = `-- name: AdminUsers :many
 SELECT u.id, (u.first_name || ' ' || u.last_name)::text AS name, u.email::text AS email,
        COALESCE(k.status, 'not_started')::text AS kyc_status, (va.user_id IS NOT NULL)::bool AS has_account,
-       (u.closed_at IS NOT NULL)::bool AS closed, u.created_at
+       (u.closed_at IS NOT NULL)::bool AS closed, u.created_at,
+       COALESCE(k.country, '')::text AS country, COALESCE(k.id_type, '')::text AS id_type,
+       COALESCE(va.bank_name, '')::text AS bank_name, COALESCE(va.account_number, '')::text AS account_number,
+       COALESCE(ss.day, 0)::int AS salary_day,
+       COALESCE(pay.total, 0)::bigint AS total_paid, COALESCE(pay.last_amount, 0)::bigint AS last_salary,
+       COALESCE(pay.this_month, false)::bool AS paid_this_month
 FROM users u
 LEFT JOIN kyc_cases k ON k.user_id = u.id
 LEFT JOIN virtual_accounts va ON va.user_id = u.id
+LEFT JOIN salary_schedules ss ON ss.user_id = u.id
+LEFT JOIN LATERAL (
+    SELECT SUM(sp.amount_kobo) AS total,
+           (array_agg(sp.amount_kobo ORDER BY sp.paid_at DESC, sp.id DESC))[1] AS last_amount,
+           bool_or(date_trunc('month', sp.paid_at AT TIME ZONE 'Africa/Lagos') = date_trunc('month', now() AT TIME ZONE 'Africa/Lagos')) AS this_month
+    FROM salary_payments sp WHERE sp.user_id = u.id
+) pay ON true
 WHERE u.role = 'customer'
   AND ($1::text IS NULL OR u.email::text ILIKE $1 OR (u.first_name || ' ' || u.last_name) ILIKE $1)
+  AND ($2::bool IS NULL OR (COALESCE(k.status, '') = 'approved') = $2::bool)
 ORDER BY u.created_at DESC, u.id
-LIMIT 25 OFFSET $2::int
+LIMIT 25 OFFSET $3::int
 `
 
 type AdminUsersParams struct {
 	Pattern   *string
+	Verified  *bool
 	RowOffset int32
 }
 
 type AdminUsersRow struct {
-	ID         uuid.UUID
-	Name       string
-	Email      string
-	KycStatus  string
-	HasAccount bool
-	Closed     bool
-	CreatedAt  time.Time
+	ID            uuid.UUID
+	Name          string
+	Email         string
+	KycStatus     string
+	HasAccount    bool
+	Closed        bool
+	CreatedAt     time.Time
+	Country       string
+	IDType        string
+	BankName      string
+	AccountNumber string
+	SalaryDay     int32
+	TotalPaid     int64
+	LastSalary    int64
+	PaidThisMonth bool
 }
 
-// Newest first, 25 a page. pattern matches email or full name, ignoring case.
+// Newest first, 25 a page. pattern matches email or full name, ignoring
+// case; verified narrows to approved KYC (true) or everyone else (false).
+// paid_this_month is a salary paid in the current Lagos calendar month.
 func (q *Queries) AdminUsers(ctx context.Context, arg AdminUsersParams) ([]AdminUsersRow, error) {
-	rows, err := q.db.Query(ctx, adminUsers, arg.Pattern, arg.RowOffset)
+	rows, err := q.db.Query(ctx, adminUsers, arg.Pattern, arg.Verified, arg.RowOffset)
 	if err != nil {
 		return nil, err
 	}
@@ -354,6 +405,14 @@ func (q *Queries) AdminUsers(ctx context.Context, arg AdminUsersParams) ([]Admin
 			&i.HasAccount,
 			&i.Closed,
 			&i.CreatedAt,
+			&i.Country,
+			&i.IDType,
+			&i.BankName,
+			&i.AccountNumber,
+			&i.SalaryDay,
+			&i.TotalPaid,
+			&i.LastSalary,
+			&i.PaidThisMonth,
 		); err != nil {
 			return nil, err
 		}

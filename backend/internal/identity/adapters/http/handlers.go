@@ -51,18 +51,19 @@ func (h *Handler) Mount(api chi.Router) {
 
 // userJSON is the only user shape the API ever returns: no hash, no tokens.
 type userJSON struct {
-	ID            string `json:"id"`
-	FirstName     string `json:"firstName"`
-	LastName      string `json:"lastName"`
-	Email         string `json:"email"`
-	Phone         string `json:"phone"`
-	Role          string `json:"role"`
-	EmailVerified bool   `json:"emailVerified"`
+	ID            string    `json:"id"`
+	FirstName     string    `json:"firstName"`
+	LastName      string    `json:"lastName"`
+	Email         string    `json:"email"`
+	Phone         string    `json:"phone"`
+	Role          string    `json:"role"`
+	EmailVerified bool      `json:"emailVerified"`
+	CreatedAt     time.Time `json:"createdAt"`
 }
 
 func toJSON(u domain.User) userJSON {
 	return userJSON{ID: u.ID.String(), FirstName: u.FirstName, LastName: u.LastName, Email: u.Email, Phone: u.Phone,
-		Role: string(u.Role), EmailVerified: u.EmailVerified()}
+		Role: string(u.Role), EmailVerified: u.EmailVerified(), CreatedAt: u.CreatedAt}
 }
 
 type message struct {

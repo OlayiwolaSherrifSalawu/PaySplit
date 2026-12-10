@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { runState, usePayInRun } from '../../api/admin'
 import { ApiError } from '../../api/client'
 import { formatPaidAt } from '../../api/money'
-import { card } from '../../components/AppShell'
+import { card, PageHeader } from '../../components/AppShell'
 import { AdminShell, Badge } from '../../components/AdminShell'
 
 const transferText: Record<string, string> = { pending: 'sending', success: 'sent', failed: 'failed, returned', reversed: 'reversed, returned' }
@@ -26,15 +26,15 @@ export default function AdminPayIn() {
 
   return (
     <AdminShell>
-      <p className="text-sm"><Link to="/admin" className="text-label underline">Back to overview</Link></p>
+      {!r && <PageHeader title="Pay-in" crumbs={[{ to: '/admin', label: 'Dashboard' }, { label: 'Pay-in' }]} />}
       {isPending && <p role="status" className="text-sm text-label">Loading…</p>}
       {notFound && <p className="text-sm text-label">No pay-in has that ID.</p>}
       {error && !notFound && <p role="alert" className="text-sm text-loss">Couldn't load this pay-in. Refresh to try again.</p>}
       {r && (
         <>
           <div>
-            <h1 className="text-2xl font-normal tracking-tight text-ink">Pay-in to {r.customer}</h1>
-            <p className="text-sm text-label">
+            <PageHeader title={`Pay-in to ${r.customer}`} crumbs={[{ to: '/admin', label: 'Dashboard' }, { to: `/admin/users/${encodeURIComponent(r.userId)}`, label: r.customer }, { label: 'Pay-in' }]} />
+            <p className="mt-2 text-sm text-label">
               ₦{r.amount} · {formatPaidAt(r.createdAt)} · by {r.admin} · <span className="break-all">{r.reference}</span>
             </p>
           </div>

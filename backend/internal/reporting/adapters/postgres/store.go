@@ -140,7 +140,7 @@ func (s *Store) AdminStats(ctx context.Context) (app.StatsRecord, error) {
 	if err != nil {
 		return app.StatsRecord{}, err
 	}
-	return app.StatsRecord{Total: int(r.TotalUsers), Verified: int(r.VerifiedUsers), SalaryPaid: r.SalaryPaid, TestPaid: r.TestSalaryPaid}, nil
+	return app.StatsRecord{Total: int(r.TotalUsers), Verified: int(r.VerifiedUsers), Pending: int(r.PendingUsers), SalaryPaid: r.SalaryPaid, TestPaid: r.TestSalaryPaid}, nil
 }
 
 // pattern makes an admin's search text a literal ILIKE substring; nil
@@ -153,19 +153,21 @@ func pattern(q string) *string {
 	return &p
 }
 
-func (s *Store) AdminUsers(ctx context.Context, query string, offset int) ([]app.UserRecord, int, error) {
+func (s *Store) AdminUsers(ctx context.Context, query string, verified *bool, offset int) ([]app.UserRecord, int, error) {
 	pat := pattern(query)
-	total, err := s.q.AdminUserCount(ctx, pat)
+	total, err := s.q.AdminUserCount(ctx, reportingdb.AdminUserCountParams{Pattern: pat, Verified: verified})
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.q.AdminUsers(ctx, reportingdb.AdminUsersParams{Pattern: pat, RowOffset: int32(offset)})
+	rows, err := s.q.AdminUsers(ctx, reportingdb.AdminUsersParams{Pattern: pat, Verified: verified, RowOffset: int32(offset)})
 	if err != nil {
 		return nil, 0, err
 	}
 	out := make([]app.UserRecord, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, app.UserRecord{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, HasAccount: r.HasAccount, Closed: r.Closed, CreatedAt: r.CreatedAt})
+		out = append(out, app.UserRecord{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, HasAccount: r.HasAccount, Closed: r.Closed,
+			CreatedAt: r.CreatedAt, Country: r.Country, IDType: r.IDType, BankName: r.BankName, AccountNumber: r.AccountNumber,
+			SalaryDay: int(r.SalaryDay), TotalPaid: r.TotalPaid, LastSalary: r.LastSalary, PaidThisMonth: r.PaidThisMonth})
 	}
 	return out, int(total), nil
 }
@@ -179,8 +181,10 @@ func (s *Store) AdminUser(ctx context.Context, id uuid.UUID) (app.UserDetailReco
 		return app.UserDetailRecord{}, err
 	}
 	return app.UserDetailRecord{
-		UserRecord: app.UserRecord{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, HasAccount: r.HasAccount, Closed: r.Closed, CreatedAt: r.CreatedAt},
-		Phone:      r.Phone, BankName: r.BankName, AccountNumber: r.AccountNumber, AccountName: r.AccountName, Balance: r.Balance,
+		UserRecord: app.UserRecord{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, HasAccount: r.HasAccount, Closed: r.Closed,
+			CreatedAt: r.CreatedAt, Country: r.Country, IDType: r.IDType, BankName: r.BankName, AccountNumber: r.AccountNumber, SalaryDay: int(r.SalaryDay)},
+		Phone: r.Phone, AccountName: r.AccountName, IDLast4: r.IDLast4, IdentityPassedAt: r.IdentityPassedAt, SelfiePassedAt: r.SelfiePassedAt,
+		Balance: r.Balance,
 	}, nil
 }
 

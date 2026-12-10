@@ -76,7 +76,8 @@ export function Logo({ className = 'size-7' }: { className?: string }) {
 
 // ProfileMenu is the name button on the right of the bar. It opens a small
 // panel with Settings and Sign out; Escape or a click outside closes it.
-function ProfileMenu() {
+// The admin area passes its own Settings page and sign-in page.
+export function ProfileMenu({ settings = '/settings', signIn = '/login' }: { settings?: string; signIn?: string }) {
   const { data: user } = useMe()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -113,11 +114,11 @@ function ProfileMenu() {
       {open && (
         <div id="profile-menu" className="absolute right-0 z-20 mt-2 w-52 rounded-2xl border border-line bg-white p-1.5 shadow-lg">
           {user && <p className="truncate px-3 py-2 text-xs text-muted">{user.email}</p>}
-          <Link to="/settings" onClick={() => setOpen(false)}
+          <Link to={settings} onClick={() => setOpen(false)}
             className="block rounded-xl px-3 py-2 text-sm text-ink hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
             Settings
           </Link>
-          <SignOutButton to="/login"
+          <SignOutButton to={signIn}
             className="block w-full rounded-xl px-3 py-2 text-left text-sm text-loss hover:bg-loss-bg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" />
         </div>
       )}

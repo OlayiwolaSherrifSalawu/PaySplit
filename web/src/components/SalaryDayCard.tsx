@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { errorText } from '../api/client'
+import { ordinal } from '../api/money'
 import { formatDate, setSalaryDay, useSalarySchedule } from '../api/salary'
 import { primaryButton, SettingsSection } from './AppShell'
 import { SelectField } from './ui'
@@ -55,10 +56,4 @@ export function SalaryDayCard() {
       <p className="mt-1 text-sm text-label">In a shorter month (say your day is the 31st) we expect it on the month's last day.</p>
     </SettingsSection>
   )
-}
-
-// ordinal: 1 → "1st", 22 → "22nd", 28 → "28th".
-function ordinal(n: number) {
-  const tail = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th'
-  return `${n}${tail}`
 }

@@ -77,10 +77,12 @@ function query(f: TxFilters, cursor: string): string {
   return s ? `?${s}` : ''
 }
 
-export const useTransactions = (f: TxFilters) =>
+// path is the list to read: the customer's own, or (for an admin) a
+// customer's at /admin/users/{id}/transactions.
+export const useTransactions = (f: TxFilters, path = '/transactions') =>
   useInfiniteQuery({
-    queryKey: ['transactions', f],
-    queryFn: ({ pageParam }) => api<TxPage>('GET', `/transactions${query(f, pageParam)}`),
+    queryKey: ['transactions', path, f],
+    queryFn: ({ pageParam }) => api<TxPage>('GET', `${path}${query(f, pageParam)}`),
     initialPageParam: '',
     getNextPageParam: (last) => last.nextCursor || undefined,
   })

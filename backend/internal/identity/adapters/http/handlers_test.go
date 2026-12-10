@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -153,7 +154,8 @@ func TestRegisterVerifyLoginMeLogoutFlow(t *testing.T) {
 
 	rec = a.do(t, "GET", "/api/auth/me", nil, []*http.Cookie{c})
 	user, _ := decode(t, rec)["user"].(map[string]any)
-	if rec.Code != 200 || user["email"] != email || user["role"] != "customer" || user["emailVerified"] != true {
+	if rec.Code != 200 || user["email"] != email || user["role"] != "customer" || user["emailVerified"] != true ||
+		!strings.HasPrefix(fmt.Sprint(user["createdAt"]), "20") {
 		t.Fatalf("me = %d %s", rec.Code, rec.Body)
 	}
 	if strings.Contains(strings.ToLower(rec.Body.String()), "password") {

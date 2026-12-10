@@ -23,6 +23,7 @@ type StatsView struct {
 	TotalUsers         int    `json:"totalUsers"`
 	VerifiedUsers      int    `json:"verifiedUsers"`
 	UnverifiedUsers    int    `json:"unverifiedUsers"`
+	PendingUsers       int    `json:"pendingUsers"`   // started verification, not finished (part of unverified)
 	SalaryPaidKobo     int64  `json:"salaryPaidKobo"` // every salary payment, test pay-ins included
 	SalaryPaid         string `json:"salaryPaid"`
 	TestSalaryPaidKobo int64  `json:"testSalaryPaidKobo"` // the admin's simulated pay-ins (FR-32)
@@ -41,6 +42,27 @@ type AdminUserRow struct {
 	Eligible         bool      `json:"eligible"`
 	IneligibleReason string    `json:"ineligibleReason"`
 	CreatedAt        time.Time `json:"createdAt"`
+	// From the KYC case, empty until the customer gets that far.
+	Country string `json:"country"` // ISO code, e.g. NG
+	IDType  string `json:"idType"`  // bvn or nin
+	// SalaryAccount is nil until it is provisioned.
+	SalaryAccount *MaskedAccount `json:"salaryAccount"`
+	TotalPaidKobo int64          `json:"totalPaidKobo"` // every salary payment, test pay-ins included
+	TotalPaid     string         `json:"totalPaid"`
+	SalaryDay     int            `json:"salaryDay"` // expected payday, 0 when not set
+	// LastSalary is the most recent salary payment ("" when none):
+	// PaySplit stores no expected salary amount.
+	LastSalaryKobo int64  `json:"lastSalaryKobo"`
+	LastSalary     string `json:"lastSalary"`
+	PaidThisMonth  bool   `json:"paidThisMonth"` // a salary arrived in the current Lagos month
+}
+
+// UserFilter narrows the admin's customer list. Kyc is "", "verified" or
+// "unverified"; Page counts from 1 (0 means 1).
+type UserFilter struct {
+	Query string
+	Kyc   string
+	Page  int
 }
 
 type UserPage struct {
@@ -59,11 +81,14 @@ type MaskedAccount struct {
 
 type AdminUserView struct {
 	AdminUserRow
-	Phone         string         `json:"phone"`
-	SalaryAccount *MaskedAccount `json:"salaryAccount"` // nil until provisioned
-	BalanceKobo   int64          `json:"balanceKobo"`   // the salary account's unallocated money
-	Balance       string         `json:"balance"`
-	Payments      []SalaryRow    `json:"payments"` // the most recent
+	Phone string `json:"phone"`
+	// IDLast4 is all PaySplit keeps of the BVN or NIN.
+	IDLast4          string      `json:"idLast4"`
+	IdentityPassedAt *time.Time  `json:"identityPassedAt"`
+	SelfiePassedAt   *time.Time  `json:"selfiePassedAt"`
+	BalanceKobo      int64       `json:"balanceKobo"` // the salary account's unallocated money
+	Balance          string      `json:"balance"`
+	Payments         []SalaryRow `json:"payments"` // the most recent
 }
 
 // SalaryRow is one salary payment. SplitStatus is its automatic split's
@@ -106,19 +131,23 @@ func ValidSplitStatus(s string) bool { return splitStatuses[s] }
 type (
 	StatsRecord struct {
 		Total, Verified      int
+		Pending              int
 		SalaryPaid, TestPaid int64
 	}
 	UserRecord struct {
-		ID                     uuid.UUID
-		Name, Email, KycStatus string
-		HasAccount, Closed     bool
-		CreatedAt              time.Time
+		ID                                      uuid.UUID
+		Name, Email, KycStatus, Country, IDType string
+		BankName, AccountNumber                 string
+		HasAccount, Closed, PaidThisMonth       bool
+		SalaryDay                               int
+		TotalPaid, LastSalary                   int64
+		CreatedAt                               time.Time
 	}
 	UserDetailRecord struct {
 		UserRecord
-		Phone                                string
-		BankName, AccountNumber, AccountName string
-		Balance                              int64
+		Phone, AccountName, IDLast4      string
+		IdentityPassedAt, SelfiePassedAt *time.Time
+		Balance                          int64
 	}
 	SalaryRecord struct {
 		ID, UserID                                      uuid.UUID
@@ -141,18 +170,28 @@ func (s *Service) AdminStats(ctx context.Context) (StatsView, error) {
 	if err != nil {
 		return StatsView{}, err
 	}
-	return StatsView{TotalUsers: r.Total, VerifiedUsers: r.Verified, UnverifiedUsers: r.Total - r.Verified,
+	return StatsView{TotalUsers: r.Total, VerifiedUsers: r.Verified, UnverifiedUsers: r.Total - r.Verified, PendingUsers: r.Pending,
 		SalaryPaidKobo: r.SalaryPaid, SalaryPaid: money.FormatNaira(r.SalaryPaid),
 		TestSalaryPaidKobo: r.TestPaid, TestSalaryPaid: money.FormatNaira(r.TestPaid)}, nil
 }
 
-// AdminUsers lists customers, newest first, searched by email or name.
-func (s *Service) AdminUsers(ctx context.Context, q string, page int) (UserPage, error) {
-	if page < 1 {
+// AdminUsers lists customers, newest first, searched by email or name and
+// narrowed by verification.
+func (s *Service) AdminUsers(ctx context.Context, f UserFilter) (UserPage, error) {
+	if f.Page < 0 {
 		return UserPage{}, invalid("page", "Pages start at 1")
 	}
-	q = strings.TrimSpace(q)
-	rows, total, err := s.Store.AdminUsers(ctx, q, (page-1)*AdminPageSize)
+	var verified *bool
+	switch f.Kyc {
+	case "":
+	case "verified", "unverified":
+		v := f.Kyc == "verified"
+		verified = &v
+	default:
+		return UserPage{}, invalid("kyc", "Choose verified or unverified")
+	}
+	page := max(f.Page, 1)
+	rows, total, err := s.Store.AdminUsers(ctx, strings.TrimSpace(f.Query), verified, (page-1)*AdminPageSize)
 	if err != nil {
 		return UserPage{}, err
 	}
@@ -174,10 +213,11 @@ func (s *Service) AdminUser(ctx context.Context, id uuid.UUID) (AdminUserView, e
 	if err != nil {
 		return AdminUserView{}, err
 	}
-	v := AdminUserView{AdminUserRow: userRow(r.UserRecord), Phone: r.Phone, BalanceKobo: r.Balance, Balance: money.FormatNaira(r.Balance),
-		Payments: payments.Items}
-	if r.HasAccount {
-		v.SalaryAccount = &MaskedAccount{BankName: r.BankName, AccountNumber: mask.AccountNumber(r.AccountNumber), AccountName: r.AccountName}
+	v := AdminUserView{AdminUserRow: userRow(r.UserRecord), Phone: r.Phone, IDLast4: r.IDLast4,
+		IdentityPassedAt: r.IdentityPassedAt, SelfiePassedAt: r.SelfiePassedAt,
+		BalanceKobo: r.Balance, Balance: money.FormatNaira(r.Balance), Payments: payments.Items}
+	if v.SalaryAccount != nil {
+		v.SalaryAccount.AccountName = r.AccountName
 	}
 	return v, nil
 }
@@ -210,7 +250,15 @@ func (s *Service) salaryPage(ctx context.Context, q SalaryQuery, page int) (Sala
 }
 
 func userRow(r UserRecord) AdminUserRow {
-	row := AdminUserRow{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, Closed: r.Closed, CreatedAt: r.CreatedAt}
+	row := AdminUserRow{ID: r.ID, Name: r.Name, Email: r.Email, KycStatus: r.KycStatus, Closed: r.Closed, CreatedAt: r.CreatedAt,
+		Country: r.Country, IDType: r.IDType, TotalPaidKobo: r.TotalPaid, TotalPaid: money.FormatNaira(r.TotalPaid),
+		SalaryDay: r.SalaryDay, LastSalaryKobo: r.LastSalary, PaidThisMonth: r.PaidThisMonth}
+	if r.LastSalary > 0 {
+		row.LastSalary = money.FormatNaira(r.LastSalary)
+	}
+	if r.HasAccount {
+		row.SalaryAccount = &MaskedAccount{BankName: r.BankName, AccountNumber: mask.AccountNumber(r.AccountNumber)}
+	}
 	switch {
 	case r.Closed:
 		row.IneligibleReason = "Account closed"

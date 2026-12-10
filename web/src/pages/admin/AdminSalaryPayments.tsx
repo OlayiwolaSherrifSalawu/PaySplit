@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { splitStatusLabel, useSalaryPayments, type SalaryFilters, type SplitStatus } from '../../api/admin'
 import { formatPaidAt } from '../../api/money'
-import { card, quietButton } from '../../components/AppShell'
+import { card, PageHeader, quietButton } from '../../components/AppShell'
 import { AdminShell, Badge, Pager } from '../../components/AdminShell'
 import { Field, SelectField } from '../../components/ui'
 
@@ -15,7 +15,7 @@ export default function AdminSalaryPayments() {
   const { data, isPending, isError } = useSalaryPayments({ ...filters, page })
   return (
     <AdminShell>
-      <h1 className="text-2xl font-normal tracking-tight text-ink">Salary payments</h1>
+      <PageHeader title="Salary payments" crumbs={[{ to: '/admin', label: 'Dashboard' }, { label: 'Salary payments' }]} />
       <Filters onApply={(f) => { setFilters(f); setPage(1) }} />
       <section aria-label="Results" className={card}>
         {isPending && <p role="status" className="text-sm text-label">Loading…</p>}
@@ -50,7 +50,7 @@ export default function AdminSalaryPayments() {
             </table>
           </div>
         )}
-        {data && data.pages > 1 && <Pager page={page} pages={data.pages} onPage={setPage} />}
+        {data && data.pages > 1 && <Pager page={page} pages={data.pages} onPage={setPage} summary={`${data.total} salary payments`} />}
       </section>
     </AdminShell>
   )

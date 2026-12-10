@@ -51,8 +51,7 @@ export default function Login({ admin = false }: { admin?: boolean }) {
 
   const forgotTo = admin ? '/admin/forgot-password' : '/forgot-password'
   return (
-    <AuthLayout title={admin ? 'Admin sign in' : 'Welcome back!'}
-      subtitle={admin ? 'Sign in with your PaySplit admin account' : 'Please enter your details, to log in to your account'}>
+    <AuthLayout title="Welcome back!" subtitle="Please enter your details, to log in to your account" plain={admin}>
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
         <ModalBody>
           {serverError && (

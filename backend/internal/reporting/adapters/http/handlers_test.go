@@ -203,6 +203,12 @@ func TestAdminUserMasksAccounts(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || !v.Eligible || v.Balance != "50,000.00" || len(v.Payments) != 1 || v.Phone != "+2348012345678" {
 		t.Fatalf("user detail = %+v, %v", v, err)
 	}
+	// The customer's own transaction list, read-only for the admin.
+	rec = rg.do("GET", "/api/admin/users/"+user.String()+"/transactions", admin)
+	var txs app.TxPage
+	if err := json.Unmarshal(rec.Body.Bytes(), &txs); rec.Code != 200 || err != nil || len(txs.Items) != 1 || txs.Items[0].Type != "salary" {
+		t.Fatalf("admin transactions = %d %s", rec.Code, rec.Body)
+	}
 	for _, path := range []string{"/api/admin/users/" + uuid.NewString(), "/api/admin/users/not-a-uuid"} {
 		if rec := rg.do("GET", path, admin); rec.Code != 404 {
 			t.Errorf("%s = %d", path, rec.Code)
@@ -237,7 +243,8 @@ func TestAdminRoutesForbidCustomers(t *testing.T) {
 	rg := build(t)
 	user, customer := rg.customer()
 	_, admin := rg.admin()
-	for _, path := range []string{"/api/admin/stats", "/api/admin/users", "/api/admin/users/" + user.String(), "/api/admin/salary-payments"} {
+	for _, path := range []string{"/api/admin/stats", "/api/admin/users", "/api/admin/users/" + user.String(), "/api/admin/salary-payments",
+		"/api/admin/users/" + user.String() + "/transactions"} {
 		if rec := rg.do("GET", path, customer); rec.Code != 403 {
 			t.Errorf("customer %s = %d", path, rec.Code)
 		}
@@ -251,6 +258,12 @@ func TestAdminRoutesForbidCustomers(t *testing.T) {
 	if rec := rg.do("GET", "/api/admin/salary-payments?splitStatus=bogus&from=yesterday", admin); rec.Code != 400 ||
 		!bytes.Contains(rec.Body.Bytes(), []byte(`"splitStatus"`)) || !bytes.Contains(rec.Body.Bytes(), []byte(`"from"`)) {
 		t.Errorf("bad filter = %d %s", rec.Code, rec.Body)
+	}
+	if rec := rg.do("GET", "/api/admin/users?kyc=maybe", admin); rec.Code != 400 || !bytes.Contains(rec.Body.Bytes(), []byte(`"kyc"`)) {
+		t.Errorf("bad kyc = %d %s", rec.Code, rec.Body)
+	}
+	if rec := rg.do("GET", "/api/admin/users/"+user.String()+"/transactions?type=nonsense", admin); rec.Code != 400 {
+		t.Errorf("bad transaction filter = %d %s", rec.Code, rec.Body)
 	}
 	if rec := rg.do("GET", "/api/admin/users?page=0", admin); rec.Code != 400 {
 		t.Errorf("page 0 = %d %s", rec.Code, rec.Body)

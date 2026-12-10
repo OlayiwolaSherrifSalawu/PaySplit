@@ -33,8 +33,25 @@ func (h *Handler) adminUsers(w http.ResponseWriter, r *http.Request) {
 		h.reply(w, r, nil, app.ValidationError{Fields: bad})
 		return
 	}
-	v, err := h.svc.AdminUsers(r.Context(), r.URL.Query().Get("q"), p)
+	v, err := h.svc.AdminUsers(r.Context(), app.UserFilter{Query: r.URL.Query().Get("q"), Kyc: r.URL.Query().Get("kyc"), Page: p})
 	h.reply(w, r, v, err)
+}
+
+// adminTransactions is a customer's transaction list as they see it, with
+// the same filters, read-only. The page around it already logged the view.
+func (h *Handler) adminTransactions(w http.ResponseWriter, r *http.Request) {
+	id, err := pathID(r)
+	if err != nil {
+		h.reply(w, r, nil, err)
+		return
+	}
+	f, err := filter(r)
+	if err != nil {
+		h.reply(w, r, nil, err)
+		return
+	}
+	page, err := h.svc.Transactions(r.Context(), id, f)
+	h.reply(w, r, page, err)
 }
 
 // adminUser logs the view before answering: if it can't be logged, the

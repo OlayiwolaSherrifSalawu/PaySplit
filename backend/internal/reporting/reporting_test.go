@@ -774,7 +774,7 @@ func TestAdminStatsAndEligibility(t *testing.T) {
 		t.Fatalf("salary paid before %+v after %+v", before, after)
 	}
 
-	if page, err := e.svc.AdminUsers(ctx, adminEmail, 1); err != nil || len(page.Items) != 0 {
+	if page, err := e.svc.AdminUsers(ctx, app.UserFilter{Query: adminEmail}); err != nil || len(page.Items) != 0 {
 		t.Fatalf("admins are not customers: %+v, %v", page, err)
 	}
 	for email, want := range map[string]struct {
@@ -786,7 +786,7 @@ func TestAdminStatsAndEligibility(t *testing.T) {
 		waitingEmail: {false, "Salary account is still being set up", "approved"},
 		freshEmail:   {false, "Identity verification not finished", "not_started"},
 	} {
-		page, err := e.svc.AdminUsers(ctx, strings.ToUpper(email[1:]), 1)
+		page, err := e.svc.AdminUsers(ctx, app.UserFilter{Query: strings.ToUpper(email[1:])})
 		if err != nil || len(page.Items) != 1 || page.Total != 1 || page.Pages != 1 {
 			t.Fatalf("search %s = %+v, %v", email, page, err)
 		}
@@ -794,6 +794,93 @@ func TestAdminStatsAndEligibility(t *testing.T) {
 		if u.Email != email || u.Eligible != want.eligible || u.IneligibleReason != want.reason || u.KycStatus != want.kyc || u.Name != "Ada Obi" {
 			t.Errorf("%s = %+v; want %+v", email, u, want)
 		}
+	}
+}
+
+// The admin list's columns (Figma "All Employee"): where the customer is,
+// how they verified, their salary account, what has been paid in, payday
+// and whether this month's salary has arrived.
+func TestAdminUserColumns(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	paid, paidEmail := e.person(t, "approved", true)
+	if _, err := e.pool.Exec(ctx, `UPDATE kyc_cases SET country = 'NG', id_type = 'nin', id_last4 = '6789',
+		identity_passed_at = now(), selfie_passed_at = now() WHERE user_id = $1`, paid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO salary_schedules (user_id, day) VALUES ($1, 28)`, paid); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().In(app.Lagos)
+	lastMonth := time.Date(now.Year(), now.Month(), 1, 12, 0, 0, 0, app.Lagos).AddDate(0, -1, 0)
+	e.payment(t, paid, 100000000, lastMonth, "MNFY|"+uuid.NewString())
+	e.payment(t, paid, 25000000, now, "SIM-"+uuid.NewString())
+	_, idleEmail := e.person(t, "approved", true)
+	_, pendingEmail := e.person(t, "pending_review", false)
+
+	row := func(email string, kyc string) (app.AdminUserRow, bool) {
+		t.Helper()
+		page, err := e.svc.AdminUsers(ctx, app.UserFilter{Query: email, Kyc: kyc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Items) == 0 {
+			return app.AdminUserRow{}, false
+		}
+		return page.Items[0], true
+	}
+	p, _ := row(paidEmail, "")
+	if p.Country != "NG" || p.IDType != "nin" || p.SalaryAccount == nil || p.SalaryAccount.AccountNumber != "******7890" ||
+		p.SalaryAccount.BankName != "Wema Bank" || p.TotalPaidKobo != 125000000 || p.TotalPaid != "1,250,000.00" ||
+		p.SalaryDay != 28 || p.LastSalaryKobo != 25000000 || p.LastSalary != "250,000.00" || !p.PaidThisMonth {
+		t.Errorf("paid row = %+v", p)
+	}
+	i, _ := row(idleEmail, "")
+	if i.TotalPaidKobo != 0 || i.LastSalary != "" || i.SalaryDay != 0 || i.PaidThisMonth || i.Country != "" {
+		t.Errorf("idle row = %+v", i)
+	}
+	if _, ok := row(pendingEmail, "verified"); ok {
+		t.Error("pending customer listed as verified")
+	}
+	if _, ok := row(pendingEmail, "unverified"); !ok {
+		t.Error("pending customer missing from unverified")
+	}
+	if _, ok := row(paidEmail, "unverified"); ok {
+		t.Error("verified customer listed as unverified")
+	}
+	if page, err := e.svc.AdminUsers(ctx, app.UserFilter{Query: paidEmail, Kyc: "verified"}); err != nil || page.Total != 1 {
+		t.Errorf("verified count = %+v, %v", page, err)
+	}
+	var v app.ValidationError
+	if _, err := e.svc.AdminUsers(ctx, app.UserFilter{Kyc: "maybe"}); !errors.As(err, &v) || v.Fields["kyc"] == "" {
+		t.Errorf("bad kyc filter = %v", err)
+	}
+
+	d, err := e.svc.AdminUser(ctx, paid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.IDLast4 != "6789" || d.IdentityPassedAt == nil || d.SelfiePassedAt == nil || d.SalaryDay != 28 || d.Country != "NG" {
+		t.Errorf("detail = %+v", d)
+	}
+}
+
+func TestAdminStatsPending(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	before, err := e.svc.AdminStats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.person(t, "pending_review", false)
+	e.person(t, "in_progress", false)
+	e.person(t, "", false)
+	after, err := e.svc.AdminStats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.PendingUsers-before.PendingUsers < 2 || after.PendingUsers > after.UnverifiedUsers {
+		t.Fatalf("pending before %+v after %+v", before, after)
 	}
 }
 
@@ -1020,7 +1107,7 @@ func TestCloseAccount(t *testing.T) {
 		t.Fatalf("emails = %d", n)
 	}
 	// Admins see the account as closed and can't pay into it.
-	page, err := e.svc.AdminUsers(ctx, u.Email, 1)
+	page, err := e.svc.AdminUsers(ctx, app.UserFilter{Query: u.Email})
 	if err != nil || len(page.Items) != 1 || !page.Items[0].Closed || page.Items[0].Eligible || page.Items[0].IneligibleReason != "Account closed" {
 		t.Fatalf("admin row = %+v, %v", page, err)
 	}

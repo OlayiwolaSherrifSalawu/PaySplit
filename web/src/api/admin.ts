@@ -12,6 +12,7 @@ export type Stats = {
   totalUsers: number
   verifiedUsers: number
   unverifiedUsers: number
+  pendingUsers: number // started verification, not finished (inside unverified)
   salaryPaidKobo: number
   salaryPaid: string
   testSalaryPaidKobo: number // the admin's simulated pay-ins, inside salaryPaid
@@ -41,7 +42,18 @@ export type AdminUserRow = {
   eligible: boolean // a pay-in can be sent: verified and with a salary account
   ineligibleReason: string
   createdAt: string
+  country: string // ISO code from verification ('' before then)
+  idType: '' | 'bvn' | 'nin'
+  salaryAccount: { bankName: string; accountNumber: string } | null // number masked
+  totalPaidKobo: number // every salary payment, test pay-ins included
+  totalPaid: string
+  salaryDay: number // expected payday, 0 when not set
+  lastSalaryKobo: number // PaySplit stores no expected amount: this is the latest salary
+  lastSalary: string // '' when none yet
+  paidThisMonth: boolean // a salary arrived in the current Lagos month
 }
+
+export const countryName: Record<string, string> = { NG: 'Nigeria' }
 
 export type Page<T> = { items: T[]; page: number; pages: number; total: number }
 
@@ -68,9 +80,12 @@ export const splitStatusLabel: Record<SplitStatus, string> = {
 }
 
 // Mirrors reportingapp.AdminUserView.
-export type AdminUser = AdminUserRow & {
+export type AdminUser = Omit<AdminUserRow, 'salaryAccount'> & {
   phone: string
   salaryAccount: { bankName: string; accountNumber: string; accountName: string } | null
+  idLast4: string // all PaySplit keeps of the BVN or NIN
+  identityPassedAt: string | null
+  selfiePassedAt: string | null
   balanceKobo: number
   balance: string
   payments: SalaryRow[]
@@ -126,8 +141,15 @@ const query = (params: Record<string, string | number | undefined>) => {
 
 export const useStats = () => useQuery({ queryKey: ['admin', 'stats'], queryFn: () => api<Stats>('GET', '/admin/stats') })
 
-export const useAdminUsers = (q: string, page: number) =>
-  useQuery({ queryKey: ['admin', 'users', q, page], queryFn: () => api<Page<AdminUserRow>>('GET', `/admin/users${query({ q, page })}`) })
+export type KycFilter = '' | 'verified' | 'unverified'
+export const useAdminUsers = (q: string, kyc: KycFilter, page: number) =>
+  useQuery({
+    queryKey: ['admin', 'users', q, kyc, page],
+    queryFn: () => api<Page<AdminUserRow>>('GET', `/admin/users${query({ q, kyc, page })}`),
+    placeholderData: (prev) => prev,
+  })
+
+export const adminTransactionsPath = (id: string) => `${userPath(id)}/transactions`
 
 export const useAdminUser = (id: string) => useQuery({ queryKey: ['admin', 'user', id], queryFn: () => api<AdminUser>('GET', userPath(id)) })
 

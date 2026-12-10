@@ -104,7 +104,7 @@ type Store interface {
 
 	// Admin reads (FR-29 to FR-31).
 	AdminStats(ctx context.Context) (StatsRecord, error)
-	AdminUsers(ctx context.Context, query string, offset int) ([]UserRecord, int, error)
+	AdminUsers(ctx context.Context, query string, verified *bool, offset int) ([]UserRecord, int, error)
 	AdminUser(ctx context.Context, id uuid.UUID) (UserDetailRecord, error) // ErrNotFound unless a customer
 	AdminSalaryPayments(ctx context.Context, q SalaryQuery) ([]SalaryRecord, int, error)
 	AdminPayIns(ctx context.Context, limit int) ([]PayInRecord, error)

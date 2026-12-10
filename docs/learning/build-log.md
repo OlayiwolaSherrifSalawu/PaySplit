@@ -1567,3 +1567,40 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - New: Account Details (number, bank, copy) and the wallet rows.
   - The onboarding salary-day test uses the new label.
   - The new and renamed tests failed first. Web 120/120.
+
+### M6 step 13: the admin screens rebuilt to the Figma
+- **Source:** the Figma MCP was still rate-limited, so the admin frames came from a screenshot of the whole admin page: login, Manage Users, the user detail with its five tabs, and Settings.
+- **Shell:**
+  - The header copies the customer bar: logo, the tabs Overview / Manage Users / Settings in the middle, the admin's name menu on the right.
+  - A small "Admin" tag stays beside the logo, so the area is unmistakable.
+  - Left out: the Figma's search and bell. Admins have no global search and no notifications.
+  - Salary payments and pay-in runs have no tab in the design. Overview links to them ("All salary payments").
+- **Manage Users** (`/admin/users`):
+  - Three figure cards: Total Users, Verified Users with the real verification rate, Pending Verification (started, not finished). Each card is a button that filters the table.
+  - "All Employees", with search (sent 300 ms after typing stops) and All / Verified / Unverified.
+  - Columns: Employee, Country, Date Joined, KYC Verification (status, and "NIN + selfie" or "BVN + selfie"), Salary Account (bank and masked number), Total Amount Paid, Pay Date, Last Salary, Action.
+  - Action: "Pay salary" for an eligible customer; "Paid" once a salary arrived this Lagos month; otherwise the reason they can't be paid. The eye opens the customer.
+  - **Honesty:** the Figma's "Salary Amount" is an expected salary PaySplit never asks for. The column is "Last Salary", the latest salary actually received.
+  - Numbered pager, as in the Figma.
+- **Pay salary** is the Figma's modal: amount, the rules that will run, Send salary, then the run page. The same modal opens from the customer page.
+- **Customer page** (`/admin/users/:id`):
+  - A header card: initials, name, status, email, country, joined date, and Pay salary (or why not).
+  - Four figure cards: Active Wallets (with the total balance), Saved Beneficiaries (across N categories), Active Split Rules (of N), Expected Salary Date (with the next date). Each opens its tab.
+  - The tabs are a real ARIA tablist: arrow keys, Home and End work, and `?tab=` keeps the choice in the address.
+  - **Transactions:** "Financial Activity", the customer's own list read-only. All / Wallet / Beneficiary. Rows don't open, because an admin can't open a customer's receipt.
+  - **Split:** "All Split Rules" with search and the status switch, and the split history under it (kept from before: run inspection, FR-31).
+  - **Wallets:** the same wallet cards as the customer's (`WalletCard` moved to its own file) without "View wallet", then "All Wallet Activity".
+  - **Beneficiary:** "All Beneficiaries". "Next split" is the next payday when an active rule pays them, else "No active rule". The Figma's eye, bin and Active/Paused switch are left out: admins don't change customer data, and beneficiaries have no status.
+  - **Profile & Verification:** Account Details (masked: admins never see a full account number, FR-31, so no copy button), Other Details (unallocated salary, last salary, phone, "NIN ******6789"), and the KYC checklist (selfie and BVN/NIN with the day each passed).
+- **Settings:** the admin card (initials, name, "Admin", account ID, email, created date, Sign Out), then Personal details and Security. The Figma's "Super Admin" is just "Admin": there is one role.
+- **Admin sign-in:** the Figma's plain white page: logo bar, "Welcome back!", the form, a footer line. No remember-me (admin sessions don't offer it), no sign-up link. The Figma's Terms, Privacy and language links are left out: none of those pages exist.
+- **Backend (tests first, each failed first):**
+  - `GET /api/admin/users` returns country, ID type, the masked salary account, total paid, payday, last salary and paid-this-month. It takes `kyc=verified|unverified`; anything else is a 400.
+  - `GET /api/admin/users/{id}` adds the last four digits of the ID and the days the ID and selfie checks passed.
+  - `GET /api/admin/stats` adds `pendingUsers`.
+  - New `GET /api/admin/users/{id}/transactions`: the customer's transaction list with the same filters, admin-only.
+  - `/api/auth/me` returns `createdAt` (for the admin card).
+  - Tests: `TestAdminUserColumns`, `TestAdminStatsPending`, the admin transactions list and bad `kyc` in the handler tests, and `createdAt` in the identity handler test.
+- **Found while building:** jsdom drops the space before a screen-reader-only " to Ada Obi". The Pay salary buttons use `aria-label="Pay salary to Ada Obi"`, the same fix as "View wallet".
+- **Checked:** screenshots at 1440 against each frame; the production build at :8080 has 0 CSP violations on the admin pages, and the knob bar's inline width applies.
+- **Tests:** the admin web tests were rewritten for the new screens: the table, the server-side filters, the modal pay-in, every tab, an ineligible customer, the nav, settings and the sign-in page. Web 124/124; the Go suite is green.

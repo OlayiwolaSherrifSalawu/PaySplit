@@ -6,10 +6,10 @@ import { formatKobo, formatPaidAt, nairaPattern, nairaPreview, wholeNaira } from
 import { displayName, useBeneficiaries } from '../api/beneficiaries'
 import { useKyc } from '../api/kyc'
 import { formatDate, useSalarySchedule } from '../api/salary'
-import { lagosDate, tableDate } from '../api/transactions'
+import { tableDate } from '../api/transactions'
 import { useWallets } from '../api/wallets'
 import {
-  activateRule, createRule, deleteRule, lineText, maxPriority, pauseRule, previewSplit, runSplit, statusLabel, updateRule,
+  activateRule, createRule, deleteRule, lineText, maxPriority, pauseRule, previewSplit, runSplit, statusLabel, thisMonthByRule, updateRule,
   useRules, useSplitHistory, type Execution, type Line, type Preview, type Rule,
 } from '../api/splits'
 import { HistoryLines, RunTotals } from '../components/SplitRun'
@@ -447,21 +447,6 @@ const PeopleIcon = () => (
 const ruleStatus: Record<Rule['status'], string> = { draft: 'Draft', active: 'Active', paused: 'Paused' }
 const statusTone: Record<Rule['status'], 'gain' | 'wait' | 'neutral'> = { active: 'gain', paused: 'wait', draft: 'neutral' }
 type Show = 'all' | Rule['status']
-
-// thisMonthByRule adds up what each rule actually moved this month (Lagos
-// time): allocated lines, less transfers that failed or were reversed.
-function thisMonthByRule(runs: Execution[] | undefined): Map<string, number> {
-  const month = lagosDate(new Date()).slice(0, 7)
-  const sums = new Map<string, number>()
-  for (const e of runs ?? []) {
-    if (lagosDate(new Date(e.createdAt)).slice(0, 7) !== month) continue
-    for (const l of e.lines) {
-      if (l.outcome !== 'allocated' || l.transferStatus === 'failed' || l.transferStatus === 'reversed') continue
-      sums.set(l.ruleId, (sums.get(l.ruleId) ?? 0) + l.allocatedKobo)
-    }
-  }
-  return sums
-}
 
 // RuleTable is the Figma "All Salary Rules" tray: search, an All / Active
 // / Paused / Draft switch, and one row per rule.

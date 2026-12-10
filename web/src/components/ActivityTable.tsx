@@ -14,7 +14,7 @@ export type Kind = { label: string; type: string }
 //
 // The Figma rows have checkboxes; nothing acts on a selection, so they're
 // left out. Search is sent 300 ms after typing stops, not per letter.
-export function ActivityTable({ id, title, limit, base = {}, filters = {}, reference = false, paged = false, kinds, tools, panel, footer }: {
+export function ActivityTable({ id, title, limit, base = {}, filters = {}, reference = false, paged = false, kinds, tools, panel, footer, source }: {
   id: string
   title: string
   limit: number
@@ -26,6 +26,7 @@ export function ActivityTable({ id, title, limit, base = {}, filters = {}, refer
   tools?: ReactNode // extra buttons beside the switch
   panel?: ReactNode // shown under the toolbar, e.g. more filters
   footer?: ReactNode // shown at the bottom left when not paged
+  source?: string // an admin's read-only copy of a customer's list; rows don't open
 }) {
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
@@ -58,16 +59,17 @@ export function ActivityTable({ id, title, limit, base = {}, filters = {}, refer
         </div>
       </div>
       {panel}
-      <Rows key={JSON.stringify(query)} query={query} title={title} reference={reference} paged={paged} filtered={chosen} footer={footer} />
+      <Rows key={JSON.stringify(query)} query={query} title={title} reference={reference} paged={paged} filtered={chosen} footer={footer} source={source} />
     </section>
   )
 }
 
-function Rows({ query, title, reference, paged, filtered, footer }: {
-  query: TxFilters; title: string; reference: boolean; paged: boolean; filtered: boolean; footer?: ReactNode
+function Rows({ query, title, reference, paged, filtered, footer, source }: {
+  query: TxFilters; title: string; reference: boolean; paged: boolean; filtered: boolean; footer?: ReactNode; source?: string
 }) {
   const navigate = useNavigate()
-  const { data, isPending, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useTransactions(query)
+  const { data, isPending, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useTransactions(query, source)
+  const opens = !source
   const [page, setPage] = useState(0)
   const items = data?.pages[paged ? page : 0]?.items ?? []
   const hasNext = paged && (page + 1 < (data?.pages.length ?? 0) || hasNextPage)
@@ -89,7 +91,7 @@ function Rows({ query, title, reference, paged, filtered, footer }: {
               <th scope="col" className="px-4 py-3 font-normal">Date</th>
               <th scope="col" className="px-4 py-3 font-normal">Status</th>
               <th scope="col" className="px-4 py-3 font-normal">Amount</th>
-              <th scope="col" className="w-12 py-3"><span className="sr-only">Details</span></th>
+              {opens && <th scope="col" className="w-12 py-3"><span className="sr-only">Details</span></th>}
             </tr>
           </thead>
           <tbody>
@@ -98,15 +100,18 @@ function Rows({ query, title, reference, paged, filtered, footer }: {
               return (
                 // The row is clickable for mouse users; the description is
                 // the real link, so keyboard and screen readers get one stop.
-                <tr key={tx.id} onClick={() => navigate(to)} className="cursor-pointer border-b border-line last:border-b-0 hover:bg-tray">
+                <tr key={tx.id} onClick={opens ? () => navigate(to) : undefined}
+                  className={`border-b border-line last:border-b-0 ${opens ? 'cursor-pointer hover:bg-tray' : ''}`}>
                   {reference && <td title={tx.reference} className="max-w-[14rem] truncate py-3 pl-5 text-ink">{tx.reference}</td>}
                   <td className={`py-3 ${reference ? 'pl-4' : 'pl-5'}`}>
                     <span className="flex items-center gap-3">
                       <KindIcon tx={tx} />
-                      <Link to={to} onClick={(e) => e.stopPropagation()}
-                        className="truncate text-ink hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-                        {tx.description}
-                      </Link>
+                      {opens ? (
+                        <Link to={to} onClick={(e) => e.stopPropagation()}
+                          className="truncate text-ink hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                          {tx.description}
+                        </Link>
+                      ) : <span className="truncate text-ink">{tx.description}</span>}
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -115,18 +120,20 @@ function Rows({ query, title, reference, paged, filtered, footer }: {
                   <td className="whitespace-nowrap px-4 py-3 text-ink">{tableDate(tx.createdAt)}</td>
                   <td className="px-4 py-3"><Pill tone={tone(tx)}>{statusText(tx)}</Pill></td>
                   <td className={`whitespace-nowrap px-4 py-3 tabular-nums ${amountTone(tx)}`}>{signedAmount(tx)}</td>
-                  <td className="py-3 pr-4 text-right">
-                    <svg aria-hidden="true" viewBox="0 0 24 24" className="ml-auto size-5 text-ink" fill="none" stroke="currentColor" strokeWidth="1.5">
-                      <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </td>
+                  {opens && (
+                    <td className="py-3 pr-4 text-right">
+                      <svg aria-hidden="true" viewBox="0 0 24 24" className="ml-auto size-5 text-ink" fill="none" stroke="currentColor" strokeWidth="1.5">
+                        <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </td>
+                  )}
                 </tr>
               )
             })}
           </tbody>
         </table>
         {isPending && <p role="status" className="p-4 text-sm text-label">Loading…</p>}
-        {isError && <p role="alert" className="p-4 text-sm text-loss">Couldn't load your transactions. Refresh to try again.</p>}
+        {isError && <p role="alert" className="p-4 text-sm text-loss">Couldn't load {source ? 'these' : 'your'} transactions. Refresh to try again.</p>}
         {data && items.length === 0 && (
           <p className="p-4 text-sm text-label">
             {filtered ? 'No transactions match these filters.' : 'No transactions yet. They appear here when salary arrives.'}

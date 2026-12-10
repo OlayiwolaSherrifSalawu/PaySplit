@@ -7,14 +7,19 @@ import eyeIcon from '../assets/auth/eye.svg'
 import divider from '../assets/auth/divider.svg'
 import { passwordChecks } from '../auth/validation'
 import { useTitle } from './hooks'
+import { Brand } from './AppShell'
 
 // AuthLayout is the Figma sign-in / sign-up overlay (nodes 6016:25416 and
 // 6016:25789): a white card over the dimmed landing page, with the logo,
 // a title and a line under it, and a close button back to the landing
 // page. Pages put their fields in ModalBody and their buttons in
 // ModalActions, which draws the divider the design has above them.
-export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
+//
+// plain is the Figma admin sign-in frame instead: a white page with the
+// logo bar on top, the form in the middle and a footer line.
+export function AuthLayout({ title, subtitle, plain = false, children }: { title: string; subtitle?: ReactNode; plain?: boolean; children: ReactNode }) {
   useTitle(title)
+  if (plain) return <PlainLayout title={title} subtitle={subtitle}>{children}</PlainLayout>
   return (
     <div className="relative min-h-screen">
       <div className="fixed inset-0 overflow-hidden"><LandingScene backdrop /></div>
@@ -35,6 +40,33 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
           {children}
         </div>
       </main>
+    </div>
+  )
+}
+
+const year = new Date().getFullYear()
+
+function PlainLayout({ title, subtitle, children }: { title: string; subtitle?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex min-h-screen flex-col bg-white">
+      <header className="border-b border-line">
+        <div className="mx-auto flex h-[72px] max-w-[1440px] items-center gap-2.5 px-4 sm:px-9">
+          <Brand to="/admin/login" />
+          <span className="rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-brand-800">Admin</span>
+        </div>
+      </header>
+      <main id="main" className="flex flex-1 items-center justify-center px-4 py-12">
+        <div className="w-full max-w-[540px]">
+          <div className="mb-6 flex flex-col gap-1 px-6 text-center">
+            <h1 className="text-2xl font-medium leading-7 text-black">{title}</h1>
+            {subtitle && <p className="text-sm text-subtle">{subtitle}</p>}
+          </div>
+          {children}
+        </div>
+      </main>
+      <footer className="border-t border-line">
+        <p className="mx-auto max-w-[1440px] px-4 py-6 text-sm text-ink sm:px-9">PaySplit {year}</p>
+      </footer>
     </div>
   )
 }

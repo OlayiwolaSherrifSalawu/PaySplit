@@ -1,3 +1,4 @@
+import { lagosDate } from './transactions'
 import { beneficiaryCategories } from './beneficiaries'
 import { walletCategories } from './wallets'
 import { useQuery } from '@tanstack/react-query'
@@ -171,4 +172,19 @@ export function categoryLabel(type: Rule['destinationType'], category: string): 
 
 export function amountText(r: Rule) {
   return r.amountKind === 'percent' ? `${r.percent}% of each salary` : `₦${r.amount}`
+}
+
+// thisMonthByRule adds up what each rule actually moved this month (Lagos
+// time): allocated lines, less transfers that failed or were reversed.
+export function thisMonthByRule(runs: Execution[] | undefined): Map<string, number> {
+  const month = lagosDate(new Date()).slice(0, 7)
+  const sums = new Map<string, number>()
+  for (const e of runs ?? []) {
+    if (lagosDate(new Date(e.createdAt)).slice(0, 7) !== month) continue
+    for (const l of e.lines) {
+      if (l.outcome !== 'allocated' || l.transferStatus === 'failed' || l.transferStatus === 'reversed') continue
+      sums.set(l.ruleId, (sums.get(l.ruleId) ?? 0) + l.allocatedKobo)
+    }
+  }
+  return sums
 }
