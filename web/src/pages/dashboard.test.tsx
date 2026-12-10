@@ -138,3 +138,34 @@ describe('Dashboard for a new customer', () => {
     expect(within(dialog).getByText('67%')).toBeInTheDocument()
   })
 })
+
+describe('Profile menu', () => {
+  it('shows the name, status and where salary will be paid, with Log Out and View Profile', async () => {
+    mockApi(newCustomer)
+    const user = renderAt('/dashboard')
+    await user.click(await screen.findByRole('button', { name: /account menu/ }))
+    const menu = await screen.findByRole('dialog', { name: 'Ada Obi' })
+    expect(await within(menu).findByText('Not verified')).toBeInTheDocument()
+    expect(within(menu).getByText('Your account number comes after verification')).toBeInTheDocument()
+    expect(within(menu).getByRole('link', { name: 'View Profile' })).toHaveAttribute('href', '/settings')
+    expect(within(menu).getByRole('button', { name: 'Log Out' })).toBeInTheDocument()
+    await user.click(within(menu).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog', { name: 'Ada Obi' })).toBeNull()
+  })
+
+  it('shows the salary account number, name and bank once the account is ready', async () => {
+    mockApi({
+      ...newCustomer,
+      'GET /api/kyc': { status: 200, body: kyc({ status: 'approved', nextStep: 'done', idType: 'nin', idMasked: '*******6789' }) },
+      'GET /api/salary-account': { status: 200, body: { ...pendingAccount, status: 'ready', bankName: 'Wema bank', accountNumber: '0010867116', accountName: 'Ada Obi' } },
+    })
+    const user = renderAt('/dashboard')
+    await user.click(await screen.findByRole('button', { name: /account menu/ }))
+    const menu = await screen.findByRole('dialog', { name: 'Ada Obi' })
+    expect(await within(menu).findByText('Verified')).toBeInTheDocument()
+    expect(within(menu).getByText('0010867116')).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Copy account number' })).toBeInTheDocument()
+    expect(within(menu).getByText('Wema bank')).toBeInTheDocument()
+    expect(within(menu).getAllByText('Ada Obi').length).toBeGreaterThan(1)
+  })
+})

@@ -1641,3 +1641,13 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - Left out: "upgrade to a Tier 2". PaySplit has no tiers.
 - **Modal** takes a width, so the popover is 440 px wide instead of 654.
 - **Tests (failed first):** `dashboard.test.tsx`, 9 tests: the zero state, the banner's buttons, the popover for each KYC state, the percentage, the welcome card, the empty chart, and the strip going away. The old "Get set up" and KYC-card tests were removed with those cards. Web 132/132.
+
+### M6 step 16: the profile popover, to the Figma
+- **Source:** the Figma profile card that opens from the name button.
+- **What it shows:** initials, full name and a status line; for a customer, the salary account (number with Copy, account name, bank name); then Log Out and View Profile (goes to Settings). A ✕ closes it, as do Escape and a click outside.
+- **Kept different, on purpose:**
+  - The Figma says "Tier 1". PaySplit has no tiers, so the line says Verified, Under review or Not verified.
+  - No photo: PaySplit doesn't store profile pictures, so it shows initials.
+  - Before the account exists, it says "Your account number comes after verification", or "is being set up" once verified. It never shows a made-up number.
+- **Admin:** the same card with "Admin" as the status and no salary account, so the admin area never asks for customer-only data.
+- **Tests (failed first):** both states in `dashboard.test.tsx`; the sign-out test now clicks "Log Out". Web 134/134.

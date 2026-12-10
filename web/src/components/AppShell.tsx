@@ -4,6 +4,9 @@ import { useMe } from '../auth/useMe'
 import { jumpTo, useTitle } from './hooks'
 import { SignOutButton } from '../pages/SignOutButton'
 import { NotificationBell } from './NotificationBell'
+import { CopyButton } from './CopyButton'
+import { useKyc } from '../api/kyc'
+import { useSalaryAccount } from '../api/money'
 
 // The four main tabs, as in the Figma navigation. Wallets and
 // beneficiaries share "Destinations"; Settings and Sign out live in the
@@ -74,14 +77,20 @@ export function Logo({ className = 'size-7' }: { className?: string }) {
   )
 }
 
-// ProfileMenu is the name button on the right of the bar. It opens a small
-// panel with Settings and Sign out; Escape or a click outside closes it.
-// The admin area passes its own Settings page and sign-in page.
-export function ProfileMenu({ settings = '/settings', signIn = '/login' }: { settings?: string; signIn?: string }) {
+// ProfileMenu is the name button on the right of the bar. It opens the
+// Figma profile card: initials, name and status; for a customer, the
+// salary account to give an employer; then Log Out and View Profile.
+// Escape, the close button or a click outside closes it. The admin area
+// passes its own settings and sign-in pages and has no salary account.
+export function ProfileMenu({ settings = '/settings', signIn = '/login', admin = false }: { settings?: string; signIn?: string; admin?: boolean }) {
   const { data: user } = useMe()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
+  const close = () => {
+    setOpen(false)
+    button.current?.focus()
+  }
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
@@ -101,6 +110,8 @@ export function ProfileMenu({ settings = '/settings', signIn = '/login' }: { set
     }
   }, [open])
   const first = user?.firstName ?? ''
+  const name = user ? `${user.firstName} ${user.lastName}`.trim() : ''
+  const initials = user ? `${user.firstName.slice(0, 1)}${user.lastName.slice(0, 1)}`.toUpperCase() : ''
   return (
     <div ref={box} className="relative">
       <button ref={button} type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="profile-menu"
@@ -111,18 +122,67 @@ export function ProfileMenu({ settings = '/settings', signIn = '/login' }: { set
         <span className="hidden sm:inline">{first || 'Account'}</span>
         <span className="sr-only">account menu</span>
       </button>
-      {open && (
-        <div id="profile-menu" className="absolute right-0 z-20 mt-2 w-52 rounded-2xl border border-line bg-white p-1.5 shadow-lg">
-          {user && <p className="truncate px-3 py-2 text-xs text-muted">{user.email}</p>}
-          <Link to={settings} onClick={() => setOpen(false)}
-            className="block rounded-xl px-3 py-2 text-sm text-ink hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-            Settings
-          </Link>
-          <SignOutButton to={signIn}
-            className="block w-full rounded-xl px-3 py-2 text-left text-sm text-loss hover:bg-loss-bg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" />
+      {open && user && (
+        <div id="profile-menu" role="dialog" aria-labelledby="profile-name"
+          className="absolute right-0 z-30 mt-2 w-[min(340px,calc(100vw-2rem))] rounded-[20px] border border-line bg-white shadow-[0px_20px_24px_-4px_#1018281a,0px_8px_8px_-4px_#1018280a]">
+          <div className="flex items-center gap-3 border-b border-line px-5 py-4">
+            <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-100 text-base font-semibold text-brand-800">{initials}</span>
+            <div className="min-w-0 flex-1">
+              <h2 id="profile-name" className="truncate text-lg font-semibold text-ink">{name}</h2>
+              <p className="text-sm text-muted">{admin ? 'Admin' : <KycLine />}</p>
+            </div>
+            <button type="button" aria-label="Close" onClick={close}
+              className="self-start rounded-lg p-1 text-subtle hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
+          </div>
+          {!admin && <SalaryAccountLines />}
+          <div className="grid grid-cols-2 gap-3 border-t border-line px-5 py-4">
+            <SignOutButton to={signIn} label="Log Out"
+              className="h-11 rounded-xl border border-line bg-white text-sm text-ink hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" />
+            <Link to={settings} onClick={() => setOpen(false)}
+              className="grid h-11 place-items-center rounded-xl bg-cta text-sm font-medium text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
+              View Profile
+            </Link>
+          </div>
         </div>
       )}
     </div>
+  )
+}
+
+// KycLine stands where the Figma says "Tier 1": PaySplit has no tiers,
+// so it says whether the customer is verified.
+function KycLine() {
+  const { data: kyc } = useKyc()
+  if (!kyc) return null
+  return <>{kyc.status === 'approved' ? 'Verified' : kyc.status === 'pending_review' ? 'Under review' : 'Not verified'}</>
+}
+
+// SalaryAccountLines are the account details an employer pays salary
+// into. Before the account exists it says when it will.
+function SalaryAccountLines() {
+  const { data: acct } = useSalaryAccount()
+  const { data: kyc } = useKyc()
+  if (!acct || !kyc) return null
+  if (acct.status !== 'ready') {
+    return (
+      <p className="px-5 py-4 text-sm text-label">
+        {kyc.status === 'approved' ? 'Your account number is being set up' : 'Your account number comes after verification'}
+      </p>
+    )
+  }
+  return (
+    <dl className="space-y-3 px-5 py-4">
+      <div>
+        <dt className="text-sm text-muted">Account Number:</dt>
+        <dd className="flex items-center justify-between gap-2 text-2xl font-medium tabular-nums text-ink">
+          {acct.accountNumber} <CopyButton text={acct.accountNumber} label="Copy account number" />
+        </dd>
+      </div>
+      <div><dt className="text-sm text-muted">Account Name:</dt><dd className="text-ink">{acct.accountName}</dd></div>
+      <div><dt className="text-sm text-muted">Bank Name:</dt><dd className="text-ink">{acct.bankName}</dd></div>
+    </dl>
   )
 }
 

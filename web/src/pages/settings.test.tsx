@@ -208,7 +208,7 @@ describe('Settings', () => {
     })
     const user = renderAt('/settings')
     await user.click(await screen.findByRole('button', { name: /account menu/ })) // Sign out lives in the profile menu
-    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    await user.click(screen.getByRole('button', { name: 'Log Out' }))
     await waitFor(() => expect(window.location.pathname).toBe('/login'))
     const del = calls.findIndex((c) => c.method === 'DELETE' && c.path === '/api/push/subscriptions')
     const out = calls.findIndex((c) => c.path === '/api/auth/logout')

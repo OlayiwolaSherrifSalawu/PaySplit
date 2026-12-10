@@ -42,7 +42,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             })}
           </nav>
           <div className="flex h-16 items-center">
-            <ProfileMenu settings="/admin/settings" signIn="/admin/login" />
+            <ProfileMenu settings="/admin/settings" signIn="/admin/login" admin />
           </div>
         </div>
       </header>
