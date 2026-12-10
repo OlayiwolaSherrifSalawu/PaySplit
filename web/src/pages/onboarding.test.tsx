@@ -222,12 +222,6 @@ describe('Dashboard cards', () => {
     expect(await screen.findByText('Salary account: being set up')).toBeInTheDocument()
   })
 
-  it('links an unverified customer to the next step', async () => {
-    mockApi({ ...signedIn, ...unsetSalary, 'GET /api/kyc': { status: 200, body: view() } })
-    renderAt('/dashboard')
-    expect(await screen.findByRole('link', { name: 'Continue verification' })).toHaveAttribute('href', '/onboarding')
-  })
-
   it('salary day saves and shows the next date', async () => {
     const calls = mockApi({
       ...signedIn,

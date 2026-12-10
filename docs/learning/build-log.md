@@ -1623,3 +1623,21 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Segmented switch:** it can grow taller, so long labels wrap on a phone instead of spilling out of a fixed 40 px box. On desktop it looks the same.
 - **Field:** a `labelHidden` option, for when something visible already labels the input. Here the method switch labels the number field, and screen readers hear "Your BVN".
 - **Tests (failed first):** the region step (Nigeria chosen, International disabled, the BVN/NIN switch and its hints, the posted body, the four-step list) and the result step after a passed selfie. The mismatch and resume tests use the new names. Web 126/126.
+
+### M6 step 15: the new customer's dashboard, to the Figma
+- **Source:** the dashboard frames you pasted: the full dashboard, the same page for a new customer (all zeros, with a "Complete Onboarding" strip), and the "Complete Onboarding" popover.
+- **One page for everyone.** Before, an unverified customer got a different page: "Get set up" cards, a KYC card and a salary-day card. Now every customer gets the Figma dashboard. A new one sees it at zero:
+  - The balance shows ₦0.00, then "Your account number comes after verification". The Figma shows "*****2345 Paul Clarke", but a new customer has no account number yet, so we don't make one up.
+  - Month cards: "No set rule", "Active wallets / No wallet created", and "-" for the next split run with Fund Status "Unavailable".
+  - The chart draws the empty grid with only the ₦0 line, and no tooltip. Before, it printed "₦0" seven times down the side.
+  - The Figma's empty states: "No activity yet / Activities will be displayed here." and "No wallet yet … Create Wallet". The activity table takes an `empty` prop for this; other pages keep their own wording.
+  - Export and Create Wallet show in the banner before verification too, as in the Figma. Both are allowed: a statement of nothing is still a statement, and wallets can be set up before KYC.
+  - With no notifications yet, the banner's card says "Welcome to PaySplit. Your next step is to complete onboarding." and View goes to verification. It is a hint drawn by the page, not a stored notification.
+- **Complete Onboarding strip:** shown until the customer is verified and set up. Its text follows the next thing to do: verify first, then "Add your salary source and set your first rule to start splitting".
+- **Complete Onboarding popover:** a ring with the share done, and three steps:
+  - Signup Account: always Done.
+  - Complete KYC: Start, In review (while the provider checks), Done, or "please contact PaySplit support" with no button once online attempts are used up.
+  - Setup Checklist: done when a payday is set and there is at least one rule. Start opens the setup checklist (next step).
+  - Left out: "upgrade to a Tier 2". PaySplit has no tiers.
+- **Modal** takes a width, so the popover is 440 px wide instead of 654.
+- **Tests (failed first):** `dashboard.test.tsx`, 9 tests: the zero state, the banner's buttons, the popover for each KYC state, the percentage, the welcome card, the empty chart, and the strip going away. The old "Get set up" and KYC-card tests were removed with those cards. Web 132/132.

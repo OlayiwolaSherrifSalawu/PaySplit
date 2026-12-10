@@ -228,28 +228,3 @@ describe('Beneficiaries', () => {
     expect(calls.filter((c) => c.path === '/api/transactions').at(-1)!.url).toContain('type=transfer')
   })
 })
-
-describe('Get set up checklist', () => {
-  const lists = (rules: unknown[]) => ({
-    'GET /api/wallets': { status: 200, body: { wallets: [{ id: 'w1', name: 'Rent', category: 'rent', targetKobo: null, target: '', balanceKobo: 0, balance: '0.00', progressPercent: 0 }] } },
-    'GET /api/beneficiaries': { status: 200, body: { beneficiaries: [] } },
-    'GET /api/split-rules': { status: 200, body: { rules } },
-  })
-
-  it('shows progress and points at the next step', async () => {
-    mockApi({ ...signedIn, ...approved, ...lists([]) })
-    renderAt('/dashboard')
-    const setup = await screen.findByRole('region', { name: 'Get set up' })
-    expect(within(setup).getByText('2 of 4 done')).toBeInTheDocument()
-    expect(within(setup).getByRole('link', { name: /Start: Create a split rule/ })).toHaveAttribute('href', '/splits#new-rule-form')
-    expect(within(setup).getByText('Verify your identity').closest('li')).toHaveTextContent('(done)')
-  })
-
-  it('disappears once every step is done', async () => {
-    mockApi({ ...signedIn, ...approved, ...lists([{ id: 'r1', name: 'Rent', status: 'active' }]) })
-    renderAt('/dashboard')
-    await screen.findByRole('heading', { name: /, Ada!$/ })
-    await new Promise((r) => setTimeout(r, 50))
-    expect(screen.queryByRole('region', { name: 'Get set up' })).toBeNull()
-  })
-})

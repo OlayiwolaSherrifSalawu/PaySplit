@@ -1,13 +1,13 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useMe } from '../auth/useMe'
-import { statusLabel, useKyc, type KycView } from '../api/kyc'
+import { useKyc } from '../api/kyc'
 import { formatDate, useSalarySchedule } from '../api/salary'
-import { AppShell, card, Pill, primaryButton } from '../components/AppShell'
+import { AppShell, Pill } from '../components/AppShell'
+import { Modal } from '../components/Modal'
 import { compactKobo, formatKobo, formatPaidAt, useSalaryAccount, wholeNaira } from '../api/money'
 import { useCashFlow, useDashboard, type MonthFlow } from '../api/dashboard'
 import { useRules } from '../api/splits'
-import { useBeneficiaries } from '../api/beneficiaries'
 import { useTitle } from '../components/hooks'
 import { useWallets, walletCategories } from '../api/wallets'
 import { ActivityTable } from '../components/ActivityTable'
@@ -20,49 +20,41 @@ import { useInbox, type Notice } from '../api/notifications'
 // Dashboard is the Figma "Dashboard" frame (node 6003:23263): the dark
 // welcome banner, the balance and three month cards, then one panel with
 // the cash-flow chart and recent activity on the left, and the salary
-// partition ring and wallets on the right.
+// partition ring and wallets on the right. A new customer sees the same
+// page at zero (the Figma's empty dashboard), with the Complete Onboarding
+// banner on top until they are verified and set up.
 export default function Dashboard() {
   const { data: user } = useMe()
-  const { data: kyc } = useKyc()
   useTitle('Dashboard')
   if (!user) return null
-  const approved = kyc?.status === 'approved'
   return (
     <AppShell>
-      <Hero firstName={user.firstName} approved={approved} />
-      <SetupChecklist />
+      <Hero firstName={user.firstName} />
+      <OnboardingBanner />
       <SalaryAwaited />
-      {approved ? (
-        <>
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,293px))] lg:items-stretch">
-            <Balance />
-            <MonthCards />
-          </div>
-          <RunSplitPrompt />
-          <div className="grid gap-4 rounded-[30px] border border-line bg-white p-3 sm:p-4 xl:grid-cols-[minmax(0,1fr)_420px]">
-            <div className="min-w-0 space-y-4">
-              <CashFlow />
-              <ActivityTable id="dash-activity" title="Recent Activity & Splits" limit={5}
-                kinds={[{ label: 'All Transactions', type: '' }, { label: 'Wallets', type: 'wallet_allocation' }, { label: 'Beneficiaries', type: 'transfer' }]}
-                footer={<>
-                  <p>Showing the latest activity entries</p>
-                  <Link to="/transactions" className="flex items-center gap-1 text-cta hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-                    View Full Ledger <Chevron />
-                  </Link>
-                </>} />
-            </div>
-            <div className="min-w-0 space-y-4">
-              <Partition />
-              <WalletsCard />
-            </div>
-          </div>
-        </>
-      ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <KycCard />
-          <SalaryDaySummary />
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,293px))] lg:items-stretch">
+        <Balance />
+        <MonthCards />
+      </div>
+      <RunSplitPrompt />
+      <div className="grid gap-4 rounded-[30px] border border-line bg-white p-3 sm:p-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div className="min-w-0 space-y-4">
+          <CashFlow />
+          <ActivityTable id="dash-activity" title="Recent Activity & Splits" limit={5}
+            kinds={[{ label: 'All Transactions', type: '' }, { label: 'Wallets', type: 'wallet_allocation' }, { label: 'Beneficiaries', type: 'transfer' }]}
+            empty={<Empty title="No activity yet" text="Activities will be displayed here." />}
+            footer={<>
+              <p>Showing the latest activity entries</p>
+              <Link to="/transactions" className="flex items-center gap-1 text-cta hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                View Full Ledger <Chevron />
+              </Link>
+            </>} />
         </div>
-      )}
+        <div className="min-w-0 space-y-4">
+          <Partition />
+          <WalletsCard />
+        </div>
+      </div>
     </AppShell>
   )
 }
@@ -75,63 +67,157 @@ function Chevron({ className = 'size-4' }: { className?: string }) {
   )
 }
 
-// SetupChecklist walks a new customer through the four things that make
-// PaySplit work, in order, with a link to each. It shows progress ("2 of 4")
-// and disappears once everything is done. It waits until every answer is
-// in, so it never flashes a wrong state.
-function SetupChecklist() {
-  const kyc = useKyc()
-  const wallets = useWallets()
-  const beneficiaries = useBeneficiaries()
-  const rules = useRules()
-  if (!kyc.data || !wallets.data || !beneficiaries.data || !rules.data) return null
-  const steps = [
-    { label: 'Verify your identity', hint: 'NIN or BVN and a selfie. Takes about two minutes.', done: kyc.data.status === 'approved', to: '/onboarding' },
-    { label: 'Add somewhere to send money', hint: 'A wallet, like Rent or Savings, or a person you pay.', done: wallets.data.length + beneficiaries.data.length > 0, to: '/wallets' },
-    { label: 'Create a split rule', hint: 'A fixed amount or a percentage of each salary.', done: rules.data.length > 0, to: '/splits#new-rule-form' },
-    { label: 'Activate a rule', hint: 'Active rules run by themselves when salary arrives.', done: rules.data.some((r) => r.status === 'active'), to: '/splits' },
-  ]
-  const done = steps.filter((s) => s.done).length
-  if (done === steps.length) return null
-  const next = steps.findIndex((s) => !s.done)
+// Empty is the Figma empty state: a short title and one line under it.
+function Empty({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
   return (
-    <section aria-labelledby="setup" className={card}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="setup" className="text-lg font-semibold text-ink">Get set up</h2>
-        <p className="text-sm text-label">{done} of {steps.length} done</p>
-      </div>
-      <progress value={done} max={steps.length} aria-label="Set-up progress"
-        className="mt-3 h-2 w-full overflow-hidden rounded-full [&::-moz-progress-bar]:bg-brand-500 [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-brand-500" />
-      <ol className="mt-4 grid gap-3 md:grid-cols-4">
-        {steps.map((s, i) => (
-          <li key={s.label} aria-current={i === next ? 'step' : undefined}
-            className={`rounded-2xl border p-4 ${i === next ? 'border-brand-300 bg-brand-50' : 'border-line bg-white'}`}>
-            <p className="flex items-center gap-2 text-sm font-medium text-ink">
-              <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] ${s.done ? 'bg-gain text-white' : 'border border-line bg-white text-label'}`}>
-                {s.done ? '✓' : i + 1}
-              </span>
-              {s.label}
-              <span className="sr-only">{s.done ? ' (done)' : ''}</span>
+    <div className="px-4 py-10 text-center">
+      <p className="text-lg font-medium text-ink">{title}</p>
+      <p className="mx-auto mt-1 max-w-[240px] text-sm text-ink/80">{text}</p>
+      {children}
+    </div>
+  )
+}
+
+// setupSteps is the Figma "Complete Onboarding" checklist: signing up
+// (always done here), KYC, and the setup checklist (salary day and a first
+// rule). It waits until every answer is in, so it never flashes a wrong
+// state.
+function useSetupSteps() {
+  const kyc = useKyc()
+  const schedule = useSalarySchedule()
+  const rules = useRules()
+  if (!kyc.data || !schedule.data || !rules.data) return null
+  const k = kyc.data
+  const verified = k.status === 'approved'
+  const configured = !!schedule.data.day && rules.data.length > 0
+  return { kyc: k, verified, configured, done: 1 + Number(verified) + Number(configured) }
+}
+
+// OnboardingBanner is the Figma "Complete Onboarding" strip under the
+// welcome banner. Its button opens the checklist.
+function OnboardingBanner() {
+  const steps = useSetupSteps()
+  const [open, setOpen] = useState(false)
+  if (!steps || steps.done === 3) return null
+  return (
+    <section aria-labelledby="onboarding-banner" className="rounded-[20px] border border-[#cfe7f9] bg-gradient-to-r from-[#f3faff] to-white p-4 sm:px-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <IdIcon />
+          <div>
+            <h2 id="onboarding-banner" className="text-base font-medium text-cta">Complete Onboarding</h2>
+            <p className="mt-0.5 text-sm text-ink">
+              {steps.verified ? 'Add your salary source and set your first rule to start splitting' : 'Verify your account to unlock splitting and get a dedicated account number'}
             </p>
-            <p className="mt-1 text-sm text-label">{s.hint}</p>
-            {!s.done && (
-              <Link to={s.to} className={`mt-3 inline-block text-sm font-medium ${i === next ? 'text-brand-800' : 'text-cta'} underline-offset-2 hover:underline`}>
-                {i === next ? 'Start' : 'Go'}<span className="sr-only">: {s.label}</span> →
-              </Link>
-            )}
-          </li>
-        ))}
-      </ol>
+          </div>
+        </div>
+        <button type="button" onClick={() => setOpen(true)}
+          className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-cta px-5 text-sm font-medium text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
+          Complete Onboarding <span aria-hidden="true">→</span>
+        </button>
+      </div>
+      {open && <OnboardingChecklist steps={steps} onClose={() => setOpen(false)} />}
     </section>
+  )
+}
+
+function IdIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 40 40" className="size-10 shrink-0">
+      <rect x="6" y="3" width="28" height="34" rx="4" fill="#eaf6ff" stroke="#cfe7f9" />
+      <circle cx="20" cy="15" r="5" fill="#33a7f5" />
+      <path d="M11 29c1.5-4.5 5-6.5 9-6.5s7.5 2 9 6.5" fill="#33a7f5" />
+    </svg>
+  )
+}
+
+// OnboardingChecklist is the Figma "Complete Onboarding" popover: how far
+// along the customer is, and the next thing to do for each step.
+function OnboardingChecklist({ steps, onClose }: { steps: NonNullable<ReturnType<typeof useSetupSteps>>; onClose: () => void }) {
+  const pct = Math.round((steps.done / 3) * 100)
+  const { kyc } = steps
+  const kycAction = steps.verified ? <DoneTag />
+    : kyc.nextStep === 'support' ? null
+    : kyc.status === 'pending_review' ? <span className="rounded-full bg-sky-50 px-3 py-1 text-sm text-sky-800">In review</span>
+    : <StartLink to="/onboarding" label="Complete KYC" />
+  return (
+    <Modal title="Complete Onboarding" onClose={onClose} width="max-w-[440px]">
+      <div className="px-4 pb-4">
+        <div className="rounded-[20px] border border-line">
+          <div className="flex items-center justify-between gap-4 border-b border-line p-5">
+            <div>
+              <h3 className="text-2xl font-semibold leading-tight text-ink">Complete your account setup</h3>
+              <p className="mt-2 text-sm text-ink">Verify your account to unlock splitting and get a dedicated account number</p>
+            </div>
+            <Donut pct={pct} />
+          </div>
+          <ul aria-label="Setup steps" className="space-y-3 p-4">
+            <Step title="Signup Account" text="Create your PaySplit account" action={<DoneTag />} />
+            <Step title="Complete KYC" text={kyc.nextStep === 'support' && !steps.verified ? 'We couldn’t verify you online. Please contact PaySplit support.' : 'Verify using a government-issued ID'} action={kycAction} />
+            <Step title="Setup Checklist" text="Add salary source and set your first rule." action={steps.configured ? <DoneTag /> : <StartLink to="/dashboard?setup=1" label="Setup Checklist" onClick={onClose} />} />
+          </ul>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function Step({ title, text, action }: { title: string; text: string; action: ReactNode }) {
+  return (
+    <li className="flex items-center justify-between gap-3 rounded-[20px] border border-line p-4">
+      <div>
+        <h3 className="text-lg text-ink">{title}</h3>
+        <p className="mt-0.5 text-sm text-label">{text}</p>
+      </div>
+      {action}
+    </li>
+  )
+}
+
+function DoneTag() {
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#eff0f3] px-3 py-1 text-sm text-label">
+      <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4"><circle cx="10" cy="10" r="9" fill="#16a34a" /><path d="m6 10 3 3 5-6" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      Done
+    </span>
+  )
+}
+
+function StartLink({ to, label, onClick }: { to: string; label: string; onClick?: () => void }) {
+  return (
+    <Link to={to} onClick={onClick}
+      className="shrink-0 rounded-lg bg-cta px-3 py-1.5 text-sm font-medium text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
+      Start<span className="sr-only">: {label}</span>
+    </Link>
+  )
+}
+
+function Donut({ pct }: { pct: number }) {
+  const r = 38
+  const len = 2 * Math.PI * r
+  return (
+    <div className="relative size-28 shrink-0">
+      <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden="true">
+        <circle cx="50" cy="50" r={r} fill="none" stroke="#eaf6ff" strokeWidth="20" />
+        <circle cx="50" cy="50" r={r} fill="none" stroke="#33a7f5" strokeWidth="20" strokeDasharray={`${(pct / 100) * len} ${len}`} />
+      </svg>
+      <p className="absolute inset-0 grid place-content-center text-lg text-ink"><span className="sr-only">Set-up progress: </span>{pct}%</p>
+    </div>
   )
 }
 
 // Hero is the Figma welcome banner, edge to edge: the greeting and date
 // bottom left, the newest notifications in the middle (dots switch between
 // the latest three), and Export and Create Wallet bottom right.
-function Hero({ firstName, approved }: { firstName: string; approved: boolean }) {
+function Hero({ firstName }: { firstName: string }) {
   const { data: inbox } = useInbox()
-  const latest = inbox?.items.slice(0, 3) ?? []
+  const { data: kyc } = useKyc()
+  // The newest three notifications; a customer with none who still has to
+  // verify is told the next step instead (the Figma's welcome card).
+  let latest: Card[] = (inbox?.items.slice(0, 3) ?? []).map((n) => ({ id: n.id, title: n.title, body: n.body, link: noticeLink(n) }))
+  if (inbox && latest.length === 0 && kyc && kyc.status !== 'approved') {
+    latest = [{ id: 'welcome', title: 'Welcome', body: 'Welcome to PaySplit. Your next step is to complete onboarding.', link: '/onboarding' }]
+  }
   const [shown, setShown] = useState(0)
   // Read the clock once per mount, not on every render.
   const [{ weekday, date, hello }] = useState(() => {
@@ -160,8 +246,8 @@ function Hero({ firstName, approved }: { firstName: string; approved: boolean })
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
                   Notification
                 </p>
-                {noticeLink(note) && (
-                  <Link to={noticeLink(note)!} className="flex items-center gap-1 text-cta hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
+                {note.link && (
+                  <Link to={note.link} className="flex items-center gap-1 text-cta hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
                     View<span className="sr-only">: {note.title}</span> <Chevron />
                   </Link>
                 )}
@@ -179,23 +265,23 @@ function Hero({ firstName, approved }: { firstName: string; approved: boolean })
             </div>
           </div>
         )}
-        {approved && (
-          <div className="flex flex-wrap gap-3">
-            <Link to="/transactions#statement"
-              className="inline-flex h-[60px] items-center gap-2 rounded-xl border border-white/30 px-5 text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
-              Export
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 15V3M8 7l4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            </Link>
-            <Link to="/wallets#new-wallet-form"
-              className="inline-flex h-[60px] items-center gap-2 rounded-xl bg-cta px-6 text-sm font-medium text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-white">
-              <span aria-hidden="true" className="text-lg">+</span> Create Wallet
-            </Link>
-          </div>
-        )}
+        <div className="flex flex-wrap gap-3">
+          <Link to="/transactions#statement"
+            className="inline-flex h-[60px] items-center gap-2 rounded-xl border border-white/30 px-5 text-sm text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
+            Export
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 15V3M8 7l4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </Link>
+          <Link to="/wallets#new-wallet-form"
+            className="inline-flex h-[60px] items-center gap-2 rounded-xl bg-cta px-6 text-sm font-medium text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-white">
+            <span aria-hidden="true" className="text-lg">+</span> Create Wallet
+          </Link>
+        </div>
       </div>
     </section>
   )
 }
+
+type Card = { id: string; title: string; body: string; link: string | null }
 
 // noticeLink is where a notification's "View" goes, when it has a place.
 function noticeLink(n: Notice): string | null {
@@ -226,6 +312,8 @@ function SalaryAwaited() {
 // details behind "View Account Details".
 function Balance() {
   const { data: acct, isPending, isError } = useSalaryAccount()
+  const { data: kyc } = useKyc()
+  const verified = kyc?.status === 'approved'
   const [hidden, setHidden] = useState(false)
   const [open, setOpen] = useState(false)
   return (
@@ -234,10 +322,17 @@ function Balance() {
       {isPending && <p role="status" className="mt-2 text-sm text-label">Loading…</p>}
       {isError && <p role="alert" className="mt-2 text-sm text-loss">Couldn't load your salary account. Refresh to try again.</p>}
       {acct?.status === 'pending' && (
-        <p className="mt-2 text-sm text-label">
-          <span className="font-medium">Salary account: being set up</span>
-          <span className="block text-muted">Your account number for receiving salary will appear here once it's ready.</span>
-        </p>
+        <>
+          <p className="mt-3 text-[40px] font-semibold leading-none tracking-tight tabular-nums text-ink sm:text-5xl">₦{acct.balance}</p>
+          {verified ? (
+            <p className="mt-3 text-sm text-label">
+              <span className="font-medium">Salary account: being set up</span>
+              <span className="block text-muted">Your account number for receiving salary will appear here once it's ready.</span>
+            </p>
+          ) : (
+            <p className="mt-3 text-sm text-label">Your account number comes after verification</p>
+          )}
+        </>
       )}
       {acct?.status === 'ready' && (
         <>
@@ -316,22 +411,31 @@ function MonthCards() {
         <Link to="/splits" className={title}>Split Allocation <Chevron className="size-5" /></Link>
         <p className="mt-6 text-[28px] font-medium tabular-nums text-ink xl:text-[32px]">₦{wholeNaira(d.allocated)}</p>
         <div className="mt-1 flex flex-wrap justify-between gap-x-3 text-sm">
-          <span className="text-label">{d.activeRules} {d.activeRules === 1 ? 'rule' : 'rules'} running</span>
-          {share !== null && <span className="text-gain"><span aria-hidden="true">↑ </span>{share}% of salary</span>}
+          <span className="text-label">{d.activeRules === 0 ? 'No set rule' : `${d.activeRules} ${d.activeRules === 1 ? 'rule' : 'rules'} running`}</span>
+          <span className="text-gain"><span aria-hidden="true">↑ </span>{share !== null ? `${share}% of salary` : <><span aria-hidden="true">-</span><span className="sr-only">No salary yet</span></>}</span>
         </div>
       </div>
       <div className={box}>
         <Link to="/wallets" className={title}>Total in Wallets <Chevron className="size-5" /></Link>
         <p className="mt-6 text-[28px] font-medium tabular-nums text-ink xl:text-[32px]">₦{wholeNaira(d.walletTotal)}</p>
         <div className="mt-1 flex flex-wrap justify-between gap-x-3 text-sm">
-          <span className="text-label">{wallets?.length ?? 0} active {wallets?.length === 1 ? 'wallet' : 'wallets'}</span>
-          <span className="text-ink">{targets} target {targets === 1 ? 'wallet' : 'wallets'}</span>
+          {wallets?.length ? (
+            <>
+              <span className="text-label">{wallets.length} active {wallets.length === 1 ? 'wallet' : 'wallets'}</span>
+              <span className="text-ink">{targets} target {targets === 1 ? 'wallet' : 'wallets'}</span>
+            </>
+          ) : (
+            <>
+              <span className="text-label">Active wallets</span>
+              <span className="text-ink">No wallet created</span>
+            </>
+          )}
         </div>
       </div>
       <div className={box}>
         <Link to="/settings" className={title}>Expected Next Split Run <Chevron className="size-5" /></Link>
         <p className="mt-6 text-[28px] font-medium text-ink xl:text-[32px]">
-          {schedule?.nextExpectedDate ? formatDate(schedule.nextExpectedDate) : 'Not set'}
+          {schedule?.nextExpectedDate ? formatDate(schedule.nextExpectedDate) : <><span aria-hidden="true">-</span><span className="sr-only">Not set</span></>}
         </p>
         <div className="mt-1 flex items-center justify-between gap-3 text-sm">
           <span className="text-label">Fund Status:</span>
@@ -374,6 +478,8 @@ function CashFlow() {
   const prevTotal = prev ? prev.toWalletsKobo + prev.toBeneficiariesKobo : 0
   const change = prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 100) : null
   const max = Math.max(1, ...flow.flatMap((f) => [f.toWalletsKobo, f.toBeneficiariesKobo]))
+  // Nothing has moved yet: draw the empty grid with only the ₦0 line.
+  const still = flow.every((f) => f.toWalletsKobo === 0 && f.toBeneficiariesKobo === 0)
   const ticks = [1, 2 / 3, 1 / 3]
   const tipLeft = flow.length > 0 && sel >= flow.length * 0.6
 
@@ -413,9 +519,9 @@ function CashFlow() {
       {flow.length > 0 && (
         <div className="mt-6 grid grid-cols-[3.75rem_minmax(0,1fr)] gap-x-2">
           <div aria-hidden="true" className="relative h-[300px] whitespace-nowrap text-right text-[11px] text-label">
-            {ticks.map((t) => <span key={t} className="absolute right-0 -translate-y-1/2" style={{ top: `${(1 - t) * 50}%` }}>{compactKobo(max * t)}</span>)}
+            {!still && ticks.map((t) => <span key={t} className="absolute right-0 -translate-y-1/2" style={{ top: `${(1 - t) * 50}%` }}>{compactKobo(max * t)}</span>)}
             <span className="absolute right-0 top-1/2 -translate-y-1/2">₦0</span>
-            {ticks.map((t) => <span key={-t} className="absolute right-0 -translate-y-1/2" style={{ top: `${50 + t * 50}%` }}>-{compactKobo(max * t)}</span>)}
+            {!still && ticks.map((t) => <span key={-t} className="absolute right-0 -translate-y-1/2" style={{ top: `${50 + t * 50}%` }}>-{compactKobo(max * t)}</span>)}
           </div>
           <div className="relative h-[300px] border-b border-l border-line">
             <span aria-hidden="true" className="absolute inset-x-0 top-1/2 border-t border-dashed border-[#6b6b6b]" />
@@ -441,7 +547,7 @@ function CashFlow() {
                 )
               })}
             </div>
-            {m && (
+            {m && !still && (
               <>
                 <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 border-l border-dashed border-[#6b6b6b]"
                   style={{ left: `${((sel + 1) / flow.length) * 100}%` }} />
@@ -534,7 +640,14 @@ function WalletsCard() {
         </Link>
       </div>
       {isError && <p role="alert" className="p-3 text-sm text-loss">Couldn't load your wallets.</p>}
-      {wallets?.length === 0 && <p className="rounded-[20px] bg-white p-4 text-sm text-label">No wallets yet. <Link to="/wallets#new-wallet-form" className="text-cta underline">Create one</Link></p>}
+      {wallets?.length === 0 && (
+        <Empty title="No wallet yet" text="You have no wallet to display yet. Create a wallet">
+          <Link to="/wallets#new-wallet-form"
+            className="mt-3 inline-block rounded-lg bg-cta px-3 py-1.5 text-sm font-medium text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
+            Create Wallet
+          </Link>
+        </Empty>
+      )}
       <ul className="space-y-1">
         {wallets?.slice(0, 4).map((w) => (
           <li key={w.id}>
@@ -550,77 +663,6 @@ function WalletsCard() {
           </li>
         ))}
       </ul>
-    </section>
-  )
-}
-
-const badgeTone: Record<KycView['status'], string> = {
-  not_started: 'bg-slate-100 text-label',
-  in_progress: 'bg-sky-50 text-sky-800',
-  action_required: 'bg-amber-50 text-amber-900',
-  pending_review: 'bg-sky-50 text-sky-800',
-  approved: 'bg-gain-bg text-gain',
-  rejected: 'bg-red-50 text-loss',
-  reverification_required: 'bg-amber-50 text-amber-900',
-}
-
-// KycCard shows where the customer is in verification (FR-02) and what
-// unlocks next. The server decides eligibility; this card only explains it.
-function KycCard() {
-  const { data: kyc, isPending, isError } = useKyc()
-  const approved = kyc?.status === 'approved'
-  return (
-    <section aria-labelledby="kyc" className={card}>
-      <h2 id="kyc" className="text-lg text-ink">
-        {approved ? 'Your account' : 'Finish setting up your account'}
-      </h2>
-      {isPending && <p role="status" className="mt-2 text-sm text-label">Loading…</p>}
-      {isError && <p role="alert" className="mt-2 text-sm text-loss">Couldn't load your verification status. Refresh to try again.</p>}
-      {kyc && (
-        <>
-          <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-tray px-3 py-2.5 text-sm">
-            <span>
-              Identity verification
-              {kyc.idMasked && <span className="ml-2 text-muted">{kyc.idType.toUpperCase()} {kyc.idMasked}</span>}
-            </span>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${badgeTone[kyc.status]}`}>{statusLabel[kyc.status]}</span>
-          </div>
-          {approved ? null : kyc.nextStep === 'support' ? (
-            <p className="mt-4 text-sm text-label">We couldn't verify your identity online. Please contact PaySplit support.</p>
-          ) : (
-            <>
-              <p className="mt-2 text-sm text-label">Salary splitting unlocks once your identity is verified.</p>
-              <Link to="/onboarding"
-                className={`mt-4 ${primaryButton}`}>
-                Continue verification
-              </Link>
-            </>
-          )}
-        </>
-      )}
-    </section>
-  )
-}
-
-// SalaryDaySummary shows the expected salary day; it is changed in
-// Settings (FR-08, FR-25).
-function SalaryDaySummary() {
-  const { data: schedule } = useSalarySchedule()
-  if (!schedule) return null
-  return (
-    <section aria-labelledby="salary" className={card}>
-      <h2 id="salary" className="text-lg text-ink">Expected salary day</h2>
-      {schedule.day ? (
-        <p className="mt-1 text-sm text-label">
-          The {schedule.day}{ordinal(schedule.day)} of each month
-          {schedule.nextExpectedDate && <>. Next expected salary: {formatDate(schedule.nextExpectedDate)} (estimate)</>}.{' '}
-          <Link to="/settings" className="font-medium text-cta underline-offset-2 hover:underline">Change</Link>
-        </p>
-      ) : (
-        <p className="mt-1 text-sm text-label">
-          Not set yet. <Link to="/settings" className="font-medium text-cta underline-offset-2 hover:underline">Set your salary day</Link>
-        </p>
-      )}
     </section>
   )
 }

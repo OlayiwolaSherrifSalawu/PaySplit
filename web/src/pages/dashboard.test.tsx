@@ -1,0 +1,140 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import App from '../App'
+import { customer, mockApi } from '../test/mockApi'
+
+function renderAt(path: string) {
+  window.history.pushState({}, '', path)
+  render(<App />)
+  return userEvent.setup()
+}
+
+const kyc = (over: Record<string, unknown> = {}) => ({
+  status: 'not_started', nextStep: 'profile', country: '', phoneMasked: '', idType: '', idMasked: '',
+  attemptsLeft: 3, lastFailure: '', ...over,
+})
+const zero = { month: '2026-12', salaryReceivedKobo: 0, salaryReceived: '0.00', allocatedKobo: 0, allocated: '0.00',
+  walletTotalKobo: 0, walletTotal: '0.00', unallocatedKobo: 0, unallocated: '0.00', activeRules: 0, canRunSplit: false }
+const pendingAccount = { status: 'pending', bankName: '', accountNumber: '', accountName: '', balanceKobo: 0, balance: '0.00', recentPayments: [] }
+const rule = { id: 'r1', name: 'Rent', destinationCategory: 'rent', destinationType: 'wallet', destinationId: 'w1',
+  destinationLabel: 'Rent', destinationActive: true, amountKind: 'fixed', amountKobo: 1000000, amount: '10,000.00',
+  priority: 1, status: 'active', createdAt: '2026-12-01T09:00:00Z' }
+
+// A customer who has only signed up: nothing set up, nothing received.
+const newCustomer = {
+  'GET /api/auth/me': { status: 200, body: { user: customer } },
+  'GET /api/kyc': { status: 200, body: kyc() },
+  'GET /api/salary-schedule': { status: 200, body: { day: 0, nextExpectedDate: '' } },
+  'GET /api/salary-account': { status: 200, body: pendingAccount },
+  'GET /api/dashboard': { status: 200, body: zero },
+  'GET /api/dashboard/cash-flow': { status: 200, body: { months: [] } },
+  'GET /api/transactions': { status: 200, body: { items: [], nextCursor: '' } },
+  'GET /api/wallets': { status: 200, body: { wallets: [] } },
+  'GET /api/beneficiaries': { status: 200, body: { beneficiaries: [] } },
+  'GET /api/split-rules': { status: 200, body: { rules: [] } },
+  'GET /api/notifications': { status: 200, body: { items: [], unread: 0 } },
+}
+
+describe('Dashboard for a new customer', () => {
+  it('shows the whole dashboard at zero, with empty states', async () => {
+    mockApi(newCustomer)
+    renderAt('/dashboard')
+    const balance = await screen.findByRole('region', { name: 'Salary Account Balance' })
+    expect(await within(balance).findByText('₦0.00')).toBeInTheDocument()
+    expect(within(balance).getByText('Your account number comes after verification')).toBeInTheDocument()
+    expect(await screen.findByText('No set rule')).toBeInTheDocument()
+    expect(screen.getByText('No wallet created')).toBeInTheDocument()
+    const wallets = screen.getByRole('region', { name: 'Wallets' })
+    expect(await within(wallets).findByText('No wallet yet')).toBeInTheDocument()
+    expect(within(wallets).getByRole('link', { name: 'Create Wallet' })).toHaveAttribute('href', '/wallets#new-wallet-form')
+    const activity = screen.getByRole('region', { name: 'Recent Activity & Splits' })
+    expect(await within(activity).findByText('No activity yet')).toBeInTheDocument()
+    expect(within(activity).getByText('Activities will be displayed here.')).toBeInTheDocument()
+    expect(screen.queryByText('Get set up')).toBeNull()
+  })
+
+  it('offers Export and Create Wallet in the banner before verification', async () => {
+    mockApi(newCustomer)
+    renderAt('/dashboard')
+    const hero = await screen.findByRole('region', { name: 'Welcome' })
+    expect(within(hero).getByRole('link', { name: /Create Wallet/ })).toHaveAttribute('href', '/wallets#new-wallet-form')
+    expect(within(hero).getByRole('link', { name: /Export/ })).toBeInTheDocument()
+  })
+
+  it('opens the Complete Onboarding checklist from the banner', async () => {
+    mockApi(newCustomer)
+    const user = renderAt('/dashboard')
+    const banner = await screen.findByRole('region', { name: 'Complete Onboarding' })
+    expect(within(banner).getByText('Verify your account to unlock splitting and get a dedicated account number')).toBeInTheDocument()
+    await user.click(within(banner).getByRole('button', { name: 'Complete Onboarding' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Complete Onboarding' })
+    expect(within(dialog).getByRole('heading', { name: 'Complete your account setup' })).toBeInTheDocument()
+    expect(within(dialog).getByText('33%')).toBeInTheDocument()
+    const items = within(within(dialog).getByRole('list', { name: 'Setup steps' })).getAllByRole('listitem')
+    expect(items.map((li) => li.querySelector('h3')?.textContent)).toEqual(['Signup Account', 'Complete KYC', 'Setup Checklist'])
+    expect(within(items[0]).getByText('Done')).toBeInTheDocument()
+    expect(within(items[1]).getByRole('link', { name: 'Start: Complete KYC' })).toHaveAttribute('href', '/onboarding')
+    expect(within(items[2]).getByRole('link', { name: 'Start: Setup Checklist' })).toHaveAttribute('href', '/dashboard?setup=1')
+  })
+
+  it('says to contact support when verification can no longer be done online', async () => {
+    mockApi({ ...newCustomer, 'GET /api/kyc': { status: 200, body: kyc({ status: 'rejected', nextStep: 'support', attemptsLeft: 0 }) } })
+    const user = renderAt('/dashboard')
+    const banner = await screen.findByRole('region', { name: 'Complete Onboarding' })
+    await user.click(within(banner).getByRole('button', { name: 'Complete Onboarding' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Complete Onboarding' })
+    const items = within(dialog).getAllByRole('listitem')
+    expect(within(items[1]).queryByRole('link')).toBeNull()
+    expect(within(items[1]).getByText('We couldn’t verify you online. Please contact PaySplit support.')).toBeInTheDocument()
+  })
+
+  it('shows in review instead of Start while the provider is checking', async () => {
+    mockApi({ ...newCustomer, 'GET /api/kyc': { status: 200, body: kyc({ status: 'pending_review', nextStep: 'wait' }) } })
+    const user = renderAt('/dashboard')
+    await user.click(within(await screen.findByRole('region', { name: 'Complete Onboarding' })).getByRole('button', { name: 'Complete Onboarding' }))
+    const items = within(await screen.findByRole('dialog', { name: 'Complete Onboarding' })).getAllByRole('listitem')
+    expect(within(items[1]).getByText('In review')).toBeInTheDocument()
+  })
+
+  it('greets a new customer with the next step in the banner', async () => {
+    mockApi(newCustomer)
+    renderAt('/dashboard')
+    const hero = await screen.findByRole('region', { name: 'Welcome' })
+    expect(await within(hero).findByText('Welcome to PaySplit. Your next step is to complete onboarding.')).toBeInTheDocument()
+    expect(within(hero).getByRole('link', { name: /View/ })).toHaveAttribute('href', '/onboarding')
+  })
+
+  it('draws an empty chart without a scale or a tooltip when nothing has moved', async () => {
+    const empty = ['2026-11', '2026-12'].map((month) => ({ month, label: month, toWalletsKobo: 0, toWallets: '0.00', toBeneficiariesKobo: 0, toBeneficiaries: '0.00' }))
+    mockApi({ ...newCustomer, 'GET /api/dashboard/cash-flow': { status: 200, body: { months: empty } } })
+    renderAt('/dashboard')
+    const chart = await screen.findByRole('region', { name: 'Salary Allocation & Split Cash Flow' })
+    await within(chart).findByRole('group', { name: 'Months' })
+    expect(within(chart).queryByText('December 2026')).toBeNull()
+    expect(within(chart).queryAllByText('-₦0')).toHaveLength(0)
+  })
+
+  it('hides the banner once verified and set up', async () => {
+    mockApi({
+      ...newCustomer,
+      'GET /api/kyc': { status: 200, body: kyc({ status: 'approved', nextStep: 'done', idType: 'nin', idMasked: '*******6789' }) },
+      'GET /api/salary-schedule': { status: 200, body: { day: 25, nextExpectedDate: '2026-12-25' } },
+      'GET /api/split-rules': { status: 200, body: { rules: [rule] } },
+    })
+    renderAt('/dashboard')
+    await screen.findByRole('region', { name: 'Salary Account Balance' })
+    await screen.findByText('Salary account: being set up')
+    expect(screen.queryByRole('region', { name: 'Complete Onboarding' })).toBeNull()
+  })
+
+  it('asks a verified customer to finish the setup checklist', async () => {
+    mockApi({ ...newCustomer, 'GET /api/kyc': { status: 200, body: kyc({ status: 'approved', nextStep: 'done', idType: 'nin', idMasked: '*******6789' }) } })
+    const user = renderAt('/dashboard')
+    const banner = await screen.findByRole('region', { name: 'Complete Onboarding' })
+    expect(within(banner).getByText('Add your salary source and set your first rule to start splitting')).toBeInTheDocument()
+    await user.click(within(banner).getByRole('button', { name: 'Complete Onboarding' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Complete Onboarding' })
+    expect(within(dialog).getByText('67%')).toBeInTheDocument()
+  })
+})

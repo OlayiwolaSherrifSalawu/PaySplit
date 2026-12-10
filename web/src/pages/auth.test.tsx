@@ -190,7 +190,6 @@ describe('Login', () => {
     await fill(user, 'Password', 'Salary2026')
     await user.click(screen.getByRole('button', { name: 'Confirm' }))
     expect(await screen.findByRole('heading', { name: /, Ada!$/ })).toBeInTheDocument()
-    expect(screen.getByText('Finish setting up your account')).toBeInTheDocument()
   })
 })
 

@@ -14,7 +14,7 @@ export type Kind = { label: string; type: string }
 //
 // The Figma rows have checkboxes; nothing acts on a selection, so they're
 // left out. Search is sent 300 ms after typing stops, not per letter.
-export function ActivityTable({ id, title, limit, base = {}, filters = {}, reference = false, paged = false, kinds, tools, panel, footer, source }: {
+export function ActivityTable({ id, title, limit, base = {}, filters = {}, reference = false, paged = false, kinds, tools, panel, footer, source, empty }: {
   id: string
   title: string
   limit: number
@@ -27,6 +27,7 @@ export function ActivityTable({ id, title, limit, base = {}, filters = {}, refer
   panel?: ReactNode // shown under the toolbar, e.g. more filters
   footer?: ReactNode // shown at the bottom left when not paged
   source?: string // an admin's read-only copy of a customer's list; rows don't open
+  empty?: ReactNode // shown instead of the plain line when there is nothing yet
 }) {
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
@@ -59,13 +60,13 @@ export function ActivityTable({ id, title, limit, base = {}, filters = {}, refer
         </div>
       </div>
       {panel}
-      <Rows key={JSON.stringify(query)} query={query} title={title} reference={reference} paged={paged} filtered={chosen} footer={footer} source={source} />
+      <Rows key={JSON.stringify(query)} query={query} title={title} reference={reference} paged={paged} filtered={chosen} footer={footer} source={source} empty={empty} />
     </section>
   )
 }
 
-function Rows({ query, title, reference, paged, filtered, footer, source }: {
-  query: TxFilters; title: string; reference: boolean; paged: boolean; filtered: boolean; footer?: ReactNode; source?: string
+function Rows({ query, title, reference, paged, filtered, footer, source, empty }: {
+  query: TxFilters; title: string; reference: boolean; paged: boolean; filtered: boolean; footer?: ReactNode; source?: string; empty?: ReactNode
 }) {
   const navigate = useNavigate()
   const { data, isPending, isError, hasNextPage, fetchNextPage, isFetchingNextPage } = useTransactions(query, source)
@@ -134,7 +135,8 @@ function Rows({ query, title, reference, paged, filtered, footer, source }: {
         </table>
         {isPending && <p role="status" className="p-4 text-sm text-label">Loading…</p>}
         {isError && <p role="alert" className="p-4 text-sm text-loss">Couldn't load {source ? 'these' : 'your'} transactions. Refresh to try again.</p>}
-        {data && items.length === 0 && (
+        {data && items.length === 0 && !filtered && empty}
+        {data && items.length === 0 && (filtered || !empty) && (
           <p className="p-4 text-sm text-label">
             {filtered ? 'No transactions match these filters.' : 'No transactions yet. They appear here when salary arrives.'}
           </p>
