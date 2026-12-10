@@ -197,7 +197,7 @@ func (s *Service) HandleAutoSplit(ctx context.Context, payload json.RawMessage) 
 		return fmt.Errorf("splitting: decode auto split job: %w", err)
 	}
 	_, err := s.execute(ctx, job.UserID, TriggerAuto, &job.SalaryPaymentID, nil, job.AmountKobo)
-	if errors.Is(err, ErrAlreadySplit) || errors.Is(err, ErrNoActiveRules) {
+	if errors.Is(err, ErrAlreadySplit) || errors.Is(err, ErrNoActiveRules) || errors.Is(err, ErrAccountClosed) {
 		return nil
 	}
 	return err
@@ -227,6 +227,15 @@ func (s *Service) execute(ctx context.Context, userID uuid.UUID, trigger string,
 		available, err := tx.LockSalary(ctx, userID)
 		if err != nil {
 			return err
+		}
+		// Closing takes the same lock, so a close that committed first is
+		// seen here: a closed account's rules never move money (FR-25).
+		closed, err := tx.UserClosed(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if closed {
+			return ErrAccountClosed
 		}
 		if request != nil {
 			prev, err := tx.ExecutionByRequest(ctx, userID, *request)

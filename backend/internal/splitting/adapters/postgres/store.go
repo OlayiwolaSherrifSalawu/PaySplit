@@ -229,6 +229,10 @@ func (t *tx) LockSalary(ctx context.Context, userID uuid.UUID) (int64, error) {
 	return ledgerpg.Balance(ctx, t.db, acct)
 }
 
+func (t *tx) UserClosed(ctx context.Context, userID uuid.UUID) (bool, error) {
+	return t.q.UserClosed(ctx, userID)
+}
+
 func (t *tx) InsertExecution(ctx context.Context, e app.Execution) (uuid.UUID, time.Time, error) {
 	row, err := t.q.InsertExecution(ctx, splittingdb.InsertExecutionParams{UserID: e.UserID, Trigger: e.Trigger,
 		SalaryPaymentID: e.SalaryPaymentID, BaseKobo: e.BaseKobo, AvailableKobo: e.AvailableKobo, AllocatedKobo: e.Allocated,

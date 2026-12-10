@@ -92,3 +92,7 @@ LEFT JOIN transfers t ON t.split_line_id = l.id
 WHERE l.rule_id = $1 AND e.user_id = $2
 ORDER BY e.created_at DESC, e.id
 LIMIT 20;
+
+-- name: UserClosed :one
+-- Read under the salary account lock, which closing takes too (FR-25).
+SELECT (closed_at IS NOT NULL)::boolean AS closed FROM users WHERE id = $1;

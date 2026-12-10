@@ -30,6 +30,7 @@ var (
 	ErrDestinationUnavailable = errors.New("splitting: the destination was archived or removed")
 	ErrNothingToSplit         = errors.New("splitting: the salary balance is empty")
 	ErrNoActiveRules          = errors.New("splitting: no active rules")
+	ErrAccountClosed          = errors.New("splitting: account closed")
 	ErrAlreadySplit           = errors.New("splitting: this salary payment was already split")
 )
 
@@ -157,6 +158,8 @@ type Tx interface {
 	// LockSalary locks the customer's salary ledger account row and returns
 	// its balance. Every movement out of salary takes this lock first.
 	LockSalary(ctx context.Context, userID uuid.UUID) (int64, error)
+	// UserClosed says whether the customer closed their account.
+	UserClosed(ctx context.Context, userID uuid.UUID) (bool, error)
 	InsertExecution(ctx context.Context, e Execution) (uuid.UUID, time.Time, error) // ErrAlreadySplit
 	// ExecutionByRequest is the run a Run Now request ID already made, with
 	// its lines. ErrNotFound when the request is new.

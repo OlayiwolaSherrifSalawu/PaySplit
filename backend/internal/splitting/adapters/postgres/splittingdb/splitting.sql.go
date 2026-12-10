@@ -572,3 +572,15 @@ func (q *Queries) UpdateRuleAmount(ctx context.Context, arg UpdateRuleAmountPara
 	)
 	return err
 }
+
+const userClosed = `-- name: UserClosed :one
+SELECT (closed_at IS NOT NULL)::boolean AS closed FROM users WHERE id = $1
+`
+
+// Read under the salary account lock, which closing takes too (FR-25).
+func (q *Queries) UserClosed(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, userClosed, id)
+	var closed bool
+	err := row.Scan(&closed)
+	return closed, err
+}

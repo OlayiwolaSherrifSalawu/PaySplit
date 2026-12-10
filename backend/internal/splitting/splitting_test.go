@@ -277,6 +277,28 @@ func TestAutoSplit(t *testing.T) {
 	}
 }
 
+// A split queued just before the customer closed their account finds it
+// closed: nothing moves and nothing is sent (FR-25). The job is done, not
+// retried.
+func TestAutoSplitSkipsClosedAccount(t *testing.T) {
+	e := newEnv(t)
+	u, rent, _, _ := e.standard(t)
+	pay := e.salary(t, u, 10000000)
+	e.exec(t, `UPDATE users SET closed_at = now() WHERE id = $1`, u)
+	if err := e.svc.HandleAutoSplit(context.Background(), autoPayload(u, pay, 10000000)); err != nil {
+		t.Fatalf("auto split on a closed account: %v", err)
+	}
+	if got := e.balance(t, ledger.KindWallet, rent); got != 0 {
+		t.Fatalf("rent = %d; a closed account must not be split", got)
+	}
+	if n := e.count(t, `SELECT count(*) FROM split_executions WHERE user_id = $1`, u); n != 0 {
+		t.Fatalf("executions = %d", n)
+	}
+	if n := e.count(t, `SELECT count(*) FROM transfers WHERE user_id = $1`, u); n != 0 {
+		t.Fatalf("transfers = %d", n)
+	}
+}
+
 func TestAutoSplitRunsOncePerSalary(t *testing.T) {
 	e := newEnv(t)
 	u, rent, _, _ := e.standard(t)

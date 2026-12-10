@@ -1704,3 +1704,4 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Tests (failed first):**
   - `TestCloseAccountWaitsForMoneyArriving`: a credit holds the lock, Close is pressed, and Close must still be waiting 300 ms later. Before the fix it closed at once with no error. Once the credit commits, Close refuses with "Move the money out…".
   - `TestClosedAccountCreditsNobody`: a webhook for a closed account posts nothing and queues no job.
+- **The auto-split on a closed account (review item 12):** a split now checks, under the same salary-account lock, whether the account is closed. If it is, nothing moves and the job finishes without retrying. With credits already refusing closed accounts this is a second line of defence: it covers a split queued just before the close. Test (failed first): `TestAutoSplitSkipsClosedAccount`. Before the fix, the Rent wallet got ₦30,000 from a closed account.
