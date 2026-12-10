@@ -228,6 +228,26 @@ func TestUnknownAccountCreditsNobody(t *testing.T) {
 	}
 }
 
+// A closed account takes no money (FR-25). The provider is acknowledged so
+// it stops retrying, nothing is posted or split, and a person refunds it.
+func TestClosedAccountCreditsNobody(t *testing.T) {
+	e := newMoneyEnv(t)
+	id := e.provisioned(t)
+	e.exec(t, `UPDATE users SET closed_at = now() WHERE id = $1`, id)
+	jobs := e.count(t, `SELECT count(*) FROM jobs WHERE payload->>'userId' = $1::text`, id)
+	ref := "MNFY|" + uuid.NewString()
+	out, err := e.deliver(t, e.webhook(t, id, ref, 100000))
+	if err != nil || out != app.OutcomeClosedAccount {
+		t.Fatalf("out = %q, %v", out, err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM journal_entries WHERE reference = $1`, "salary:monnify:"+ref); n != 0 {
+		t.Fatal("an entry was posted for a closed account")
+	}
+	if n := e.count(t, `SELECT count(*) FROM jobs WHERE payload->>'userId' = $1::text`, id); n != jobs {
+		t.Fatalf("jobs queued for a closed account: %d", n-jobs)
+	}
+}
+
 func TestBadSignatureRejected(t *testing.T) {
 	e := newMoneyEnv(t)
 	id := e.provisioned(t)

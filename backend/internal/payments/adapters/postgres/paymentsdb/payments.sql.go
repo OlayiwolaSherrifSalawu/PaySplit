@@ -356,3 +356,16 @@ func (q *Queries) UpsertSalaryDay(ctx context.Context, arg UpsertSalaryDayParams
 	_, err := q.db.Exec(ctx, upsertSalaryDay, arg.UserID, arg.Day, arg.UpdatedAt)
 	return err
 }
+
+const userClosed = `-- name: UserClosed :one
+SELECT (closed_at IS NOT NULL)::boolean AS closed FROM users WHERE id = $1
+`
+
+// Read after taking the salary account lock, so a close that committed
+// first is always seen (FR-25).
+func (q *Queries) UserClosed(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, userClosed, id)
+	var closed bool
+	err := row.Scan(&closed)
+	return closed, err
+}

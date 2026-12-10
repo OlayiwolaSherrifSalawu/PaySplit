@@ -43,6 +43,11 @@ type Tx interface {
 	VirtualAccountByRef(ctx context.Context, ref string) (VirtualAccount, Customer, error) // ErrNotFound
 	SaveVirtualAccount(ctx context.Context, userID uuid.UUID, va VirtualAccount, now time.Time) error
 	SalaryAccountID(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) // created on first use
+	// LockSalary takes the salary account's row lock until the transaction
+	// ends (created on first use). Closing an account takes the same lock.
+	LockSalary(ctx context.Context, userID uuid.UUID) (uuid.UUID, error)
+	// UserClosed says whether the customer closed their account.
+	UserClosed(ctx context.Context, userID uuid.UUID) (bool, error)
 	ClearingAccountID(ctx context.Context) (uuid.UUID, error)
 	Post(ctx context.Context, e ledger.Entry) (uuid.UUID, error) // ErrDuplicateEntry
 	InsertSalaryPayment(ctx context.Context, p SalaryPayment) (uuid.UUID, error)

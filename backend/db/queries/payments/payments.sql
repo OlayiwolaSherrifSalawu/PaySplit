@@ -53,3 +53,8 @@ UPDATE transfers SET last_error = $2, updated_at = now() WHERE id = $1;
 
 -- name: InsertPayIn :one
 INSERT INTO admin_pay_ins (admin_id, user_id, amount_kobo, reference, outcome) VALUES ($1, $2, $3, $4, $5) RETURNING id;
+
+-- name: UserClosed :one
+-- Read after taking the salary account lock, so a close that committed
+-- first is always seen (FR-25).
+SELECT (closed_at IS NOT NULL)::boolean AS closed FROM users WHERE id = $1;

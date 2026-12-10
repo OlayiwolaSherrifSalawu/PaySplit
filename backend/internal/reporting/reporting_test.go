@@ -1074,6 +1074,51 @@ func TestCloseAccountBlockedByPendingTransfer(t *testing.T) {
 	}
 }
 
+// Money arriving while the customer presses Close: the credit holds the
+// salary account's lock, so closing waits for it, then sees the money and
+// refuses. Without the wait the check sees ₦0 and a closed account ends up
+// holding money its owner can no longer reach.
+func TestCloseAccountWaitsForMoneyArriving(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	ids := e.identity(t)
+	s := e.paidOut(t)
+	e.event(t, s, payapp.PayoutSuccess) // nothing left: the account could close
+	u := e.customerUser(t, ids, s.user)
+
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	salary, err := ledgerpg.LockOwnedAccount(ctx, tx, ledger.KindSalary, s.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- ids.CloseAccount(ctx, u, "Salary2026", identityapp.RequestMeta{}) }()
+	select {
+	case err := <-done:
+		t.Fatalf("closing didn't wait for the money arriving: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	clearing, _ := ledgerpg.ProviderClearing(ctx, tx)
+	if _, err := ledgerpg.Post(ctx, tx, ledger.Entry{Reference: "salary:test:" + uuid.NewString(), Kind: "salary_in",
+		Postings: []ledger.Posting{{AccountID: clearing, Amount: -50000}, {AccountID: salary, Amount: 50000}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var ve identityapp.ValidationError
+	if err := <-done; !errors.As(err, &ve) || ve.Fields["account"] != "Move the money out of your wallets and salary account first" {
+		t.Fatalf("close after money arrived: %v", err)
+	}
+	if n := e.countRows(t, `SELECT count(*) FROM users WHERE id = $1 AND closed_at IS NULL`, s.user); n != 1 {
+		t.Fatal("closed an account holding money")
+	}
+}
+
 // FR-25: an empty account closes; its records stay; nobody can sign in.
 func TestCloseAccount(t *testing.T) {
 	e := newEnv(t)

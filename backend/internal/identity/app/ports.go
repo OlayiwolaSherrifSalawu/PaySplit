@@ -52,6 +52,10 @@ type Tx interface {
 	TouchSession(ctx context.Context, id uuid.UUID, at time.Time) error
 	DeleteSession(ctx context.Context, id uuid.UUID) error
 	DeleteUserSessions(ctx context.Context, userID uuid.UUID) error
+	// LockMoney takes the customer's salary account lock until the
+	// transaction ends. Everything that moves their money takes it first,
+	// so closing can't interleave with money arriving or leaving.
+	LockMoney(ctx context.Context, userID uuid.UUID) error
 	// CloseUser marks the account closed (FR-25); nothing is deleted.
 	CloseUser(ctx context.Context, id uuid.UUID, at time.Time) error
 	// DeleteOtherSessions signs the user out everywhere except keep.

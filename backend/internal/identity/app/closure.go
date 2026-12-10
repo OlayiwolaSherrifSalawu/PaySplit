@@ -46,15 +46,21 @@ func (s *Service) CloseAccount(ctx context.Context, actor domain.User, password 
 	if !ok {
 		return ErrWrongPassword
 	}
-	blocker, err := s.Closure(ctx, actor.ID)
-	if err != nil {
-		return err
-	}
-	if blocker != "" {
-		return ValidationError{Fields: map[string]string{"account": blocker}}
-	}
 	now := s.Now()
 	return s.Store.InTx(ctx, func(tx Tx) error {
+		// Check and close under the salary account's lock. Money arriving
+		// or leaving takes the same lock, so it either finished before the
+		// check (which then sees it) or waits and finds the account closed.
+		if err := tx.LockMoney(ctx, actor.ID); err != nil {
+			return err
+		}
+		blocker, err := s.Closure(ctx, actor.ID)
+		if err != nil {
+			return err
+		}
+		if blocker != "" {
+			return ValidationError{Fields: map[string]string{"account": blocker}}
+		}
 		if err := tx.CloseUser(ctx, actor.ID, now); err != nil {
 			return err
 		}

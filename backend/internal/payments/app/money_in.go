@@ -20,6 +20,7 @@ const (
 	OutcomeDuplicate      Outcome = "duplicate"       // already recorded: a retry
 	OutcomeIgnored        Outcome = "ignored"         // not an event we act on
 	OutcomeUnknownAccount Outcome = "unknown_account" // no such salary account
+	OutcomeClosedAccount  Outcome = "closed_account"  // the customer closed their account: nothing credited
 )
 
 // MaxPayInKobo caps one simulated pay-in at ₦10,000,000.
@@ -95,9 +96,20 @@ func (s *Service) receive(ctx context.Context, ev PaymentEvent) (Outcome, error)
 		if err != nil {
 			return err
 		}
-		salary, err := tx.SalaryAccountID(ctx, cust.UserID)
+		// Under the salary account's lock, as closing is: either the close
+		// committed first and we see it here, or it waits for this credit
+		// and then sees the money and refuses.
+		salary, err := tx.LockSalary(ctx, cust.UserID)
 		if err != nil {
 			return err
+		}
+		closed, err := tx.UserClosed(ctx, cust.UserID)
+		if err != nil {
+			return err
+		}
+		if closed {
+			outcome = OutcomeClosedAccount
+			return nil
 		}
 		clearing, err := tx.ClearingAccountID(ctx)
 		if err != nil {

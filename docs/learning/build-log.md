@@ -1687,9 +1687,20 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - Unit tests for the payments and splitting app logic.
 - **Rulings (not fixed now, and why):**
   - **The KYC provider call runs inside a transaction.** NOWAIT already limits each customer to one connection at a time. A full fix needs an "in progress" column and a migration. Cost if wrong: a slow provider holds a few connections.
-  - **The closure race.** "Close account" checks for money left, then closes, on two connections. The fix is a shared per-customer lock across identity, payments and splitting. Admin pay-ins already refuse a closed account, so the window is the few milliseconds between the check and the close. Cost if wrong: a closed account holding money that support has to return by hand.
+  - **The closure race:** fixed afterwards, see step 20.
   - **Admin MFA, HKDF for derived keys, balance snapshots:** worth doing for real money. Not needed to show a correct ledger, and each one is a design change.
   - **`govulncheck` in CI:** left out until it has been run locally once. A step that fails on its first push would break CI for everyone.
 - **Live sign-up caveat:** the sandbox NIN can only be linked to one account. If it is already used on the live database, a new live sign-up stops at "already linked" (the duplicate-ID guard working). The demo uses its own local database.
 - **Found by the demo recording:** after the setup checklist's "Complete Setup & Launch Dashboard", the Split Allocation card still said "No set rule" until a reload. Creating, editing, activating or pausing a rule, and creating a wallet, refreshed their own lists but not the dashboard's figures. They now refresh both. Test (failed first): "refreshes the dashboard figures once the first rule is made". Web 142/142.
 - **Demo video:** `demo-video/paysplit-demo.mp4`, 4:35, 21 scenes, macOS voice, with subtitles and per-scene narration files so the voice can be swapped. Git ignores the folder; the video is not in the repo.
+
+### M6 step 20: closing an account can't race money arriving
+- **The race:** "Close account" checked for money left, then closed the account in a second transaction. A salary landing between the two left a closed account holding money its owner could no longer reach.
+- **The fix: one lock, taken by both sides.** The customer's salary ledger account row is already the lock every split and wallet move takes before spending. Now:
+  - **Closing** takes that lock, checks for money and pending transfers while holding it, and closes, all in one transaction.
+  - **A salary credit** takes the same lock, then reads whether the account is closed. A closed account is credited nothing and no split or notice is queued. The provider still gets a 200, so it stops retrying, and the log says "needs attention" so a person can refund it.
+- **Why it's enough:** whichever side gets the lock first finishes first. If the credit is first, the close waits, then its check sees the money and refuses. If the close is first, the credit waits, then sees the account closed and refuses. The check runs on another connection, which is fine: it reads only committed data, and that is exactly what the waiting guarantees.
+- **Why the other paths don't need it:** splits, transfers and wallet moves already take this lock, and none of them can move money out of an account with no balance, which is what closing requires.
+- **Tests (failed first):**
+  - `TestCloseAccountWaitsForMoneyArriving`: a credit holds the lock, Close is pressed, and Close must still be waiting 300 ms later. Before the fix it closed at once with no error. Once the credit commits, Close refuses with "Move the money out…".
+  - `TestClosedAccountCreditsNobody`: a webhook for a closed account posts nothing and queues no job.

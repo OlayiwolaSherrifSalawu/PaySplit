@@ -89,6 +89,18 @@ func (t *tx) SalaryAccountID(ctx context.Context, userID uuid.UUID) (uuid.UUID, 
 	return ledgerpg.EnsureAccount(ctx, t.db, ledger.KindSalary, &userID)
 }
 
+func (t *tx) LockSalary(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) {
+	return ledgerpg.LockOwnedAccount(ctx, t.db, ledger.KindSalary, userID)
+}
+
+func (t *tx) UserClosed(ctx context.Context, userID uuid.UUID) (bool, error) {
+	closed, err := t.q.UserClosed(ctx, userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, app.ErrNotFound
+	}
+	return closed, err
+}
+
 func (t *tx) ClearingAccountID(ctx context.Context) (uuid.UUID, error) {
 	return ledgerpg.ProviderClearing(ctx, t.db)
 }

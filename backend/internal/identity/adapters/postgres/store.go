@@ -17,6 +17,8 @@ import (
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/adapters/postgres/sqlcdb"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/app"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/identity/domain"
+	ledgerpg "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/adapters/postgres"
+	ledger "github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/ledger/domain"
 	"github.com/OlayiwolaSherrifSalawu/PaySplit/backend/internal/platform/jobs"
 )
 
@@ -176,6 +178,15 @@ func (t *tx) TouchSession(ctx context.Context, id uuid.UUID, at time.Time) error
 
 func (t *tx) DeleteSession(ctx context.Context, id uuid.UUID) error {
 	return t.q.DeleteSession(ctx, id)
+}
+
+func (t *tx) LockMoney(ctx context.Context, userID uuid.UUID) error {
+	db, ok := t.db.(ledgerpg.DBTX) // a pgx.Tx inside InTx
+	if !ok {
+		return errors.New("identity: LockMoney needs a transaction")
+	}
+	_, err := ledgerpg.LockOwnedAccount(ctx, db, ledger.KindSalary, userID)
+	return err
 }
 
 func (t *tx) CloseUser(ctx context.Context, id uuid.UUID, at time.Time) error {
