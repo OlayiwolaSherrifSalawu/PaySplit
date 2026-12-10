@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useMe } from '../auth/useMe'
 import { useKyc } from '../api/kyc'
 import { formatDate, useSalarySchedule } from '../api/salary'
 import { AppShell, Pill } from '../components/AppShell'
 import { Modal } from '../components/Modal'
+import { SetupChecklist } from './SetupChecklist'
 import { compactKobo, formatKobo, formatPaidAt, useSalaryAccount, wholeNaira } from '../api/money'
 import { useCashFlow, useDashboard, type MonthFlow } from '../api/dashboard'
 import { useRules } from '../api/splits'
@@ -25,12 +26,17 @@ import { useInbox, type Notice } from '../api/notifications'
 // banner on top until they are verified and set up.
 export default function Dashboard() {
   const { data: user } = useMe()
+  const [params, setParams] = useSearchParams()
   useTitle('Dashboard')
   if (!user) return null
+  // ?setup=1 opens the setup checklist (from Identity Approved or the
+  // Complete Onboarding popover); closing it drops the parameter.
+  const setup = params.get('setup') === '1'
   return (
     <AppShell>
       <Hero firstName={user.firstName} />
       <OnboardingBanner />
+      {setup && <SetupChecklist onClose={() => setParams({}, { replace: true })} />}
       <SalaryAwaited />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,293px))] lg:items-stretch">
         <Balance />

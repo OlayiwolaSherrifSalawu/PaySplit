@@ -62,7 +62,8 @@ export default function Beneficiaries() {
   )
 }
 
-function NewBeneficiary({ onDone }: { onDone: (said: string) => void }) {
+// wizard: inside the setup checklist, where saving moves on (Next).
+export function NewBeneficiary({ onDone, wizard = false }: { onDone: (said: string) => void; wizard?: boolean }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { data: banks, isError: banksError } = useBanks()
@@ -158,11 +159,13 @@ function NewBeneficiary({ onDone }: { onDone: (said: string) => void }) {
               </div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => void save(false)} disabled={busy} className={primaryButton}>
-                  {busy ? 'Saving…' : 'Save beneficiary'}
+                  {busy ? 'Saving…' : wizard ? 'Next' : 'Save beneficiary'}
                 </button>
-                <button type="button" onClick={() => void save(true)} disabled={busy} className={quietButton}>
-                  Save and create split rule
-                </button>
+                {!wizard && (
+                  <button type="button" onClick={() => void save(true)} disabled={busy} className={quietButton}>
+                    Save and create split rule
+                  </button>
+                )}
               </div>
             </div>
           )}

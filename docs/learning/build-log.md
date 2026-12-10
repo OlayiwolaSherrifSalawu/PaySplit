@@ -1659,3 +1659,15 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Modal** takes an optional icon above the title.
 - **Found while checking:** the screenshot run hit "This ID is already linked to another PaySplit account". The sandbox NIN belongs to the seeded John account, so the duplicate-ID guard was doing its job. The screenshot script stubs the two KYC answers in the browser; the app is unchanged.
 - **Tests (failed first):** the selfie tests use the new names; the pass test checks the oval hint, the modal text and where Continue goes. Web 134/134.
+
+### M6 step 18: the setup checklist wizard, to the Figma
+- **Source:** the "Configure your Salary Partitions" frames: Income, Wallets, Recipients and Rules, with a stepper across the top.
+- **How it opens:** `/dashboard?setup=1`. That's where "Continue to Setup Checklist" (after Identity Approved) and the popover's Setup Checklist "Start" both go. Closing it drops the parameter, so a refresh doesn't reopen it.
+- **The real forms, in order:** the wallet, beneficiary and rule steps are the same forms as on their own pages, so the same checks, account-name lookup and API calls apply. The wizard only changes their buttons ("Next", "Complete Setup & Launch Dashboard") and hides "Save and create split rule".
+- **Moving between steps:** Income has Skip / Next, as in the Figma. The other steps have "‹ Go Back" and "Skip ›" above the form. A rule needs only one destination, so the wallet or the beneficiary can be skipped.
+- **Kept different, on purpose:**
+  - **Income keeps only the payday.** PaySplit stores the expected salary day (FR-08). The salary amount comes from each payment that arrives, so the Figma's Employer and Monthly Salary Amount fields would be saved nowhere.
+  - **No accent colour** for wallets: a wallet's colour comes from its category.
+  - **"Complete 4 steps"**, not 5: there are four.
+- **Before verification:** the rule is saved as a draft and the wizard says why, rather than closing without a word.
+- **Tests (failed first):** opening from `?setup=1`, the payday PUT, creating the wallet, skipping the recipient, landing on the rule step with its button, Go Back, and closing clears `?setup`. Web 137/137.

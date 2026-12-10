@@ -49,7 +49,8 @@ export default function Wallets() {
   )
 }
 
-function NewWallet({ onDone }: { onDone: (said: string) => void }) {
+// wizard: inside the setup checklist, where the one button is Next.
+export function NewWallet({ onDone, wizard = false }: { onDone: (said: string) => void; wizard?: boolean }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [name, setName] = useState('')
@@ -107,11 +108,11 @@ function NewWallet({ onDone }: { onDone: (said: string) => void }) {
           error={fields.description} onChange={(e) => setDescription(e.target.value)} />
       </div>
       <div className="mt-2 flex flex-col gap-3 border-t border-line px-6 pb-6 pt-6">
-        <button type="submit" disabled={busy} className={authButton}>{busy ? 'Saving…' : 'Save wallet'}</button>
-        <button type="button" disabled={busy} onClick={() => void save(true)}
+        <button type="submit" disabled={busy} className={authButton}>{busy ? 'Saving…' : wizard ? 'Next' : 'Save wallet'}</button>
+        {!wizard && <button type="button" disabled={busy} onClick={() => void save(true)}
           className="h-11 rounded-xl text-base font-medium text-cta hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-60">
           Save and create split rule
-        </button>
+        </button>}
       </div>
     </form>
   )

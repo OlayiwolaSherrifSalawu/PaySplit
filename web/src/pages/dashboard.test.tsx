@@ -169,3 +169,47 @@ describe('Profile menu', () => {
     expect(within(menu).getAllByText('Ada Obi').length).toBeGreaterThan(1)
   })
 })
+
+describe('Setup checklist', () => {
+  const wallet = { id: 'w1', name: 'Rent', category: 'rent', targetKobo: null, target: '', balanceKobo: 0, balance: '0.00', progressPercent: 0, description: '' }
+
+  it('opens from ?setup=1 and saves the payday, then moves to wallets', async () => {
+    const calls = mockApi({ ...newCustomer, 'PUT /api/salary-schedule': { status: 200, body: { day: 28, nextExpectedDate: '2026-12-28' } } })
+    const user = renderAt('/dashboard?setup=1')
+    const dialog = await screen.findByRole('dialog', { name: 'Configure your Salary Partitions' })
+    const steps = within(dialog).getByRole('list', { name: 'Setup checklist steps' })
+    expect(within(steps).getByText('Income').closest('li')).toHaveAttribute('aria-current', 'step')
+    expect(within(dialog).getByRole('heading', { name: 'Salary Income Source' })).toBeInTheDocument()
+    await user.selectOptions(within(dialog).getByLabelText('Expected Payday Day of Month'), '28')
+    await user.click(within(dialog).getByRole('button', { name: 'Next' }))
+    expect(await within(dialog).findByRole('heading', { name: 'Create First Wallet' })).toBeInTheDocument()
+    expect(calls.find((c) => c.method === 'PUT' && c.path === '/api/salary-schedule')?.body).toEqual({ day: 28 })
+  })
+
+  it('creates the first wallet, can skip the recipient, and ends on the first rule', async () => {
+    const calls = mockApi({ ...newCustomer, 'POST /api/wallets': { status: 201, body: wallet } })
+    const user = renderAt('/dashboard?setup=1')
+    const dialog = await screen.findByRole('dialog', { name: 'Configure your Salary Partitions' })
+    await user.click(within(dialog).getByRole('button', { name: 'Skip' }))
+    await within(dialog).findByRole('heading', { name: 'Create First Wallet' })
+    await user.type(within(dialog).getByLabelText('Name'), 'Rent')
+    await user.selectOptions(within(dialog).getByLabelText('Category'), 'rent')
+    await user.click(within(dialog).getByRole('button', { name: 'Next' }))
+    expect(await within(dialog).findByRole('heading', { name: 'Create First Recipient/Beneficiary' })).toBeInTheDocument()
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/api/wallets')?.body).toMatchObject({ name: 'Rent', category: 'rent' })
+    await user.click(within(dialog).getByRole('button', { name: 'Skip' }))
+    expect(await within(dialog).findByRole('heading', { name: 'Create First Split Rule' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Complete Setup & Launch Dashboard' })).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Go Back' }))
+    expect(await within(dialog).findByRole('heading', { name: 'Create First Recipient/Beneficiary' })).toBeInTheDocument()
+  })
+
+  it('closes and forgets ?setup', async () => {
+    mockApi(newCustomer)
+    const user = renderAt('/dashboard?setup=1')
+    const dialog = await screen.findByRole('dialog', { name: 'Configure your Salary Partitions' })
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(window.location.search).toBe('')
+  })
+})

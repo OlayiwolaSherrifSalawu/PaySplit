@@ -20,7 +20,7 @@ import { ConfirmPrompt } from '../components/ConfirmButton'
 import { Modal } from '../components/Modal'
 
 type Editing = { rule?: Rule } // no rule: a new one
-type Said = { tone: 'done' | 'warn'; text: string }
+export type Said = { tone: 'done' | 'warn'; text: string }
 
 // Split Rules (FR-14 to FR-20), as the Figma frame (node 6057:29667): how
 // the last salary was allocated, the "All Salary Rules" table, and the
@@ -200,7 +200,8 @@ const FieldError = ({ id, text }: { id: string; text?: string }) => (text ? <p i
 // the whole rule spelled out above the button first (FR-16); "Save as
 // draft" only creates it. When activation is refused (identity not yet
 // verified), the rule stays a draft and the page says why.
-function RuleForm({ rule, linked, onDone }: { rule?: Rule; linked: string; onDone: (said?: Said) => void }) {
+// submitLabel renames the main button (the setup checklist's last step).
+export function RuleForm({ rule, linked, onDone, submitLabel = 'Activate Split Rule' }: { rule?: Rule; linked: string; onDone: (said?: Said) => void; submitLabel?: string }) {
   const queryClient = useQueryClient()
   const wallets = useWallets()
   const beneficiaries = useBeneficiaries()
@@ -390,7 +391,7 @@ function RuleForm({ rule, linked, onDone }: { rule?: Rule; linked: string; onDon
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            <button type="submit" disabled={!!busy} className={authButton}>{busy === 'activate' ? 'Activating…' : 'Activate Split Rule'}</button>
+            <button type="submit" disabled={!!busy} className={authButton}>{busy === 'activate' ? 'Activating…' : submitLabel}</button>
             <button type="button" disabled={!!busy} onClick={() => create(false)}
               className="h-11 rounded-xl text-base font-medium text-cta hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-60">
               {busy === 'draft' ? 'Saving…' : 'Save as draft'}
