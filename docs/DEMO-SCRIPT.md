@@ -41,7 +41,7 @@
 | To wallets / to beneficiaries | | ₦172,500 / ₦50,000 |
 | Left in salary account | | ₦127,500 (36% left) |
 
-"Preview split" afterwards, over the ₦127,500 left, shows Rent ₦120,000 fitting and **Savings (needs ₦19,125.00) and Mum (needs ₦50,000.00) skipped: not enough money**. The script cancels it, so no money moves.
+"Preview split" afterwards shows **"There is no new salary to split."** Each salary is split once, so the ₦127,500 left stays in the salary account.
 
 ---
 

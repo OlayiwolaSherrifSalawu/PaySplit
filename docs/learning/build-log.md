@@ -1723,4 +1723,10 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Audit log (FR-26):** adding, editing or removing a beneficiary, and creating, editing, activating, pausing or deleting a rule, writes an audit row in the same transaction. Account numbers are masked.
 - **Docs:** README counts and claims, the two review reports (a "Status since this review" table on top), API, architecture and data model. The confidential PDFs are in `.gitignore`.
 - **Tests (failed first):** `TestSalaryIsSplitOnceByAutoOrRunNow`, `TestRunThatAllocatedNothingCanBeRunAgain`, `TestRulesWaitWhileReverificationRequired`, `TestRuleChangesAreAudited`, `TestBeneficiaryChangesAreAudited`, `TestProvisionFailedIsShownAndCanBeRetried`, `TestReviewThenReverify` and friends. Go 397 test functions, web 148/148.
-- **Demo video:** scene 18 was recorded before this fix. It previews a second run after the automatic split, which the app no longer offers.
+- **Demo video:** scene 18 was recorded before this fix, so it was re-recorded in step 22.
+
+### M6 step 22: scene 18 of the demo video re-recorded
+- **Why:** the old scene previewed a second split of a salary already split. Step 21 stopped the app allowing that.
+- **What it shows now:** Split history, then "Preview split" answers "There is no new salary to split."
+- **How:** only that scene was recorded, on the current build with the same demo customer. It was cut in at the same length, so no other scene moved. The narration (same voice) and subtitles for it are new.
+- **Result:** 4:35, inside the 3–5 minutes asked for. The video stays out of git.
