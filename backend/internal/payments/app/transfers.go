@@ -22,6 +22,10 @@ const (
 	OutcomeTransferUpdated Outcome = "transfer_updated"
 	OutcomeUnknownTransfer Outcome = "unknown_transfer" // not one of ours
 	OutcomeAmountMismatch  Outcome = "amount_mismatch"  // ignored and logged: never trusted
+	// OutcomeStatusConflict: the provider contradicts a finished transfer
+	// (SUCCESS after FAILED, or FAILED after SUCCESS). Nothing moves; a
+	// person checks the provider's dashboard.
+	OutcomeStatusConflict Outcome = "status_conflict"
 
 	firstCheck = 30 * time.Second
 	maxCheck   = time.Hour
@@ -52,7 +56,6 @@ func SendGaveUpCheck(sendPayload json.RawMessage) (json.RawMessage, error) {
 // reasonNeverSent is what the customer reads when the bank couldn't be
 // reached at all.
 const reasonNeverSent = "The bank couldn't be reached, so the transfer wasn't sent"
-
 
 // checkDelay: 30 s, then doubling, at most an hour.
 func checkDelay(attempt int) time.Duration {
@@ -188,7 +191,8 @@ func (s *Service) simulateOutcome(ctx context.Context, t Transfer) error {
 //	pending → failed    in_flight −x, salary +x (money back)
 //	success → reversed  external_payouts −x, salary +x (money back)
 //
-// Anything else (a replay, or FAILED after SUCCESS) changes nothing.
+// A replay changes nothing. A contradiction (FAILED after SUCCESS, or
+// SUCCESS after FAILED) changes nothing either, and is flagged for a person.
 func (s *Service) settleTransfer(ctx context.Context, ev TransferEvent) (Outcome, error) {
 	outcome := OutcomeTransferUpdated
 	err := s.Store.InTx(ctx, func(tx Tx) error {
@@ -216,8 +220,11 @@ func (s *Service) settleTransfer(ctx context.Context, ev TransferEvent) (Outcome
 			from, into, step = ledger.KindTransfersInFlight, ledger.KindSalary, "failed"
 		case t.Status == PayoutSuccess && to == PayoutReversed:
 			from, into, step = ledger.KindExternalPayouts, ledger.KindSalary, "reversed"
-		default:
+		case t.Status == to:
 			outcome = OutcomeDuplicate
+			return nil
+		default:
+			outcome = OutcomeStatusConflict
 			return nil
 		}
 		fromID, err := tx.LedgerAccountID(ctx, from, t.UserID)

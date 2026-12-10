@@ -25,5 +25,6 @@ export const homeFor = (user: User) => (user.role === 'admin' ? '/admin' : '/das
 // safeNext only allows same-site paths, so a crafted ?next=https://evil.com
 // can't bounce a user to another site after sign-in (an "open redirect").
 export function safeNext(next: string | null): string | null {
-  return next && next.startsWith('/') && !next.startsWith('//') ? next : null
+  // Browsers read a backslash as a slash, so "/\evil.com" is "//evil.com".
+  return next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : null
 }

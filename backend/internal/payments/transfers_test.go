@@ -183,11 +183,28 @@ func TestLateFailureAfterSuccessIgnored(t *testing.T) {
 	e := newTransferEnv(t)
 	user, id, ref := e.transfer(t, 100000, 40000)
 	e.event(t, ref, 40000, app.PayoutSuccess)
-	if out := e.event(t, ref, 40000, app.PayoutFailed); out != app.OutcomeDuplicate {
+	if out := e.event(t, ref, 40000, app.PayoutFailed); out != app.OutcomeStatusConflict {
 		t.Fatalf("late failure = %s", out)
 	}
 	if s := e.status(t, id); s != "success" || e.salaryOf(t, user) != 60000 {
 		t.Fatalf("status = %s, salary = %d", s, e.salaryOf(t, user))
+	}
+}
+
+// Money already went back to the customer, then the provider says it was
+// paid after all. Nothing moves twice; a person has to look.
+func TestLateSuccessAfterFailureNeedsAttention(t *testing.T) {
+	e := newTransferEnv(t)
+	user, id, ref := e.transfer(t, 100000, 40000)
+	e.event(t, ref, 40000, app.PayoutFailed)
+	if out := e.event(t, ref, 40000, app.PayoutSuccess); out != app.OutcomeStatusConflict {
+		t.Fatalf("late success = %s", out)
+	}
+	if s := e.status(t, id); s != "failed" || e.salaryOf(t, user) != 100000 {
+		t.Fatalf("status = %s, salary = %d", s, e.salaryOf(t, user))
+	}
+	if out := e.event(t, ref, 40000, app.PayoutFailed); out != app.OutcomeDuplicate {
+		t.Fatalf("replayed failure = %s", out)
 	}
 }
 

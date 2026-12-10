@@ -41,7 +41,8 @@ func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch out {
-	case paymentsapp.OutcomeUnknownAccount, paymentsapp.OutcomeUnknownTransfer, paymentsapp.OutcomeAmountMismatch:
+	case paymentsapp.OutcomeUnknownAccount, paymentsapp.OutcomeUnknownTransfer, paymentsapp.OutcomeAmountMismatch,
+		paymentsapp.OutcomeStatusConflict:
 		// Acknowledged so the provider stops retrying, but a person needs
 		// to look: money we can't match, or an amount that disagrees.
 		h.log.Error("webhook needs attention", "provider", "monnify", "outcome", out)
