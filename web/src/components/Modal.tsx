@@ -8,8 +8,9 @@ const focusable = 'a[href], button:not([disabled]), input:not([disabled]), selec
 // Tab stays inside, Escape and the close button close it, and focus goes
 // back to whatever opened it. A custom one because jsdom, which the tests
 // run in, has no <dialog>.showModal().
-export function Modal({ title, subtitle, onClose, children, width = 'max-w-[654px]' }: {
+export function Modal({ title, subtitle, icon, onClose, children, width = 'max-w-[654px]' }: {
   title: string
+  icon?: ReactNode // shown above the title
   subtitle?: ReactNode
   onClose: () => void
   children: ReactNode
@@ -63,6 +64,7 @@ export function Modal({ title, subtitle, onClose, children, width = 'max-w-[654p
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onKeyDown}
         className={`relative mx-auto w-full ${width} overflow-hidden rounded-[20px] bg-white shadow-[0px_20px_24px_-4px_#1018281a,0px_8px_8px_-4px_#1018280a]`}>
         <header className="bg-gradient-to-b from-[#e4e4e4] via-[#f6f6f6] to-white px-6 pb-6 pt-10 text-center">
+          {icon}
           <h2 id={titleId} className="text-2xl font-medium leading-7 text-ink">{title}</h2>
           {subtitle && <p className="mt-2 text-sm text-subtle">{subtitle}</p>}
         </header>

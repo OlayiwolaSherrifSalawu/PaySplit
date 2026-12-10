@@ -67,11 +67,15 @@ export function Camera({ onCapture }: { onCapture: (base64Jpeg: string) => void 
       {stream ? (
         <>
           {/* Mirrored like a mirror, which is what people expect from a selfie preview. */}
-          <video ref={videoRef} autoPlay playsInline muted aria-label="Camera preview"
-            className="mb-3 aspect-[4/3] w-full -scale-x-100 rounded-2xl bg-ink object-cover" />
+          {/* The Figma's oval: the live preview in a circle with a green ring. */}
+          <div className="grid place-items-center rounded-2xl bg-[#f4f6f8] py-6">
+            <video ref={videoRef} autoPlay playsInline muted aria-label="Camera preview"
+              className="size-64 -scale-x-100 rounded-full bg-ink object-cover ring-4 ring-gain" />
+          </div>
+          <p className="mb-4 mt-3 text-center text-sm font-medium text-ink">Position your face inside the oval</p>
           <button type="button" onClick={capture}
-            className="h-12 w-full rounded-xl bg-cta px-4 font-medium text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2">
-            Take photo
+            className="h-[60px] w-full rounded-xl bg-cta px-4 font-medium text-white hover:bg-cta-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2">
+            Take shot
           </button>
         </>
       ) : (

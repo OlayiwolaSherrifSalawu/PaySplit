@@ -22,7 +22,7 @@ export default function Onboarding() {
   if (isPending) return <p role="status" className="p-8 text-center text-label">Loading…</p>
   if (isError) return <p role="alert" className="p-8 text-center text-loss">Couldn't load your verification. Refresh to try again.</p>
 
-  if (kyc.nextStep === 'done') return passed ? <ResultStep /> : <Navigate to="/dashboard" replace />
+  if (kyc.nextStep === 'done') return passed ? <ResultStep kyc={kyc} /> : <Navigate to="/dashboard" replace />
   if (kyc.nextStep === 'support') {
     return (
       <AuthLayout title="We couldn't verify you">

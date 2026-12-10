@@ -1651,3 +1651,11 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
   - Before the account exists, it says "Your account number comes after verification", or "is being set up" once verified. It never shows a made-up number.
 - **Admin:** the same card with "Admin" as the status and no salary account, so the admin area never asks for customer-only data.
 - **Tests (failed first):** both states in `dashboard.test.tsx`; the sign-out test now clicks "Log Out". Web 134/134.
+
+### M6 step 17: liveness and "Identity Approved", to the Figma
+- **Liveness step:** the Figma's "Biometric Liveness Verification", with "Ensure you are in good lighting. Look directly into the camera frame." The live preview sits in a circle with a green ring, "Position your face inside the oval" under it, and a full-width "Take shot" button. The photo taken shows in the same circle before "Use this photo".
+- **The why stays on the left:** the note panel still says we compare the photo with the ID record and never store it.
+- **Identity Approved:** once the selfie passes, the Figma modal opens over the finished steps: a check badge, "Identity Approved", and "Your NIN (or BVN) and liveness check have been authenticated by the provider." That is true: the provider runs both checks. "Continue to Setup Checklist" goes to `/dashboard?setup=1`, which opens the checklist. Closing it goes to the dashboard.
+- **Modal** takes an optional icon above the title.
+- **Found while checking:** the screenshot run hit "This ID is already linked to another PaySplit account". The sandbox NIN belongs to the seeded John account, so the duplicate-ID guard was doing its job. The screenshot script stubs the two KYC answers in the browser; the app is unchanged.
+- **Tests (failed first):** the selfie tests use the new names; the pass test checks the oval hint, the modal text and where Continue goes. Web 134/134.

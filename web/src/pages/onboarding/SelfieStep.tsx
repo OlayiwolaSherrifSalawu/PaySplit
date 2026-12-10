@@ -35,8 +35,8 @@ export default function SelfieStep({ kyc, idNumber, onPassed }: { kyc: KycView; 
   }
 
   return (
-    <KycFrame step={3} title="Biometrics Liveness" subtitle={`We compare a live photo of you with the photo on your ${idName} record.`}
-      note="Face the camera in good light, without glasses or a hat. The photo is checked and then discarded; we don’t store it.">
+    <KycFrame step={3} title="Biometric Liveness Verification" subtitle="Ensure you are in good lighting. Look directly into the camera frame."
+      note={`We compare a live photo of you with the photo on your ${idName} record. Take off glasses or a hat. The photo is checked and then discarded; we don’t store it.`}>
       {failure && <Alert>{failure}</Alert>}
       {serverError && <Alert>{serverError}</Alert>}
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
@@ -48,7 +48,9 @@ export default function SelfieStep({ kyc, idNumber, onPassed }: { kyc: KycView; 
         )}
         {image ? (
           <>
-            <img src={`data:image/jpeg;base64,${image}`} alt="Your selfie" className="mb-3 w-full -scale-x-100 rounded-2xl" />
+            <div className="mb-3 grid place-items-center rounded-2xl bg-[#f4f6f8] py-6">
+              <img src={`data:image/jpeg;base64,${image}`} alt="Your selfie" className="size-64 -scale-x-100 rounded-full object-cover ring-4 ring-gain" />
+            </div>
             <button type="button" onClick={() => setImage(null)}
               className="mb-3 h-[60px] w-full rounded-xl border border-field bg-white px-4 font-medium text-field-label shadow-[0px_1px_2px_0px_#1018280d] hover:bg-tray focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
               Retake

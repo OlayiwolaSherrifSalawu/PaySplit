@@ -1,33 +1,41 @@
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
+import type { KycView } from '../../api/kyc'
+import { Modal } from '../../components/Modal'
 import { authButton } from '../../components/ui'
 import { KycFrame } from './KycFrame'
 
-// ResultStep is the Figma's last step, "Verification Result". It shows once,
-// right after the selfie passes; coming back to /onboarding later goes
-// straight to the dashboard, as there is nothing left to do.
-export default function ResultStep() {
+// ResultStep is the Figma's "Identity Approved" modal over the last KYC
+// step. It shows once, right after the selfie passes; coming back to
+// /onboarding later goes straight to the dashboard. Its button opens the
+// setup checklist on the dashboard; closing it goes to the dashboard.
+export default function ResultStep({ kyc }: { kyc: KycView }) {
+  const navigate = useNavigate()
+  const idName = kyc.idType === 'bvn' ? 'BVN' : 'NIN'
   return (
     <KycFrame step={4} title="Verification Result" subtitle="Your identity checks are complete."
       note="Your salary account is being set up. It appears on your dashboard shortly.">
-      <div role="status" className="flex flex-1 flex-col">
-        <div className="flex items-center gap-3 rounded-2xl bg-gain-bg p-4">
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-8 shrink-0">
-            <circle cx="12" cy="12" r="11" fill="#0f9523" />
-            <path d="M7.5 12.2l3 3 6-6.2" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <div>
-            <p className="text-lg font-medium text-gain">You’re verified</p>
-            <p className="text-sm text-ink">Your BVN or NIN and your selfie both passed.</p>
-          </div>
+      <Modal title="Identity Approved" width="max-w-[420px]" onClose={() => navigate('/dashboard')}
+        icon={<ApprovedIcon />}
+        subtitle={`Your ${idName} and liveness check have been authenticated by the provider.`}>
+        <div className="border-t border-line p-6">
+          <Link to="/dashboard?setup=1" className={authButton}>Continue to Setup Checklist</Link>
         </div>
-        <ul className="mt-6 space-y-2 text-base text-label">
-          <li>Next, we set up your salary account. Give its details to your employer.</li>
-          <li>Then create wallets and split rules, so each salary is shared out the moment it lands.</li>
-        </ul>
-      </div>
-      <div className="mt-auto pt-8">
-        <Link to="/dashboard" className={authButton}>Go to dashboard</Link>
-      </div>
+      </Modal>
     </KycFrame>
+  )
+}
+
+function ApprovedIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 96 96" className="mx-auto mb-6 size-24">
+      <defs>
+        <linearGradient id="approved" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#05090d" />
+          <stop offset="1" stopColor="#33a7f5" />
+        </linearGradient>
+      </defs>
+      <circle cx="48" cy="48" r="46" fill="url(#approved)" />
+      <path d="M31 49l11 11 23-24" fill="none" stroke="#fff" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   )
 }

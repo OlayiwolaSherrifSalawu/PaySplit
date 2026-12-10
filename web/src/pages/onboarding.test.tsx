@@ -117,7 +117,7 @@ describe('Onboarding', () => {
   it('selfie step has no file upload', async () => {
     mockApi({ ...signedIn, 'GET /api/kyc': { status: 200, body: view({ status: 'in_progress', nextStep: 'selfie', idType: 'nin' }) } })
     renderAt('/onboarding')
-    expect(await screen.findByRole('heading', { name: 'Biometrics Liveness' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Biometric Liveness Verification' })).toBeInTheDocument()
     expect(document.querySelector('input[type=file]')).toBeNull()
     // After a reload the ID number isn't known, so the step asks for it again.
     expect(screen.getByLabelText('ID number')).toBeInTheDocument()
@@ -145,7 +145,7 @@ describe('Onboarding', () => {
     const user = renderAt('/onboarding')
     await user.type(await screen.findByLabelText('ID number'), '70123456789')
     await user.click(screen.getByRole('button', { name: 'Turn on camera' }))
-    await user.click(await screen.findByRole('button', { name: 'Take photo' }))
+    await user.click(await screen.findByRole('button', { name: 'Take shot' }))
     expect(track.stop).toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Use this photo' }))
     expect(await screen.findByText('The photo must be a JPEG')).toBeInTheDocument()
@@ -174,14 +174,14 @@ describe('Onboarding', () => {
     await user.type(screen.getByLabelText('Date of birth'), '1982-01-01')
     await user.click(screen.getByRole('button', { name: 'Verify NIN' }))
     await waitFor(() => expect(calls.find((c) => c.path === '/api/kyc/identity')?.body).toEqual({ idType: 'nin', number: '70123456789', dob: '1982-01-01' }))
-    expect(await screen.findByRole('heading', { name: 'Biometrics Liveness' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Biometric Liveness Verification' })).toBeInTheDocument()
     const steps = screen.getByRole('list', { name: 'Verification steps' })
     expect(within(steps).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       'Profile Basics (done)', 'Identity Verification (done)', 'Biometrics Liveness', 'Verification Result',
     ])
   })
 
-  it('a passed selfie ends on the Verification Result step', async () => {
+  it('a passed selfie shows Identity Approved and leads to the setup checklist', async () => {
     const track = { stop: vi.fn() }
     vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [track] }) } })
     vi.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(640)
@@ -196,11 +196,12 @@ describe('Onboarding', () => {
     const user = renderAt('/onboarding')
     await user.type(await screen.findByLabelText('ID number'), '70123456789')
     await user.click(screen.getByRole('button', { name: 'Turn on camera' }))
-    await user.click(await screen.findByRole('button', { name: 'Take photo' }))
+    expect(await screen.findByText('Position your face inside the oval')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Take shot' }))
     await user.click(screen.getByRole('button', { name: 'Use this photo' }))
-    expect(await screen.findByRole('heading', { name: 'Verification Result' })).toBeInTheDocument()
-    expect(screen.getByText('You’re verified')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Go to dashboard' })).toHaveAttribute('href', '/dashboard')
+    const dialog = await screen.findByRole('dialog', { name: 'Identity Approved' })
+    expect(within(dialog).getByText('Your NIN and liveness check have been authenticated by the provider.')).toBeInTheDocument()
+    expect(within(dialog).getByRole('link', { name: 'Continue to Setup Checklist' })).toHaveAttribute('href', '/dashboard?setup=1')
   })
 
   it('shows the rejected message when attempts run out', async () => {
