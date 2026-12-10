@@ -47,7 +47,7 @@
 
 ## Prerequisites
 
-1. **Fresh database.** The demo server at `http://localhost:8081` runs the production build with `APP_ENV=development` on the database `paysplit_demo`. It needs no customer that has already used NIN `70123456789`. The duplicate-ID guard refuses a second account with the same NIN ("This ID is already linked to another PaySplit account."), so **reset `paysplit_demo` before every retake**.
+1. **Fresh database.** The demo server at `http://localhost:8081` runs the production build with `APP_ENV=development` on the database `paysplit_demo`. NIN `70123456789` is a sandbox test ID, so each take can reuse it with a fresh email. **Reset `paysplit_demo` before a full retake** so the admin screens show only this customer.
 2. **Admin account.** `admin@paysplit.test` / `<your-admin-password>`, made with `backend/cmd/admin`, which reads the password from stdin when it isn't a terminal:
    `printf '<your-admin-password>\n' | (cd backend && DATABASE_URL=<paysplit_demo url> go run ./cmd/admin create -email admin@paysplit.test -first Demo -last Admin)`
    (or `make admin-local ARGS="create -email admin@paysplit.test -first Demo -last Admin"` and type the password at the prompt). Run it again after each database reset.

@@ -35,7 +35,7 @@ func (s *Service) SubmitIdentity(ctx context.Context, a Applicant, idType, numbe
 			return err
 		}
 		now := s.Now()
-		fp := domain.Fingerprint(s.IDKey, t, num)
+		fp := s.idFingerprint(a.UserID, t, num)
 		// One ID verifies one account. A duplicate fails without calling
 		// Dojah, and counts as an attempt so it can't be used to probe.
 		inUse, err := tx.FingerprintInUse(ctx, fp, a.UserID)

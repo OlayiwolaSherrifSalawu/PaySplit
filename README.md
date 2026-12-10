@@ -30,7 +30,7 @@ PaySplit gives each verified customer a dedicated bank account for their salary.
 2. **Profile Basics:** country Nigeria and a phone number.
 3. **Identity:** choose the **Nigeria Identity** card, then NIN, and enter **`70123456789`** with date of birth **`1982-01-01`**. This is Dojah's sandbox test person, so **sign up as John Musa** for the name check to pass. Any other name gives a genuine "Action required" result.
    - Dojah's sandbox also knows BVN **`22222222222`** for the same person.
-   - PaySplit allows **one ID per account**. If both sandbox IDs are already used on the live site, you'll see "This ID is already linked to another PaySplit account". That is the duplicate-ID guard working; use the demo customer account provided with the submission, or run the app locally.
+   - PaySplit allows **one ID per account**, but these two sandbox test IDs are exempt, so any number of people can sign up with them. The exemption applies only while the app uses Dojah's sandbox.
 4. **Biometrics Liveness:** allow the camera, put your face in the oval and take one shot. Dojah's sandbox runs liveness and face match on it, and **Identity Approved** opens.
 5. **Setup Checklist** (from "Continue to Setup Checklist", or **Complete Onboarding** on the dashboard): set your payday, add a wallet and a beneficiary, and create a rule. These are the same forms as on the Destinations and Split Rules pages. Your **salary account** number now shows on the dashboard and in the profile popover.
 6. **Salary arrives:** an admin sends a pay-in (see below). The split runs on its own within seconds. Then look at the dashboard, Split Rules (allocation and split history), Transactions, a receipt and a statement.
@@ -140,7 +140,7 @@ cd backend && TEST_DATABASE_URL='postgres://paysplit:paysplit@localhost:5432/pay
 cd web && npm test     # vitest run
 ```
 
-- **Go: 397 test functions across 39 packages** (more with subtests), all passing.
+- **Go: 400 test functions across 39 packages** (more with subtests), all passing.
   - The split algorithm is a pure function with its own unit tests.
   - Database tests run against real Postgres, not mocks: postings always balance, a replayed webhook creates one payment and one split, concurrent "Run now" calls allocate once, a timeout then retry pays once, a failed transfer restores the salary balance, another customer's IDs return 404, statements reconcile (opening + in − out = closing).
 - **Web: 148 tests in 13 files** (Vitest and Testing Library), all passing. They cover every screen, loading, empty and error states, modals and focus, and keyboard behaviour.

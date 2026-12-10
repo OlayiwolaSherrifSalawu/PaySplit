@@ -423,7 +423,7 @@ Code: [kyc/domain/case.go](../backend/internal/kyc/domain/case.go), [kyc/app](..
 Steps, each decided on the server:
 
 1. **Profile** `PUT /api/kyc/profile`: country (only `NG` is enabled) and a Nigerian mobile number, stored in E.164.
-2. **Identity** `POST /api/kyc/identity`: BVN or NIN (11 digits) and date of birth. Dojah returns the record. PaySplit compares the name (case and spacing ignored, first/last swap allowed, middle names ignored) and the date of birth. The full number is never stored: only the last 4 digits and a keyed fingerprint `HMAC-SHA256(ID_HASH_KEY, "type:number")`, unique across all cases (one ID, one account).
+2. **Identity** `POST /api/kyc/identity`: BVN or NIN (11 digits) and date of birth. Dojah returns the record. PaySplit compares the name (case and spacing ignored, first/last swap allowed, middle names ignored) and the date of birth. The full number is never stored: only the last 4 digits and a keyed fingerprint `HMAC-SHA256(ID_HASH_KEY, "type:number")`, unique across all cases (one ID, one account). Exception: while KYC runs on Dojah's sandbox, its two published test IDs include the customer ID in the fingerprint, so many accounts can verify with them.
 3. **Selfie** `POST /api/kyc/selfie`: one JPEG frame (≤ 700 KB) plus the same ID again (its fingerprint must match). Dojah liveness must say live with probability ≥ 50, and face match must say match with confidence ≥ 80. The image is not stored.
 
 On approval, the same transaction enqueues `payments.provision_account` with the ID number sealed (AES-256-GCM, key derived from `ID_HASH_KEY`). The job row is deleted once the account exists.

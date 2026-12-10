@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,10 +24,32 @@ type Service struct {
 	// IDKey is the secret for ID fingerprints (HMAC-SHA256 of the full ID
 	// number). Never logged; rotating it orphans existing fingerprints.
 	IDKey []byte
+	// TestIDs are the provider's published sandbox IDs, set only while KYC
+	// runs on a sandbox. Any number of accounts may verify with one; every
+	// other ID verifies one account.
+	TestIDs []domain.TestID
 }
 
 func NewService(store Store, idv IdentityVerifier, sc SelfieChecker, idKey []byte, now func() time.Time) *Service {
 	return &Service{Store: store, IDV: idv, Selfie: sc, IDKey: idKey, Now: now}
+}
+
+// idFingerprint is the fingerprint stored for the ID a customer verifies
+// with. It is unique across accounts (one ID, one account), so for a shared
+// sandbox test ID the customer is mixed in: each account gets its own.
+func (s *Service) idFingerprint(userID uuid.UUID, t domain.IDType, number string) []byte {
+	if slices.Contains(s.TestIDs, domain.TestID{Type: t, Number: number}) {
+		return domain.Fingerprint(s.IDKey, t, number+":"+userID.String())
+	}
+	return domain.Fingerprint(s.IDKey, t, number)
+}
+
+// sameID reports whether this is the ID behind the stored fingerprint. The
+// plain form is accepted too: a customer may have verified with a test ID
+// before it was listed in TestIDs.
+func (s *Service) sameID(userID uuid.UUID, t domain.IDType, number string, stored []byte) bool {
+	return domain.SameID(s.idFingerprint(userID, t, number), stored) ||
+		domain.SameID(domain.Fingerprint(s.IDKey, t, number), stored)
 }
 
 // Per-user caps on provider calls (every outcome, errors included): each is

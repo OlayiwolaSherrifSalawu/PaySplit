@@ -1729,4 +1729,11 @@ Spec: `docs/superpowers/specs/2026-12-08-m4-splits-payouts-design.md`. Plan: `do
 - **Why:** the old scene previewed a second split of a salary already split. Step 21 stopped the app allowing that.
 - **What it shows now:** Split history, then "Preview split" answers "There is no new salary to split."
 - **How:** only that scene was recorded, on the current build with the same demo customer. It was cut in at the same length, so no other scene moved. The narration (same voice) and subtitles for it are new.
-- **Result:** 4:35, inside the 3–5 minutes asked for. The video stays out of git.
+- **Result:** 4:35, inside the 3–5 minutes asked for. The video file was then pushed to the repo (`demo-video/paysplit-demo.mp4`).
+
+### M6 step 23: reviewers can all sign up with the sandbox ID
+- **Problem:** one ID verifies one account, and Dojah's sandbox has only two test IDs. Once both were used on the live site, a reviewer couldn't get past the identity step.
+- **Rejected:** clearing the live database. It deletes everything and only helps the first reviewer.
+- **Fix:** for those two IDs only, the stored fingerprint includes the customer's ID, so each account gets its own and the unique index doesn't clash. It is switched on only when the Dojah address is the sandbox. Every other ID still means one account.
+- **Still checked:** the selfie must use the same ID that passed the identity step. Customers who verified with a test ID before this change can still finish.
+- **Tests (the first and third failed first):** `TestSandboxTestIDVerifiesManyAccounts`, `TestOtherIDsStayOnePerAccount`, `TestTestIDVerifiedBeforeTheExceptionStillWorks`.

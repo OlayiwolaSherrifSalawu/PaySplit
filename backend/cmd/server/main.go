@@ -113,6 +113,11 @@ func run(logger *slog.Logger) error {
 		logger.Warn("KYC is using the Dojah SANDBOX: identity and selfie results are canned, not real verification")
 	}
 	kyc := kycapp.NewService(kycpg.NewStore(pool), idv, selfie, cfg.IDHashKey, time.Now)
+	if cfg.DojahSandbox() {
+		// The sandbox knows one test person, so let every reviewer use those
+		// IDs. Against the real Dojah, one ID always means one account.
+		kyc.TestIDs = dojah.SandboxTestIDs
+	}
 	kycHTTP := kychttp.NewHandler(kyc, cfg.TrustedProxyHops, logger)
 
 	// Payments: Monnify when configured (config.Load guarantees it in

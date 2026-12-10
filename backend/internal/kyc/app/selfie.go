@@ -45,7 +45,7 @@ func (s *Service) SubmitSelfie(ctx context.Context, a Applicant, idType, number 
 		// The face is matched against the photo of the ID given here, so it
 		// must be exactly the ID that passed the identity check: compare the
 		// keyed fingerprint of the full number, not just the last 4 digits.
-		if t != c.IDType || !domain.SameID(domain.Fingerprint(s.IDKey, t, num), c.IDFingerprint) {
+		if t != c.IDType || !s.sameID(a.UserID, t, num, c.IDFingerprint) {
 			return ValidationError{Fields: map[string]string{"number": "Enter the same ID you verified"}}
 		}
 		if err := s.underCheckCap(ctx, tx, a.UserID); err != nil {

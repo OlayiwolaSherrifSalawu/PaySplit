@@ -119,7 +119,7 @@ erDiagram
 | One Run Now per request ID | Partial unique index `split_executions (user_id, request_id) WHERE request_id IS NOT NULL` |
 | A transfer reference is sent once | `transfers.reference UNIQUE`, `transfers.split_line_id UNIQUE` |
 | A notice is created once | `notifications.key UNIQUE` |
-| One ID verifies one account | Unique index on `kyc_cases.id_fingerprint` |
+| One ID verifies one account | Unique index on `kyc_cases.id_fingerprint` (the sandbox's two test IDs are fingerprinted per customer, so they can be reused) |
 | One ledger account per owner and kind, one of each system account | Partial unique indexes on `ledger_accounts` |
 | Split never allocates more than available | `CHECK (allocated_kobo <= available_kobo)` on `split_executions` |
 

@@ -19,3 +19,9 @@ func Fingerprint(key []byte, t IDType, number string) []byte {
 
 // SameID reports whether a fingerprint matches, in constant time.
 func SameID(a, b []byte) bool { return len(a) > 0 && hmac.Equal(a, b) }
+
+// TestID is an ID number the provider publishes for its sandbox.
+type TestID struct {
+	Type   IDType
+	Number string
+}
